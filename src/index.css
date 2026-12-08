@@ -1,0 +1,155 @@
+/* Base look shared by every occasion. Per-occasion styles belong to front C. */
+:root {
+  --color-brand: #b3123a;
+  --color-brand-dark: #7d0c28;
+  --color-paper: #fff8f0;
+  --color-ink: #2b1a1d;
+  --color-muted: #7a6a6d;
+  --color-locked: #ead9d3;
+  --radius: 14px;
+
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--color-ink);
+  background: var(--color-paper);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.status {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--color-muted);
+}
+
+.login {
+  max-width: 22rem;
+  margin: 0 auto;
+  padding: 3rem 1.25rem;
+}
+
+.login h1 {
+  color: var(--color-brand);
+  text-align: center;
+}
+
+.login form {
+  display: grid;
+  gap: 1rem;
+}
+
+.login label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+
+.login input {
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--color-locked);
+  border-radius: 10px;
+  font: inherit;
+}
+
+.login button[type='submit'],
+.surprise button {
+  padding: 0.75rem 1rem;
+  border: 0;
+  border-radius: 10px;
+  background: var(--color-brand);
+  color: white;
+  font-weight: 600;
+}
+
+.login [role='alert'] {
+  margin: 0;
+  color: var(--color-brand-dark);
+}
+
+.calendar {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.25rem;
+}
+
+.calendar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.calendar__header h1 {
+  margin: 0;
+  color: var(--color-brand);
+}
+
+.calendar__hint,
+.calendar__notice {
+  color: var(--color-muted);
+}
+
+.calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr));
+  gap: 0.6rem;
+  margin: 1.25rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--color-brand);
+  color: white;
+}
+
+.day--locked {
+  background: var(--color-locked);
+  color: var(--color-muted);
+}
+
+.day__number {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.link {
+  border: 0;
+  background: none;
+  color: var(--color-brand);
+  text-decoration: underline;
+}
+
+.surprise {
+  width: min(28rem, calc(100% - 2rem));
+  border: 0;
+  border-radius: var(--radius);
+  padding: 1.5rem;
+}
+
+.surprise::backdrop {
+  background: rgb(43 26 29 / 0.55);
+}
+
+.surprise__day {
+  margin: 0;
+  color: var(--color-muted);
+  font-weight: 600;
+}

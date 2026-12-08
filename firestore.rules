@@ -1,0 +1,60 @@
+rules_version = '2';
+
+// Data model:
+//   calendars/{calendarId}                  occasion, title, targetDate, builderUid, recipientUid, memberUids
+//   calendars/{calendarId}/days/{dayId}     number, unlockAt   (what the grid needs)
+//   calendars/{calendarId}/surprises/{dayId} unlockAt, type, title, body   (what is behind each day)
+//
+// Days and surprises are separate collections on purpose: rules are not filters,
+// so the grid must be able to read every day, locked or not, while the surprise
+// content stays behind the lock.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function calendarData(calendarId) {
+      return get(/databases/$(database)/documents/calendars/$(calendarId)).data;
+    }
+
+    function isMember(calendarId) {
+      return signedIn() && request.auth.uid in calendarData(calendarId).memberUids;
+    }
+
+    function isBuilder(calendarId) {
+      return signedIn() && calendarData(calendarId).builderUid == request.auth.uid;
+    }
+
+    match /calendars/{calendarId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if signedIn()
+        && request.resource.data.builderUid == request.auth.uid
+        && request.resource.data.memberUids == [request.auth.uid, request.resource.data.recipientUid];
+
+      // The builder edits the calendar but can never change who belongs to it.
+      allow update: if signedIn()
+        && resource.data.builderUid == request.auth.uid
+        && request.resource.data.builderUid == resource.data.builderUid
+        && request.resource.data.recipientUid == resource.data.recipientUid
+        && request.resource.data.memberUids == resource.data.memberUids;
+
+      allow delete: if signedIn() && resource.data.builderUid == request.auth.uid;
+
+      match /days/{dayId} {
+        allow read: if isMember(calendarId);
+        allow write: if isBuilder(calendarId);
+      }
+
+      // The lock: the recipient reads a surprise only from its unlockAt, measured
+      // with the server clock (request.time), never with the device clock.
+      match /surprises/{dayId} {
+        allow read: if isBuilder(calendarId)
+          || (isMember(calendarId) && request.time >= resource.data.unlockAt);
+        allow write: if isBuilder(calendarId);
+      }
+    }
+  }
+}
