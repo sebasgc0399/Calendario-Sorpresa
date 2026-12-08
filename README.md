@@ -7,60 +7,62 @@ security rules with the server clock.
 Stack: Vite + React + TypeScript as a PWA, Firebase (Auth, Firestore; Storage
 and Cloud Functions when a feature needs them), Firebase Hosting, Vitest.
 
-## Requirements
+There are no emulators: development, the seed and the lock check all run
+against the cloud project.
 
-- Node.js 20 or later.
-- Firebase CLI (`npm install -g firebase-tools`).
-- Java 21 or later, for the Firebase emulators (firebase-tools 15 refuses older versions).
+## Set up the Firebase project
 
-## Run locally
-
-Development always runs against the emulators, with the `demo-calendario-sorpresas`
-project, which only exists there.
-
-```sh
-npm install
-npm run emulators   # terminal 1: Auth on 9099, Firestore on 8080, UI on 4000
-npm run seed        # terminal 2: two test users and a 24-day Christmas calendar
-npm run dev         # terminal 2: the app on http://localhost:5173
-```
-
-Test users (password `sorpresa123`):
-
-| Email                 | Role                             |
-| --------------------- | -------------------------------- |
-| `arma@sorpresas.test` | Builds the calendar, sees every day |
-| `abre@sorpresas.test` | Opens it, one day at a time      |
-
-## Tests
-
-```sh
-npm test   # starts the Firestore emulator and runs the security rules tests
-```
-
-## Data model
-
-| Path                                   | Fields                                                  | Who reads                           |
-| -------------------------------------- | ------------------------------------------------------- | ----------------------------------- |
-| `calendars/{id}`                       | occasion, title, targetDate, builderUid, recipientUid, memberUids | both members              |
-| `calendars/{id}/days/{dayId}`          | number, unlockAt                                        | both members, always (the grid)     |
-| `calendars/{id}/surprises/{dayId}`     | unlockAt, type, title, body                             | builder always; recipient from `unlockAt` |
-
-Days and surprises are separate because Firestore rules are not filters: the grid
-must read every day, while the surprise content stays locked.
-
-## Production
-
-1. Create the real Firebase project and a web app in it, and enable Email/Password sign-in.
-2. Create the two accounts by hand in Authentication (there is no sign-up screen).
-3. Put the web app config in `.env.production.local` (ignored by git):
+1. Create the Firebase project and a web app in it, and enable Email/Password
+   sign-in in Authentication.
+2. Create the accounts by hand in Authentication (there is no sign-up screen):
+   two test accounts for the seed and the lock check (one builds, one opens),
+   and later the real ones.
+3. Create `.env.local` in the repo root (ignored by git). The `VITE_*` values are
+   the web app config from Project settings > Your apps; the `TEST_*` values are
+   only read by the scripts and never reach the app bundle:
 
    ```sh
    VITE_FIREBASE_API_KEY=...
    VITE_FIREBASE_AUTH_DOMAIN=...
    VITE_FIREBASE_PROJECT_ID=...
    VITE_FIREBASE_APP_ID=...
+
+   TEST_BUILDER_EMAIL=...
+   TEST_BUILDER_PASSWORD=...
+   TEST_RECIPIENT_EMAIL=...
+   TEST_RECIPIENT_PASSWORD=...
    ```
 
-4. Point `.firebaserc` at the real project, then `npm run build` and
-   `firebase deploy --only firestore:rules,hosting`.
+4. Point the Firebase CLI at the project with `firebase use --add`, then deploy
+   the rules: `firebase deploy --only firestore:rules`.
+
+## Run
+
+```sh
+npm install
+npm run seed         # a 24-day test Christmas calendar (calendars/christmas-2026-test)
+npm run check:lock   # the date lock, checked against the cloud
+npm run dev          # the app on http://localhost:5173
+```
+
+`npm run check:lock` signs in with the test accounts and checks that a signed-out
+user is denied, that the recipient reads an unlocked day but not a locked one,
+and that the builder reads every day.
+
+## Data model
+
+| Path                               | Fields                                                            | Who reads                                 |
+| ---------------------------------- | ----------------------------------------------------------------- | ----------------------------------------- |
+| `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids | both members                              |
+| `calendars/{id}/days/{dayId}`      | number, unlockAt                                                  | both members, always (the grid)           |
+| `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body                                       | builder always; recipient from `unlockAt` |
+
+Days and surprises are separate because Firestore rules are not filters: the grid
+must read every day, while the surprise content stays locked.
+
+## Deploy
+
+```sh
+npm run build
+firebase deploy --only firestore:rules,hosting
+```

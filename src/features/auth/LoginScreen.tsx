@@ -2,8 +2,8 @@ import { signInWithEmailAndPassword } from 'firebase/auth'
 import { useState, type FormEvent } from 'react'
 import { auth } from '../../lib/firebase'
 
-// There is no sign-up screen: the two accounts are created by hand in the
-// Firebase console (or by the seed script in the emulators).
+// There is no sign-up screen: the accounts are created by hand in the
+// Firebase console.
 export function LoginScreen() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')

@@ -8,9 +8,9 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "emulators": "firebase emulators:start --project demo-calendario-sorpresas",
+    "test": "vitest run --passWithNoTests",
     "seed": "node scripts/seed.mjs",
-    "test": "firebase emulators:exec --only firestore --project demo-calendario-sorpresas \"vitest run\""
+    "check:lock": "node scripts/check-lock.mjs"
   },
   "dependencies": {
     "firebase": "^13.4.0",
@@ -18,12 +18,10 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^6.0.0",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "firebase-admin": "^14.6.0",
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",

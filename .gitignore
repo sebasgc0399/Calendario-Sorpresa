@@ -26,8 +26,9 @@ dist-ssr
 # Firebase
 .firebase/
 firebase-debug.log*
-firestore-debug.log*
-ui-debug.log*
+
+# Agent tooling output (skill registry)
+.atl/
 
 # Source material of the idea (large video and transcripts), kept out of git
 WhatsApp Video *

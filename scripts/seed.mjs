@@ -1,63 +1,54 @@
-// Seeds the local emulators with two test users and a Christmas calendar.
-import { initializeApp } from 'firebase-admin/app'
-import { getAuth } from 'firebase-admin/auth'
-import { Timestamp, getFirestore } from 'firebase-admin/firestore'
+// Loads a 24-day test Christmas calendar into the cloud Firestore.
+// It signs in as the test builder and goes through the security rules like the
+// app does, so it needs no admin credentials. Running it again overwrites it.
+import { deleteApp, initializeApp } from 'firebase/app'
+import { getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth'
+import { Timestamp, doc, getFirestore, serverTimestamp, setDoc } from 'firebase/firestore'
+import { TEST_CALENDAR_ID, firebaseConfig, requireEnv } from './cloud.mjs'
 
-// It can only reach the emulators: the emulator hosts are always set (here or
-// by `firebase emulators:exec`) before the SDK is initialized, and the project
-// ID is a demo-* one, which Firebase never maps to a real project.
-process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080'
-process.env.FIREBASE_AUTH_EMULATOR_HOST ??= '127.0.0.1:9099'
-
-const PROJECT_ID = 'demo-calendario-sorpresas'
-const PASSWORD = 'sorpresa123'
 const YEAR = 2026
 const DAYS = 24
 
-const builder = { uid: 'builder', email: 'arma@sorpresas.test', displayName: 'Quien arma' }
-const recipient = { uid: 'recipient', email: 'abre@sorpresas.test', displayName: 'Quien abre' }
+const app = initializeApp(firebaseConfig())
+const auth = getAuth(app)
+const db = getFirestore(app)
 
-initializeApp({ projectId: PROJECT_ID })
-const auth = getAuth()
-const db = getFirestore()
-
-async function upsertUser(user) {
-  try {
-    await auth.createUser({ ...user, password: PASSWORD })
-  } catch (error) {
-    if (error.code !== 'auth/uid-already-exists') throw error
-    await auth.updateUser(user.uid, { email: user.email, displayName: user.displayName, password: PASSWORD })
-  }
-}
-
-await upsertUser(builder)
-await upsertUser(recipient)
+const recipient = await signInWithEmailAndPassword(
+  auth,
+  requireEnv('TEST_RECIPIENT_EMAIL'),
+  requireEnv('TEST_RECIPIENT_PASSWORD'),
+)
+await signOut(auth)
+const builder = await signInWithEmailAndPassword(auth, requireEnv('TEST_BUILDER_EMAIL'), requireEnv('TEST_BUILDER_PASSWORD'))
+const builderUid = builder.user.uid
+const recipientUid = recipient.user.uid
 
 // Each day unlocks at local midnight of the machine that runs the seed.
 const unlockAt = (day) => Timestamp.fromDate(new Date(YEAR, 11, day))
 
-const calendarRef = db.doc(`calendars/christmas-${YEAR}`)
-const batch = db.batch()
-batch.set(calendarRef, {
+// The calendar goes first: the rules for days and surprises read it.
+await setDoc(doc(db, 'calendars', TEST_CALENDAR_ID), {
   occasion: 'christmas',
-  title: `Navidad ${YEAR}`,
+  title: `Navidad ${YEAR} (prueba)`,
   targetDate: Timestamp.fromDate(new Date(YEAR, 11, 25)),
-  builderUid: builder.uid,
-  recipientUid: recipient.uid,
-  memberUids: [builder.uid, recipient.uid],
-  createdAt: Timestamp.now(),
+  builderUid,
+  recipientUid,
+  memberUids: [builderUid, recipientUid],
+  createdAt: serverTimestamp(),
 })
+
 for (let day = 1; day <= DAYS; day++) {
   const dayId = String(day).padStart(2, '0')
-  batch.set(calendarRef.collection('days').doc(dayId), { number: day, unlockAt: unlockAt(day) })
-  batch.set(calendarRef.collection('surprises').doc(dayId), {
-    unlockAt: unlockAt(day),
-    type: 'message',
-    title: `Sorpresa del día ${day}`,
-    body: `Mensaje de prueba. Aquí va la sorpresa real del día ${day}.`,
-  })
+  await Promise.all([
+    setDoc(doc(db, 'calendars', TEST_CALENDAR_ID, 'days', dayId), { number: day, unlockAt: unlockAt(day) }),
+    setDoc(doc(db, 'calendars', TEST_CALENDAR_ID, 'surprises', dayId), {
+      unlockAt: unlockAt(day),
+      type: 'message',
+      title: `Sorpresa del día ${day}`,
+      body: `Mensaje de prueba. Aquí va la sorpresa real del día ${day}.`,
+    }),
+  ])
 }
-await batch.commit()
 
-console.log(`Seeded ${calendarRef.path} with ${DAYS} days.`)
-console.log(`Users (password "${PASSWORD}"): ${builder.email} builds, ${recipient.email} opens.`)
+console.log(`Seeded calendars/${TEST_CALENDAR_ID} with ${DAYS} days.`)
+await deleteApp(app)
