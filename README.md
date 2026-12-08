@@ -12,11 +12,13 @@ against the cloud project.
 
 ## Set up the Firebase project
 
-1. Create the Firebase project and a web app in it, and enable Email/Password
-   sign-in in Authentication.
-2. Create the accounts by hand in Authentication (there is no sign-up screen):
-   two test accounts for the seed and the lock check (one builds, one opens),
-   and later the real ones.
+1. Create the Firebase project and a web app in it, and enable two sign-in
+   providers in Authentication: Google, for the two real users, and
+   Email/Password, only for the test accounts.
+2. Create two Email/Password test accounts by hand in Authentication (one
+   builds, one opens). The seed and the lock check run in Node and cannot use
+   Google sign-in. The app shows their email form only in development; a
+   production build shows only "Entrar con Google".
 3. Create `.env.local` in the repo root (ignored by git). The `VITE_*` values are
    the web app config from Project settings > Your apps; the `TEST_*` values are
    only read by the scripts and never reach the app bundle:
@@ -48,6 +50,15 @@ npm run dev          # the app on http://localhost:5173
 `npm run check:lock` signs in with the test accounts and checks that a signed-out
 user is denied, that the recipient reads an unlocked day but not a locked one,
 and that the builder reads every day.
+
+## Google sign-in
+
+The app uses `signInWithPopup`. It works on `localhost` and on the Firebase
+Hosting domains, which Authentication allows by default (see Authentication >
+Settings > Authorized domains). If the popup fails on the installed phone app,
+switch to `signInWithRedirect` following Firebase's "Best practices for using
+redirect sign-ins": on a `*.web.app` or custom domain, `authDomain` must be the
+domain that serves the app.
 
 ## Data model
 

@@ -1,23 +1,22 @@
-import { signInWithEmailAndPassword } from 'firebase/auth'
-import { useState, type FormEvent } from 'react'
+import { FirebaseError } from 'firebase/app'
+import { AuthErrorCodes, GoogleAuthProvider, signInWithPopup } from 'firebase/auth'
+import { useState } from 'react'
 import { auth } from '../../lib/firebase'
+import { TestAccountForm } from './TestAccountForm'
 
-// There is no sign-up screen: the accounts are created by hand in the
-// Firebase console.
+// The two real users sign in with Google. There is no sign-up screen: the
+// rules decide what each signed-in user can see.
 export function LoginScreen() {
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function signInWithGoogle() {
     setBusy(true)
     setError(null)
     try {
-      await signInWithEmailAndPassword(auth, email, password)
-    } catch {
-      setError('Correo o contraseña incorrectos.')
+      await signInWithPopup(auth, new GoogleAuthProvider())
+    } catch (caught) {
+      setError(googleErrorMessage(caught))
     } finally {
       setBusy(false)
     }
@@ -26,26 +25,25 @@ export function LoginScreen() {
   return (
     <main className="login">
       <h1>Calendario de Sorpresas</h1>
-      <form onSubmit={handleSubmit}>
-        <label>
-          Correo
-          <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
-        <label>
-          Contraseña
-          <input
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={busy}>
-          {busy ? 'Entrando…' : 'Entrar'}
-        </button>
-      </form>
+      <button type="button" className="login__google" onClick={signInWithGoogle} disabled={busy}>
+        {busy ? 'Entrando…' : 'Entrar con Google'}
+      </button>
+      {error && <p role="alert">{error}</p>}
+      {import.meta.env.DEV && <TestAccountForm />}
     </main>
   )
+}
+
+// Closing the Google window is not an error worth showing.
+function googleErrorMessage(caught: unknown): string | null {
+  if (!(caught instanceof FirebaseError)) return 'No se pudo entrar con Google. Inténtalo de nuevo.'
+  switch (caught.code) {
+    case AuthErrorCodes.POPUP_CLOSED_BY_USER:
+    case AuthErrorCodes.EXPIRED_POPUP_REQUEST:
+      return null
+    case AuthErrorCodes.POPUP_BLOCKED:
+      return 'El navegador bloqueó la ventana de Google. Permite las ventanas emergentes e inténtalo de nuevo.'
+    default:
+      return 'No se pudo entrar con Google. Inténtalo de nuevo.'
+  }
 }

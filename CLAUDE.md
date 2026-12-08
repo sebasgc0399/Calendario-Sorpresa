@@ -39,9 +39,12 @@ The user chooses the stack: propose changes, never make them on your own.
   `request.time >= unlockAt`, with the server clock. Days (the grid) and
   surprises (the content) are separate collections because rules are not
   filters. The lock check in the UI is cosmetic; never move the lock to the client.
+- Sign-in: Google (`signInWithPopup`) for the two real users; Email/Password only
+  for the test accounts, whose form renders only in development
+  (`src/features/auth/TestAccountForm.tsx`).
 - `npm run seed` loads `calendars/christmas-2026-test` and `npm run check:lock`
   proves the lock. Both use the client SDK through the rules, with the `TEST_*`
-  accounts in `.env.local`, so they need Email/Password sign-in.
+  accounts in `.env.local`. They run in Node, so they cannot use Google sign-in.
 
 ## Working agreement
 
@@ -74,4 +77,5 @@ The user chooses the stack: propose changes, never make them on your own.
 - Commits `a69ca7f` (skeleton) and `1514b43` (cloud instead of emulators).
 - The Firebase project exists. Still pending: `.env.local`, the test accounts,
   the rules deploy, the seed and the first `check:lock` run.
-- Login is Email/Password. The user is considering Google sign-in for the two real users.
+- Google sign-in decided and built. The user still has to enable the Google
+  and Email/Password providers in the console.

@@ -73,8 +73,30 @@ button {
 }
 
 .login [role='alert'] {
-  margin: 0;
+  margin: 1rem 0 0;
   color: var(--color-brand-dark);
+}
+
+.login__google {
+  width: 100%;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--color-locked);
+  border-radius: 10px;
+  background: white;
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.login__test {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px dashed var(--color-locked);
+}
+
+.login__test-title {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.9rem;
 }
 
 .calendar {
