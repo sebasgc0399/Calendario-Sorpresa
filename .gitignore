@@ -30,5 +30,5 @@ firebase-debug.log*
 # Agent tooling output (skill registry)
 .atl/
 
-# Source material of the idea (large video and transcripts), kept out of git
-WhatsApp Video *
+# Source material from the partner (video, voice notes, transcripts), kept out of git
+WhatsApp *
