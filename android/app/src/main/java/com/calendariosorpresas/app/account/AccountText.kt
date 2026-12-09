@@ -1,0 +1,63 @@
+package com.calendariosorpresas.app.account
+
+import com.calendariosorpresas.app.ui.theme.Palette
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val spanish = Locale.forLanguageTag("es")
+private val monthName = DateTimeFormatter.ofPattern("MMMM", spanish)
+
+/** The sheet's title, and the header button's spoken name (board Cuenta-Hoja). */
+internal const val ACCOUNT_TITLE = "Tu cuenta y ajustes"
+
+/** The back button of the sheet's own pages. */
+internal const val BACK_TO_ACCOUNT = "Volver a tu cuenta y ajustes"
+
+/** The entries' names, as on board Cuenta-Hoja. */
+internal const val NOTICES_ENTRY = "Avisos en este celular"
+internal const val COLORS_ENTRY = "Colores del calendario"
+internal const val ALBUM_ENTRY = "Álbum de recuerdos"
+internal const val SIGN_OUT_ENTRY = "Salir de la cuenta"
+
+/** Board Cuenta-Salir's question before signing out. */
+internal const val SIGN_OUT_TITLE = "¿Salir de tu cuenta?"
+internal const val SIGN_OUT_TEXT =
+    "Tus calendarios y tus X quedan guardados. Para volver, entra con la misma cuenta de Google."
+
+/** The album's line when no calendar month is shown: the album's own words (board Album-Lista). */
+private const val ALBUM_KEPT = "Los calendarios cuyo mes ya terminó, con lo que guardó cada día."
+
+/** The letter in the account's avatar: the email's first one, in capitals; null without an email. */
+internal fun accountInitial(email: String?): String? =
+    email?.trim()?.firstOrNull()?.toString()?.uppercase(spanish)
+
+/** The line under the person's email. */
+internal fun partnerLine(partnerEmail: String): String = "Tu pareja: $partnerEmail"
+
+/** What the colors entry says: the palette of the calendar the person builds. */
+internal fun colorsSummary(palette: Palette): String = "El que armas: ${palette.label}"
+
+/** The colors page's line above its title: which calendar it colors. */
+internal fun colorsContext(calendarTitle: String): String = "$calendarTitle · Tú lo armas"
+
+/** What the album entry says: which [month] goes into the album next, or what it keeps. */
+internal fun albumSummary(month: YearMonth?): String =
+    month?.let { "${monthName.format(it).replaceFirstChar { c -> c.titlecase(spanish) }} se guarda aquí cuando termine." }
+        ?: ALBUM_KEPT
+
+/** An entry of the account sheet, in the board's order. */
+internal enum class AccountEntry { NOTICES, COLORS, ALBUM }
+
+/**
+ * The sheet's entries: this phone's notices always; the colors when the person
+ * [builds] a calendar (only its builder chooses them, requirement 8); the album
+ * once a calendar month is shown ([albumMonth]) or a month is kept ([albumOpens]).
+ * Signing out sits apart, under them.
+ */
+internal fun accountEntries(builds: Boolean, albumMonth: YearMonth?, albumOpens: Boolean): List<AccountEntry> =
+    buildList {
+        add(AccountEntry.NOTICES)
+        if (builds) add(AccountEntry.COLORS)
+        if (albumMonth != null || albumOpens) add(AccountEntry.ALBUM)
+    }
