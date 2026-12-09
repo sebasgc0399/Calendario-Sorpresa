@@ -151,12 +151,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
 
     // The third X (answers 27-28 and 45): a member who owes cannot open a day
     // they have not seen yet, nor build. firestore.rules enforce it; this only
-    // explains a tap.
+    // explains a tap. The days already seen still open (debtBlocksDay), so the
+    // seen marks are read for either role, again each minute while owing: the
+    // partner may open a day meanwhile.
     val ledger = rememberLedger(user.uid, reloads)
     val owesDebt = ledger?.owes(user.uid) == true
-    val openingCalendarId = current?.calendar?.id?.takeIf { role == Role.RECIPIENT && owesDebt }
-    val seenDayIds by produceState<Set<String>?>(null, openingCalendarId) {
-        value = openingCalendarId?.let { id ->
+    val owingCalendarId = current?.calendar?.id?.takeIf { owesDebt }
+    val seenDayIds by produceState<Set<String>?>(null, owingCalendarId, now) {
+        value = owingCalendarId?.let { id ->
             try {
                 loadSeenDayIds(id)
             } catch (e: FirebaseFirestoreException) {
@@ -227,14 +229,19 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                     isBuilder = isBuilder,
                     now = now,
                     onDayClick = { day, locked ->
+                        val seen = seenDayIds?.contains(day.id) == true
                         if (locked) {
                             val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
                             notice = "El día ${day.number} se abre el $opens."
-                        } else if (isBuilder && owesDebt) {
-                            // "No puede armar ni abrir, hasta pagar": the why, instead of the builder's screen.
-                            notice = buildBlockedNotice(ledger, user.uid)
-                        } else if (openingCalendarId != null && seenDayIds?.contains(day.id) != true) {
-                            notice = "El día ${day.number} está bloqueado por la deuda: se abre cuando tu pareja toque «Ya me pagó»."
+                        } else if (debtBlocksDay(owesDebt, seen, day.emptyAt)) {
+                            // "No puede armar ni abrir, hasta pagar": the why, instead of the editor,
+                            // the roulette or a surprise never opened.
+                            notice = if (isBuilder) {
+                                // owesDebt comes from the ledger, so it is there.
+                                ledger?.let { buildBlockedNotice(it, user.uid) }
+                            } else {
+                                "El día ${day.number} está bloqueado por la deuda: se abre cuando tu pareja toque «Ya me pagó»."
+                            }
                         } else {
                             notice = null
                             openDay = OpenDay(current.calendar.id, day, isBuilder)
@@ -291,6 +298,17 @@ private fun rememberMinuteClock(): State<Instant> = produceState(Instant.now()) 
         value = Instant.now()
     }
 }
+
+/**
+ * Whether a tap on an unlocked day shows the debt notice instead of the day,
+ * for a member who [owesDebt] (answers 26, 45 and 46): only where the builder's
+ * editor or roulette, or a surprise the recipient never opened, would show. A
+ * day already [seen] opens front B's day view with its conversation (and, for
+ * the builder, a voucher's redemption); a day the midnight job left empty
+ * ([emptyAt]) opens to say so.
+ */
+internal fun debtBlocksDay(owesDebt: Boolean, seen: Boolean, emptyAt: Instant?): Boolean =
+    owesDebt && !seen && emptyAt == null
 
 /** The title, the album's entry once a month has ended ([onAlbum]), and signing out. */
 @Composable
