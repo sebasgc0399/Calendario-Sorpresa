@@ -1,7 +1,8 @@
 rules_version = '2';
 
 // Data model:
-//   couples/{coupleId}                       memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt
+//   couples/{coupleId}                       memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt,
+//                                            payAccounts, debtAmount, xCounts, debts   (the ledger of the third X)
 //   calendars/{calendarId}                   occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId,
 //                                            optional timeZone, palette
 //   calendars/{calendarId}/days/{dayId}      number, unlockAt   (what the grid needs)
@@ -78,6 +79,56 @@ service cloud.firestore {
         && request.resource.data.memberUids == resource.data.memberUids.concat([request.auth.uid])
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids']);
 
+      // The ledger of the third X (answers 27-28):
+      //   payAccounts { uid: account }   where each member gets paid; each writes their own
+      //   debtAmount                     the amount, in pesos; either member sets it
+      //   xCounts { uid: count }         each member's X as a builder
+      //   debts { uid: { amount, since } } each member's open debt
+      // Only the server writes xCounts and debts (the Admin SDK skips these rules),
+      // except the creditor's "Ya me pagó" below.
+      function isMemberOf(couple) {
+        return signedIn() && request.auth.uid in couple.memberUids;
+      }
+
+      function setsOwnAccount() {
+        let accounts = request.resource.data.payAccounts;
+        return accounts.diff(resource.data.get('payAccounts', {})).affectedKeys().hasOnly([request.auth.uid])
+          && accounts[request.auth.uid] is string
+          && accounts[request.auth.uid].size() >= 1
+          && accounts[request.auth.uid].size() <= 100;
+      }
+
+      function setsValidAmount() {
+        return request.resource.data.debtAmount is int
+          && request.resource.data.debtAmount >= 1
+          && request.resource.data.debtAmount <= 100000000;
+      }
+
+      function editsSettings() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(['payAccounts', 'debtAmount'])
+          && (!changed.hasAny(['payAccounts']) || setsOwnAccount())
+          && (!changed.hasAny(['debtAmount']) || setsValidAmount());
+      }
+
+      // "Ya me pagó": the creditor removes their partner's open debt and, in the
+      // same write, sets the partner's X back to zero. Nothing else changes.
+      function clearsPartnerDebt() {
+        let partner = resource.data.memberUids.removeAll([request.auth.uid])[0];
+        let debts = request.resource.data.get('debts', {});
+        let xCounts = request.resource.data.get('xCounts', {});
+        return resource.data.memberUids.size() == 2
+          && partner in resource.data.get('debts', {})
+          && !(partner in debts)
+          && debts.diff(resource.data.debts).affectedKeys().hasOnly([partner])
+          && xCounts.diff(resource.data.get('xCounts', {})).affectedKeys().hasOnly([partner])
+          && xCounts.get(partner, -1) == 0
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['debts', 'xCounts']);
+      }
+
+      allow update: if isMemberOf(resource.data) && editsSettings();
+      allow update: if isMemberOf(resource.data) && clearsPartnerDebt();
+
       // The creator withdraws an invitation nobody accepted. A complete couple stays.
       allow delete: if signedIn()
         && resource.data.createdBy == request.auth.uid
@@ -91,6 +142,21 @@ service cloud.firestore {
       function isCoupleOf(coupleId, uid, otherUid) {
         let members = get(/databases/$(database)/documents/couples/$(coupleId)).data.memberUids;
         return uid != otherUid && members.size() == 2 && members.hasAll([uid, otherUid]);
+      }
+
+      // The debt block (answers 27-28): whoever owes their partner cannot open a
+      // day they have not seen yet (no opens/{dayId}); the days they already saw
+      // stay readable. A calendar older than couples has no coupleId and no debt.
+      // Storage does not enforce it: without the surprise, the media path is unknown.
+      function owesDebt(calendarId) {
+        let calendar = calendarData(calendarId);
+        return 'coupleId' in calendar
+          && request.auth.uid in get(/databases/$(database)/documents/couples/$(calendar.coupleId)).data.get('debts', {});
+      }
+
+      function mayOpenDay(calendarId, dayId) {
+        return !owesDebt(calendarId)
+          || exists(/databases/$(database)/documents/calendars/$(calendarId)/opens/$(dayId));
       }
 
       // A builder creates a calendar only for their partner: coupleId must name
@@ -121,7 +187,7 @@ service cloud.firestore {
       // with the server clock (request.time), never with the device clock.
       match /surprises/{dayId} {
         allow read: if isBuilder(calendarId)
-          || (isMember(calendarId) && request.time >= resource.data.unlockAt);
+          || (isMember(calendarId) && request.time >= resource.data.unlockAt && mayOpenDay(calendarId, dayId));
         // The roulette draws one of six types; the app shows them in Spanish.
         function hasKnownType() {
           return request.resource.data.type in ['message', 'photo', 'video', 'voucher', 'audio', 'challenge'];
@@ -168,7 +234,7 @@ service cloud.firestore {
         allow read: if isMember(calendarId);
 
         allow create: if isRecipient()
-          && surpriseUnlocked()
+          && surpriseUnlocked() && !owesDebt(calendarId)
           && request.resource.data.keys().hasOnly(['seenAt'])
           && request.resource.data.seenAt == request.time;
 

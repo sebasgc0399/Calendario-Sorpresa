@@ -1,7 +1,8 @@
 // Checks the security rules against the cloud Firestore with the test accounts:
 // the date lock, the "seen" mark and the reactions, the surprise type, pairing,
-// and that a builder can create a calendar only for their partner. Run
-// `npm run seed` first. Exits with 1 if any check fails.
+// that clients cannot write the X or the debts, and that a builder can create a
+// calendar only for their partner. Run `npm run seed` first. Exits with 1 if
+// any check fails. The recipient's payment account stays on the test couple.
 // The lock, mark, reaction and type writes stay on the test calendar: each run
 // marks one more unlocked day seen (until every unlocked day has a mark),
 // rewrites the reaction of the first unlocked day and always ends it with the
@@ -15,6 +16,7 @@ import {
   arrayUnion,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -153,6 +155,37 @@ await expectQuery(
 await expectWrite(
   'the recipient cannot add a third member to their couple',
   () => updateDoc(doc(db, couplePath), { memberUids: arrayUnion('someone-else') }),
+  'denied',
+)
+
+// The debt of the third X. Only the server writes X and debts, and no Admin SDK
+// key is at hand, so no debt can be opened here: these probes show that a
+// client cannot write either one. The block itself (a debtor cannot open an
+// unseen day; seen days stay readable) and "only the creditor clears" are read
+// in firestore.rules (owesDebt, mayOpenDay, clearsPartnerDebt).
+const coupleRef = doc(db, couplePath)
+const partnerUid = (await getDoc(coupleRef)).data().memberUids.find((uid) => uid !== recipientUid)
+// The control: a couple update the rules allow, so the denials below do not
+// come from a couple that refuses every write. It leaves this account there.
+await expectWrite(
+  'the recipient saves their own payment account',
+  () => updateDoc(coupleRef, { [`payAccounts.${recipientUid}`]: 'Nequi 3000000000 (prueba)' }),
+  'allowed',
+)
+await expectWrite(
+  'the recipient cannot write their own X',
+  () => updateDoc(coupleRef, { [`xCounts.${recipientUid}`]: 0 }),
+  'denied',
+)
+await expectWrite(
+  'the recipient cannot open a debt for their partner',
+  () => updateDoc(coupleRef, { [`debts.${partnerUid}`]: { amount: 1, since: serverTimestamp() } }),
+  'denied',
+)
+// "Ya me pagó" needs an open debt of the partner: with none, it is denied.
+await expectWrite(
+  'the recipient cannot clear a debt their partner does not have',
+  () => updateDoc(coupleRef, { [`debts.${partnerUid}`]: deleteField(), [`xCounts.${partnerUid}`]: 0 }),
   'denied',
 )
 

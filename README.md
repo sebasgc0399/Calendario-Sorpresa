@@ -113,9 +113,16 @@ zone of the machine that runs it, counting down to the 24th:
 - Creation: a calendar needs a complete couple of its builder and its
   recipient (not without a couple, not for someone else, not for themself, not
   through an invitation still waiting).
+- The debt of the third X: the recipient saves their own payment account, but
+  cannot write their own X, open a debt, or clear a debt their partner does not
+  have. Only the server can open a debt, and the script has no Admin SDK key, so
+  the block itself (a debtor cannot open a day they have not seen; seen days
+  stay readable) and "only the creditor clears" rest on reading the rules
+  (`owesDebt`, `mayOpenDay`, `clearsPartnerDebt`), not on a probe.
 
 The seen mark, reaction and type checks leave their writes on the test calendar,
-as described above. The pairing and creation checks write a few documents and
+as described above, and the debt checks leave the recipient's payment account on
+the test couple. The pairing and creation checks write a few documents and
 delete them at the end.
 
 Deploy the rules before seeding: the seed and the app need the `couples` rules.
@@ -127,7 +134,7 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 
 | Path                               | Fields                                                                                                     | Who reads                                 |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `couples/{id}`                     | memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt                              | both members; the invitee                 |
+| `couples/{id}`                     | memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt; the ledger (below)          | both members; the invitee                 |
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette    | both members                              |
 | `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                                           | both members, always (the grid)           |
 | `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body                                                                                | builder always; recipient from `unlockAt` |
@@ -152,6 +159,17 @@ must read every day, while the surprise content stays locked.
   calendar only when `coupleId` names a complete couple of its builder and its
   recipient, and an update cannot change it. If one occasion fails, the others
   are still created.
+- The ledger of the third X (`couples`): `payAccounts` maps each member's uid to
+  the account where they get paid (Nequi or an account number), and each member
+  writes only their own; `debtAmount` is the amount in pesos, set by either
+  member. `xCounts` maps each member's uid to their X as a builder, and `debts`
+  maps a member's uid to their open debt (`amount`, the `debtAmount` when it was
+  opened, and `since`). Only the server writes `xCounts` and `debts`, except
+  "Ya me pagó": the creditor removes the partner's debt and sets their X to 0 in
+  one write. While a member owes, the rules deny them the surprise of a day they
+  have not seen yet (no `opens/{dayId}`) and a new seen mark; the days they saw
+  stay readable. Storage does not enforce the block: without the surprise, the
+  media path is unknown. An unpaid debt stays until it is cleared.
 
 - `occasion`: `christmas`, `valentines`, `anniversary` or `birthday`
   (`calendar/Occasions.kt`). A calendar covers the whole month of its
