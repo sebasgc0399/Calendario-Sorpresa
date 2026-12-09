@@ -6,6 +6,8 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,8 +45,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -52,7 +57,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -66,27 +74,45 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.calendariosorpresas.app.auth.SignOutButton
 import com.calendariosorpresas.app.couple.CoupleSetup
 import com.calendariosorpresas.app.couple.DebtCard
 import com.calendariosorpresas.app.couple.LedgerPanel
 import com.calendariosorpresas.app.couple.buildBlockedNotice
-import com.calendariosorpresas.app.couple.rememberLedger
+import com.calendariosorpresas.app.couple.debtCardMarks
+import com.calendariosorpresas.app.couple.debtXDates
+import com.calendariosorpresas.app.couple.rememberLedgerWatch
 import com.calendariosorpresas.app.notifications.WaitingSurpriseWindow
 import com.calendariosorpresas.app.surprises.SurpriseDialog
 import com.calendariosorpresas.app.surprises.hasPassed
 import com.calendariosorpresas.app.ui.NoticeSoundAction
 import com.calendariosorpresas.app.ui.PaletteAction
 import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
+import com.calendariosorpresas.app.ui.almanac.DailyRitual
 import com.calendariosorpresas.app.ui.almanac.LockGlyph
 import com.calendariosorpresas.app.ui.almanac.MarkIds
+import com.calendariosorpresas.app.ui.almanac.MarkInk
+import com.calendariosorpresas.app.ui.almanac.MarkQueue
 import com.calendariosorpresas.app.ui.almanac.MarkSurface
+import com.calendariosorpresas.app.ui.almanac.MotionClock
+import com.calendariosorpresas.app.ui.almanac.PENCIL_READ_MS
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
 import com.calendariosorpresas.app.ui.almanac.PencilDraw
 import com.calendariosorpresas.app.ui.almanac.PencilEasing
 import com.calendariosorpresas.app.ui.almanac.PencilMark
+import com.calendariosorpresas.app.ui.almanac.PencilSeen
 import com.calendariosorpresas.app.ui.almanac.PendingMark
+import com.calendariosorpresas.app.ui.almanac.RitualSeen
+import com.calendariosorpresas.app.ui.almanac.RitualTiming
+import com.calendariosorpresas.app.ui.almanac.TornSheet
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
+import com.calendariosorpresas.app.ui.almanac.keepsSeenMark
+import com.calendariosorpresas.app.ui.almanac.markInView
+import com.calendariosorpresas.app.ui.almanac.ritualPlan
+import com.calendariosorpresas.app.ui.almanac.ritualRuns
+import com.calendariosorpresas.app.ui.almanac.tearFor
+import com.calendariosorpresas.app.ui.almanac.tornCount
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -94,6 +120,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -198,7 +225,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // explains a tap. The days already seen still open (debtBlocksDay), so the
     // seen marks are read for either role, again each minute while owing: the
     // partner may open a day meanwhile.
-    val ledger = rememberLedger(user.uid, reloads)
+    val ledgerWatch = rememberLedgerWatch(user.uid, reloads)
+    val ledger = ledgerWatch.ledger
     val owesDebt = ledger?.owes(user.uid) == true
     val owingCalendarId = current?.calendar?.id?.takeIf { owesDebt }
     val loadedSeenDays by produceState<SeenDays?>(null, owingCalendarId, now) {
@@ -216,7 +244,106 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
 
     // The calendars whose month has ended (requirement 11), from both sides.
     val album = (state as? ScreenState.Ready)?.all?.let { albumEntries(it, now) }.orEmpty()
-    if (albumOpen && album.isNotEmpty()) {
+    val albumShown = albumOpen && album.isNotEmpty()
+
+    // The page's motion, on this device and per person: today's ritual at the
+    // day's first open (ritual SPEC), and the pencil marks not seen drawn yet
+    // (x-lapiz). With "Quitar animaciones" there is no ritual and every mark is
+    // whole. It waits while the album covers the page.
+    val context = LocalContext.current
+    val pencilSeen = remember { PencilSeen.of(context) }
+    val ritualSeen = remember { RitualSeen.of(context) }
+    val calendarId = current?.calendar?.id
+    val today = current?.calendar?.let { now.atZone(it.timeZone).toLocalDate() }
+    val ritual = remember(user.uid, today) {
+        DailyRitual(
+            runs = today != null && animatorsEnabled() && ritualRuns(ritualSeen.lastRitual(user.uid), today),
+            tear = today?.let(::tearFor),
+        )
+    }
+    val marks = remember(user.uid, calendarId, today) { MarkQueue(user.uid, pencilSeen, animatorsEnabled()) }
+    val lastCount = remember(user.uid, calendarId, today) { calendarId?.let { ritualSeen.lastCount(user.uid, it) } }
+
+    // The debt card's X by the days they were earned: the debtor's empty days
+    // up to the debt's opening, which the third X opened. T4b2 leaves out a
+    // grace month's days (CalendarDay.costAnX).
+    val building = (state as? ScreenState.Ready)?.all?.building.orEmpty()
+    val debtKey = ledger?.takeIf { owesDebt }?.let {
+        DebtKey(it.debts[user.uid]?.since, debtCardMarks(it.xCount(user.uid)), building.map(Calendar::id))
+    }
+    val loadedDebtDates by produceState<DebtDates?>(null, debtKey) {
+        value = debtKey?.let { loadDebtDates(it, building) }
+    }
+    val debtDates = loadedDebtDates?.takeIf { it.key == debtKey }
+    val debtSlots = debtDates?.let { debtCardSlots(it.dates, it.key.marks, user.uid) }
+    // While the dates load, the card's X wait unseen, so a new one never shows whole first.
+    val waitingInk = remember(marks) { MarkInk(PencilDraw.X, drawn = !marks.animate) }
+    val debtInk: (Int) -> MarkInk? = { place ->
+        if (debtSlots == null) waitingInk else debtSlots.getOrNull(place)?.let(marks::ink)
+    }
+
+    val isBuilderShown = role == Role.BUILDER
+    val unlocking = current?.let { shownCalendar ->
+        unlockingToday(shownCalendar, isBuilderShown, now) { gridBlocked(owesDebt, seenDayIds, it) }
+    }
+    val circleMark = unlocking?.let { PendingMark("ritual/${it.date}", it.date, draw = PencilDraw.CIRCLE, stored = false) }
+    val tears = current != null && calendarInfo(countdownSheet(current.calendar, now), isBuilderShown, owesDebt).sheet != null
+    val waited by produceState(false, current != null) {
+        if (current != null) {
+            delay(MOTION_WAIT_MS)
+            value = true
+        }
+    }
+    val motion = rememberUpdatedState(
+        MotionInputs(
+            ready = motionReady(
+                hasCalendar = current != null && !albumShown,
+                ledgerAnswered = ledgerWatch.answered,
+                owesDebt = owesDebt,
+                seenKnown = seenDayIds != null,
+                debtDatesKnown = debtDates != null,
+                waited = waited,
+            ),
+            marks = buildList {
+                current?.let { shownCalendar -> gridXMarks(shownCalendar).forEach { add(it to marks.ink(it)) } }
+                debtSlots?.filterNotNull()?.forEach { add(it to marks.ink(it)) }
+                circleMark?.let { add(it to ritual.circle) }
+            },
+            tear = tears,
+            todayRow = current?.let { shownCalendar -> today?.let { todayRow(shownCalendar.calendar.month(), it) } },
+            circleId = circleMark?.id,
+            sheetCount = current?.takeIf { tears }?.let { daysLeft(it.calendar, now) },
+            debtCard = when {
+                !ledgerWatch.answered -> null
+                !owesDebt -> emptySet()
+                else -> debtDates?.takeIf { it.complete }?.let { debtSlots.orEmpty().mapNotNull { slot -> slot?.id }.toSet() }
+            },
+        ),
+    )
+    // t = 0 is the first frame with the page's data. The day is marked as the
+    // ritual's at once, so leaving mid-ritual never plays it again; marks that
+    // come later (a debt's dates) queue after the read delay.
+    LaunchedEffect(marks) {
+        val effect = this
+        snapshotFlow { motion.value.ready }.first { it }
+        val clock = MotionClock.start()
+        val start = motion.value
+        val day = today ?: return@LaunchedEffect
+        ritualSeen.markRitual(user.uid, day)
+        val shownId = calendarId ?: return@LaunchedEffect
+        start.sheetCount?.let { ritualSeen.saveCount(user.uid, shownId, it) }
+        start.debtCard?.let { card -> pencilSeen.prune(user.uid) { keepsSeenMark(it, card) } }
+        val playsRitual = ritual.runs && !ritual.started
+        val plan = ritualPlan(playsRitual, start.tear, start.todayRow, todayUnlocks = start.circleId != null)
+        val slots = marks.play(effect, clock, start.marks, plan.queueStart)
+        if (playsRitual) launch { ritual.play(clock, plan, start.circleId?.let(slots::get)) }
+        snapshotFlow { motion.value.marks }.collect { later ->
+            marks.play(effect, clock, later, clock.now() + PENCIL_READ_MS)
+        }
+    }
+    val touch = rememberCoroutineScope()
+
+    if (albumShown) {
         AlbumScreen(entries = album, now = now, owesDebt = owesDebt, onClose = { albumOpen = false }, modifier = modifier)
         return
     }
@@ -233,6 +360,13 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    // A touch ends the ritual at once (ritual SPEC): the finger is never held up.
+                    .pointerInput(ritual) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (!ritual.ended) touch.launch { ritual.finish() }
+                        }
+                    }
                     .then(if (showsCalendar) Modifier.verticalScroll(page) else Modifier)
                     .padding(horizontal = 20.dp),
             ) {
@@ -267,8 +401,10 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                 modifier = Modifier.padding(top = 10.dp),
                             )
                         }
-                        ledger?.let { DebtCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 22.dp)) }
-                        CalendarInfo(current.calendar, isBuilder, owesDebt, now)
+                        ledger?.let {
+                            DebtCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 22.dp), markInk = debtInk)
+                        }
+                        CalendarInfo(current.calendar, isBuilder, owesDebt, now, ritual, lastCount)
                         MonthLine(
                             calendar = current.calendar,
                             action = if (isBuilder) {
@@ -289,6 +425,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             isBuilder = isBuilder,
                             now = now,
                             blocked = { day -> gridBlocked(owesDebt, seen, day) },
+                            inkFor = { day, overlay ->
+                                when (overlay) {
+                                    DayOverlay.X -> marks.ink(gridXMark(current.calendar, day))
+                                    DayOverlay.TODAY_CIRCLE -> ritual.circle
+                                }
+                            },
+                            ritual = ritual,
+                            unlockingDay = unlocking?.date?.takeIf { !ritual.unlocked },
                             onDayClick = { day, locked ->
                                 val seenDay = seenDayIds?.contains(day.id) == true
                                 if (locked) {
@@ -318,7 +462,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             modifier = Modifier.padding(top = if (isBuilder) 6.dp else 14.dp),
                         )
                         notice?.let { Notice(it) }
-                        ledger?.let { LedgerPanel(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 22.dp)) }
+                        ledger?.let {
+                            LedgerPanel(
+                                uid = user.uid,
+                                ledger = it,
+                                modifier = Modifier.padding(top = 22.dp),
+                                landing = marks::landing,
+                            )
+                        }
                         Spacer(Modifier.height(24.dp))
                     }
                 }
@@ -339,6 +490,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     }
 
     // The half-screen window when a surprise is waiting (front C, requirement 7).
+    // T5: it rises once the ritual is over (decision 1, variant A): wait for
+    // `ritual.ended`, true from the first frame when the ritual does not play.
     shown[Role.RECIPIENT]?.let { opening ->
         WaitingSurpriseWindow(opening) { day ->
             chosenRole = Role.RECIPIENT
@@ -423,6 +576,46 @@ private fun gridXMark(calendar: Calendar, day: CalendarDay) = PendingMark(
     draw = PencilDraw.X,
     owner = calendar.builderUid,
 )
+
+/** The debt card's X found by the days they were earned, for [key]; [complete] once every month was read. */
+private data class DebtDates(val key: DebtKey, val dates: List<LocalDate>, val complete: Boolean)
+
+/** What the debt card's dates depend on: the debt's opening, its X and the debtor's calendars. */
+private data class DebtKey(val since: Instant?, val marks: Int, val calendarIds: List<String>)
+
+/**
+ * The days of the debt card's X ([debtXDates]): the debtor's [building]
+ * months, newest first, until enough are found. A month that fails to load
+ * ends the search with what was found, not [DebtDates.complete].
+ */
+private suspend fun loadDebtDates(key: DebtKey, building: List<Calendar>): DebtDates {
+    val xDays = mutableListOf<Pair<LocalDate, Instant>>()
+    for (calendar in debtMonths(building, key.since)) {
+        val days = try {
+            loadMonth(calendar)
+        } catch (e: FirebaseFirestoreException) {
+            Log.w("CalendarScreen", "Could not load the days of the debt's X", e)
+            return DebtDates(key, debtXDates(xDays, key.since, key.marks), complete = false)
+        }
+        days.forEach { day -> day.emptyAt?.let { xDays += day.date to it } }
+        if (debtXDates(xDays, key.since, key.marks).size >= key.marks) break
+    }
+    return DebtDates(key, debtXDates(xDays, key.since, key.marks), complete = true)
+}
+
+/** What the page's motion reads when it starts and as marks come in. */
+private class MotionInputs(
+    val ready: Boolean,
+    val marks: List<Pair<PendingMark, MarkInk>>,
+    val tear: Boolean,
+    val todayRow: Int?,
+    val circleId: String?,
+    val sheetCount: Long?,
+    val debtCard: Set<String>?,
+)
+
+/** How long the motion waits for the ledger and the debt's data before it starts without them. */
+private const val MOTION_WAIT_MS = 1_500L
 
 /**
  * The debt card's [marks] X by place, left to right, oldest to newest: the
@@ -731,12 +924,37 @@ private fun Modifier.tabUnderline(): Modifier = layout { measurable, constraints
     }
 }
 
-/** The countdown on its sheet, with the builder's line on it (board Cal-Armo); no sheet while owing. */
+/**
+ * The countdown on its sheet, with the builder's line on it (board Cal-Armo);
+ * no sheet while owing. At today's [ritual] the sheet with the [lastCount] the
+ * person saw lies on top and tears off (decision 2: one sheet whatever the gap).
+ */
 @Composable
-private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, owesDebt: Boolean, now: Instant) {
+private fun CalendarInfo(
+    calendar: Calendar,
+    isBuilder: Boolean,
+    owesDebt: Boolean,
+    now: Instant,
+    ritual: DailyRitual,
+    lastCount: Long?,
+) {
     val (sheet, hint) = calendarInfo(countdownSheet(calendar, now), isBuilder, owesDebt)
     if (sheet != null) {
-        CountdownOnSheet(sheet, hint)
+        val old = if (ritual.sheetGone) null else countdownSheetAt(calendar, tornCount(lastCount, daysLeft(calendar, now)))
+        val tear = ritual.tear
+        val torn = remember(ritual, old, hint) {
+            if (old == null || tear == null) {
+                null
+            } else {
+                TornSheet(
+                    tear = tear,
+                    lift = { ritual.lift.value },
+                    fall = { ritual.fall.value },
+                    alpha = { ritual.sheetAlpha.value },
+                ) { SheetFace(old, hint) }
+            }
+        }
+        CountdownOnSheet(sheet, hint, torn)
     } else if (hint != null) {
         Text(
             text = hint,
@@ -751,47 +969,56 @@ private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, owesDebt: Boole
  * The countdown on the almanac's sheet (board "Main"): "Faltan" over the big
  * number, "días para Navidad" beside it, and the date, or for the builder
  * their line ([hint], board Cal-Armo); on the day itself, only "¡Hoy es
- * Navidad!". A screen reader hears it as one sentence.
+ * Navidad!". A screen reader hears it as one sentence. The [torn] sheet, at
+ * the ritual, falls across the page below, so the sheet sits above it.
  */
 @Composable
-private fun CountdownOnSheet(sheet: CountdownSheet, hint: String?) {
+private fun CountdownOnSheet(sheet: CountdownSheet, hint: String?, torn: TornSheet?) {
+    AlmanacSheet(
+        label = "ALMANAQUE ${sheet.year}",
+        modifier = Modifier
+            .zIndex(1f)
+            .padding(top = 22.dp)
+            .clearAndSetSemantics {
+                contentDescription = listOfNotNull(sheet.spoken, hint).joinToString(". ")
+            },
+        torn = torn,
+    ) {
+        SheetFace(sheet, hint)
+    }
+}
+
+/** What a countdown sheet reads (see [CountdownOnSheet]). */
+@Composable
+private fun SheetFace(sheet: CountdownSheet, hint: String?) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     // A long name ("el cumpleaños") shrinks to keep its line on a narrow phone;
     // at a large font size it wraps instead, as it did before.
     val fits = LocalDensity.current.fontScale <= 1.15f
-    AlmanacSheet(
-        label = "ALMANAQUE ${sheet.year}",
-        modifier = Modifier
-            .padding(top = 22.dp)
-            .clearAndSetSemantics {
-                contentDescription = listOfNotNull(sheet.spoken, hint).joinToString(". ")
-            },
-    ) {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (sheet.number != null) {
-                Column {
-                    sheet.lead?.let { Text(text = it, style = typography.titleSmall, color = colors.onSurface) }
-                    Text(text = "${sheet.number}", style = typography.displayLarge, color = colors.primary)
-                }
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (sheet.number != null) {
+            Column {
+                sheet.lead?.let { Text(text = it, style = typography.titleSmall, color = colors.onSurface) }
+                Text(text = "${sheet.number}", style = typography.displayLarge, color = colors.primary)
             }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(bottom = 8.dp),
-            ) {
-                BasicText(
-                    text = sheet.rest,
-                    style = typography.headlineSmall.copy(color = colors.onSurface),
-                    maxLines = if (fits) maxOf(2, sheet.rest.lines().size) else Int.MAX_VALUE,
-                    overflow = if (fits) TextOverflow.Ellipsis else TextOverflow.Clip,
-                    autoSize = if (fits) {
-                        TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = typography.headlineSmall.fontSize)
-                    } else {
-                        null
-                    },
-                )
-                Text(text = hint ?: sheet.date, style = typography.bodySmall, color = LocalPalette.current.muted)
-            }
+        }
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(bottom = 8.dp),
+        ) {
+            BasicText(
+                text = sheet.rest,
+                style = typography.headlineSmall.copy(color = colors.onSurface),
+                maxLines = if (fits) maxOf(2, sheet.rest.lines().size) else Int.MAX_VALUE,
+                overflow = if (fits) TextOverflow.Ellipsis else TextOverflow.Clip,
+                autoSize = if (fits) {
+                    TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = typography.headlineSmall.fontSize)
+                } else {
+                    null
+                },
+            )
+            Text(text = hint ?: sheet.date, style = typography.bodySmall, color = LocalPalette.current.muted)
         }
     }
 }
@@ -896,7 +1123,8 @@ internal fun MonthGrid(
 /**
  * The weekdays and the weeks, each a row of 56 dp under a rule (board Main),
  * laid out whole: the page around it scrolls. [blocked]: the days the debt
- * keeps closed.
+ * keeps closed. [inkFor]: how each pencil mark draws on; null draws it whole.
+ * [unlockingDay]: today while the [ritual] unlocks it.
  */
 @Composable
 private fun CalendarGrid(
@@ -906,6 +1134,9 @@ private fun CalendarGrid(
     onDayClick: (day: CalendarDay, locked: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     blocked: (CalendarDay) -> Boolean = { false },
+    inkFor: (CalendarDay, DayOverlay) -> MarkInk? = { _, _ -> null },
+    ritual: DailyRitual? = null,
+    unlockingDay: LocalDate? = null,
 ) {
     val calendar = loaded.calendar
     val today = now.atZone(calendar.timeZone).toLocalDate()
@@ -928,14 +1159,18 @@ private fun CalendarGrid(
                                 // This check only drives the UI; the real lock lives in firestore.rules.
                                 val locked = !isBuilder && day.unlockAt.isAfter(now)
                                 val special = specialDayOn(day.date)
+                                // T9 puts `grace` on the day: then pass it here.
+                                val look = dayLook(day, isBuilder, now, today, special != null, blocked(day), grace = false)
+                                val unlock = ritual?.takeIf { day.date == unlockingDay }
                                 DayCell(
                                     day = day,
-                                    // T9 puts `grace` on the day: then pass it here.
-                                    look = dayLook(day, isBuilder, now, today, special != null, blocked(day), grace = false),
+                                    look = look,
                                     special = special,
                                     locked = locked,
                                     numberSize = numberSize,
                                     onClick = { onDayClick(day, locked) },
+                                    ink = look.overlay?.let { inkFor(day, it) },
+                                    unlock = unlock?.let { it to lookBeforeOpening(day, isBuilder, special != null) },
                                 )
                             }
                         }
@@ -975,6 +1210,11 @@ private fun WeekdayHeader() {
     }
 }
 
+/**
+ * A day of the grid in its [look], its pencil mark drawn on with [ink]. While
+ * the ritual [unlock]s it, it starts from its look before opening: the lock
+ * fades (U1) as the number fills and drops into its place (U2).
+ */
 @Composable
 private fun DayCell(
     day: CalendarDay,
@@ -983,6 +1223,8 @@ private fun DayCell(
     locked: Boolean,
     numberSize: Float,
     onClick: () -> Unit,
+    ink: MarkInk?,
+    unlock: Pair<DailyRitual, DayLook>?,
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
@@ -992,13 +1234,20 @@ private fun DayCell(
         if (locked) "cerrado" else null,
         if (day.emptyAt != null) "quedó vacío" else null,
     ).joinToString(", ")
-    val tone = when (look.tone) {
+    fun toneOf(tone: DayTone) = when (tone) {
         DayTone.INK -> colors.onSurface
         DayTone.ACCENT -> colors.tertiary
         DayTone.PRIMARY -> colors.primary
         DayTone.MUTED -> palette.muted
     }
+    val tone = toneOf(look.tone)
     val outline = with(LocalDensity.current) { Stroke(width = 1.1.dp.toPx()) }
+    fun numberStyle(outlined: Boolean) = AlmanacType.dayNumber.copy(
+        fontSize = numberSize.sp,
+        lineHeight = 1.em,
+        drawStyle = if (outlined) outline else null,
+    )
+    val progress: (Int) -> Float = ink?.let { { stroke -> it.progress(stroke) } } ?: { 1f }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -1015,17 +1264,41 @@ private fun DayCell(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.clearAndSetSemantics {},
         ) {
-            Text(
-                text = "${day.number}",
-                style = AlmanacType.dayNumber.copy(
-                    fontSize = numberSize.sp,
-                    lineHeight = 1.em,
-                    drawStyle = if (look.outlined) outline else null,
-                ),
-                color = tone,
-            )
-            if (look.lock) {
-                Icon(imageVector = LockGlyph, contentDescription = null, tint = tone, modifier = Modifier.size(9.dp))
+            if (unlock == null) {
+                Text(text = "${day.number}", style = numberStyle(look.outlined), color = tone)
+                if (look.lock) {
+                    Icon(imageVector = LockGlyph, contentDescription = null, tint = tone, modifier = Modifier.size(9.dp))
+                }
+            } else {
+                // The look before opening, laid out with its lock: the number sits half the
+                // lock's row higher, and drops into its place as it fills.
+                val (ritual, before) = unlock
+                val beforeTone = toneOf(before.tone)
+                val rise = if (before.lock) RitualTiming.LOCKED_RISE_DP.dp else 0.dp
+                Box(modifier = Modifier.graphicsLayer { translationY = rise.toPx() * ritual.solid.value }) {
+                    Text(
+                        text = "${day.number}",
+                        style = numberStyle(before.outlined),
+                        color = beforeTone,
+                        modifier = Modifier.graphicsLayer { alpha = 1f - ritual.solid.value },
+                    )
+                    Text(
+                        text = "${day.number}",
+                        style = numberStyle(look.outlined),
+                        color = tone,
+                        modifier = Modifier.graphicsLayer { alpha = ritual.solid.value },
+                    )
+                }
+                if (before.lock) {
+                    Icon(
+                        imageVector = LockGlyph,
+                        contentDescription = null,
+                        tint = beforeTone,
+                        modifier = Modifier
+                            .size(9.dp)
+                            .graphicsLayer { alpha = ritual.lock.value },
+                    )
+                }
             }
         }
         when (look.overlay) {
@@ -1033,16 +1306,20 @@ private fun DayCell(
                 asset = PencilAsset.TODAY_CIRCLE,
                 color = colors.primary,
                 alpha = 0.92f,
+                progress = progress,
                 modifier = Modifier
                     .matchParentSize()
+                    .markInView(ink)
                     .padding(horizontal = 5.dp, vertical = 3.dp),
             )
             DayOverlay.X -> PencilMark(
                 asset = PencilAsset.GRID_X,
                 color = colors.primary,
                 alpha = 0.9f,
+                progress = progress,
                 modifier = Modifier
                     .matchParentSize()
+                    .markInView(ink)
                     .padding(horizontal = 11.dp, vertical = 9.dp),
             )
             null -> Unit
