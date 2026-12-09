@@ -5,22 +5,21 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,21 +33,29 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -142,14 +149,17 @@ internal fun BuilderDay(
             DayFillLine((current as? BuilderState.Typed)?.surprise?.type ?: flownIn, headerSlot)
             when {
                 current is BuilderState.Typed -> TypedDay(calendarId, dayId, unlockAt, current) { state = it }
-                isSpecialDay -> TypePicker(save, onTyped)
+                isSpecialDay -> TypePicker(dayNumber, save, onTyped)
                 else -> Roulette(save, headerSlot, onFilled = { flownIn = it }, onLanded = onTyped)
             }
         }
     }
 }
 
-/** A day with its type: the editor, or the final surprise, with its seen mark and conversation. */
+/**
+ * A day with its type: its seen mark on top (board Armar-Visto), then the
+ * editor or the final surprise, and the conversation once seen.
+ */
 @Composable
 private fun TypedDay(
     calendarId: String,
@@ -158,8 +168,9 @@ private fun TypedDay(
     current: BuilderState.Typed,
     onState: (BuilderState) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val seen = current.seen.isSeen
+        SeenStatus(current.seen)
         // When the mark cannot be read before midnight, the editor stays: the rules still refuse a change after seen.
         if (showsEditor(seen, current.closed)) {
             SurpriseEditor(calendarId, dayId, unlockAt, current.surprise)
@@ -175,26 +186,13 @@ private fun TypedDay(
                 },
             )
         }
-        HorizontalDivider()
-        SeenStatus(current.seen)
         // The conversation opens with the seen mark (firestore.rules), so only a seen day has one.
         if (seen) {
-            HorizontalDivider()
+            DashedRule()
             DayConversation(calendarId, dayId, unlockAt, isRecipient = false)
         }
     }
 }
-
-/** The type's name as the day screen writes it in its header (boards Abrir-*, Armar-Visto). */
-internal val SurpriseType.dayName: String
-    get() = when (this) {
-        SurpriseType.MESSAGE -> "Un mensaje"
-        SurpriseType.PHOTO -> "Fotos"
-        SurpriseType.VIDEO -> "Un vídeo"
-        SurpriseType.VOUCHER -> "Un vale"
-        SurpriseType.AUDIO -> "Un audio"
-        SurpriseType.CHALLENGE -> "Un reto"
-    }
 
 /** The header glyph's size (board Abrir-Mensaje): the roulette's winner shrinks to it as it flies in. */
 internal val HeaderGlyphSize = 18.dp
@@ -273,6 +271,41 @@ internal fun isClosedForFilling(unlockAt: Instant, now: Instant, isEmpty: Boolea
  */
 internal fun showsEditor(seen: Boolean, closed: Boolean): Boolean = !seen && !closed
 
+/**
+ * Whether a surprise of [type] can be saved: a written one needs its text
+ * ([body]), a photo, video or audio does not; a voucher or a challenge also
+ * needs its date ([hasDeadline]).
+ */
+internal fun canSaveSurprise(type: SurpriseType, body: String, hasDeadline: Boolean): Boolean =
+    (type.hasMedia || body.isNotBlank()) && (type.deadlineField == null || hasDeadline)
+
+/** Why «Guardar» waits, under it (board Armar-Mensaje): only an empty message says so. */
+internal fun saveHint(type: SurpriseType, body: String): String? =
+    if (type == SurpriseType.MESSAGE && body.isBlank()) "Sin mensaje no se puede guardar." else null
+
+/** The special day's line over the types (board Armar-Especial), with the day's number. */
+internal fun specialDayPrompt(dayNumber: Int): String = "El $dayNumber es un día especial: tú eliges el tipo de sorpresa."
+
+/** Whether the recipient has seen the day, as the builder reads it; [zone] writes the moment. */
+internal fun seenLine(open: DayOpen?, zone: ZoneId): String = when {
+    open == null -> "Todavía no lo ha visto."
+    open.seenAt == null -> "Ya lo vio."
+    else -> "Lo vio el ${seenFormat.format(open.seenAt.atZone(zone))}."
+}
+
+/**
+ * The album's fill bar (board Armar-Fotos): one slot per photo allowed
+ * ([max]), 1 for each of the [count] photos, and the next one filled to the
+ * [uploading] photo's progress while it goes up.
+ */
+internal fun photoSlotFills(count: Int, max: Int, uploading: Float?): List<Float> = List(max) { slot ->
+    when {
+        slot < count -> 1f
+        slot == count && uploading != null -> uploading.coerceIn(0f, 1f)
+        else -> 0f
+    }
+}
+
 private val SeenState.isSeen: Boolean
     get() = (this as? SeenState.Loaded)?.open != null
 
@@ -286,9 +319,9 @@ private suspend fun fetchSeen(calendarId: String, dayId: String): SeenState =
 
 /**
  * A final surprise: what was sent, plus the voucher's redemption or the
- * challenge's proof. Not yet [seen] (its midnight passed first), it says nothing
- * about being seen, and the voucher cannot be redeemed yet: the rules redeem
- * only a seen one.
+ * challenge's proof. Not yet [seen] (its midnight passed first), the voucher
+ * cannot be redeemed yet: the rules redeem only a seen one. Whether it was
+ * seen is [SeenStatus]'s, above it.
  */
 @Composable
 private fun SeenSurprise(
@@ -299,13 +332,7 @@ private fun SeenSurprise(
     seen: Boolean,
     onRedeemed: (Instant) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (seen) {
-            Text(
-                "Ya la vio: la sorpresa queda tal como la enviaste.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SurpriseContent(surprise)
         // The phone's clock only hides the button: the rules refuse an expired voucher, or one
         // whose month has ended (answer 61), on the server clock.
@@ -314,19 +341,27 @@ private fun SeenSurprise(
             if (canRedeem(unlockAt, surprise.expiresAt, now)) {
                 RedeemVoucherButton(calendarId, dayId, onRedeemed)
             } else if (!hasPassed(surprise.expiresAt, now)) {
-                Text("Este mes ya se cerró: el vale ya no se puede canjear.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Este mes ya se cerró: el vale ya no se puede canjear.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalPalette.current.muted,
+                )
             }
         }
         if (surprise.type == SurpriseType.CHALLENGE) {
-            HorizontalDivider()
+            DashedRule()
             ProofView(calendarId, dayId, surprise.dueAt)
         }
     }
 }
 
-/** On a special day the builder picks the type by hand instead of spinning. */
+/**
+ * On a special day the builder picks the type by hand instead of spinning
+ * (board Armar-Especial): the six types as cards, three to a row.
+ */
 @Composable
 private fun TypePicker(
+    dayNumber: Int,
     save: suspend (SurpriseType) -> SurpriseType,
     onPicked: (SurpriseType) -> Unit,
 ) {
@@ -334,48 +369,66 @@ private fun TypePicker(
     var selected by remember { mutableStateOf<SurpriseType?>(null) }
     var status by remember { mutableStateOf(SaveStatus.Idle) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Hoy es un día especial: tú eliges el tipo de sorpresa.")
-        Column(Modifier.selectableGroup()) {
-            SurpriseType.entries.forEach { type ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .selectable(
-                            selected = selected == type,
-                            onClick = { selected = type },
-                            role = Role.RadioButton,
-                        )
-                        .padding(vertical = 4.dp),
-                ) {
-                    RadioButton(selected = selected == type, onClick = null)
-                    Text(type.label, modifier = Modifier.padding(start = 8.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(
+            text = specialDayPrompt(dayNumber),
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SurpriseType.entries.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    row.forEach { type ->
+                        TypeCard(type, selected = selected == type, modifier = Modifier.weight(1f)) { selected = type }
+                    }
                 }
             }
         }
-        if (status == SaveStatus.Failed) {
-            Text(
-                text = "No se pudo guardar. Revisa tu conexión.",
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-        Button(
-            enabled = selected != null && status != SaveStatus.Saving,
-            onClick = {
-                val type = selected ?: return@Button
-                status = SaveStatus.Saving
-                scope.launch {
-                    try {
-                        onPicked(save(type))
-                    } catch (e: FirebaseFirestoreException) {
-                        Log.w("TypePicker", "Could not save the type", e)
-                        status = SaveStatus.Failed
-                    }
+        if (status == SaveStatus.Failed) EditorStatus("No se pudo guardar. Revisa tu conexión.", failed = true)
+        EditorPrimaryButton("Elegir", enabled = selected != null && status != SaveStatus.Saving) {
+            val type = selected ?: return@EditorPrimaryButton
+            status = SaveStatus.Saving
+            scope.launch {
+                try {
+                    onPicked(save(type))
+                } catch (e: FirebaseFirestoreException) {
+                    Log.w("TypePicker", "Could not save the type", e)
+                    status = SaveStatus.Failed
                 }
-            },
-        ) { Text("Elegir") }
+            }
+        }
+    }
+}
+
+/** One type of the special day's picker: its glyph and name, with a radio dot; chosen, in the primary. */
+@Composable
+private fun TypeCard(type: SurpriseType, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = LocalPalette.current
+    val shape = RoundedCornerShape(6.dp)
+    val paper = palette.almanac.notebook
+    val tint = if (selected) scheme.primary else scheme.onSurface
+    Box(
+        modifier = modifier
+            .height(84.dp)
+            .clip(shape)
+            .background(if (selected) lerp(paper, scheme.primary, 0.06f) else paper)
+            .border(if (selected) 2.dp else 1.dp, if (selected) scheme.primary else palette.muted.copy(alpha = 0.45f), shape)
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton),
+    ) {
+        Canvas(Modifier.padding(8.dp).size(12.dp)) {
+            val ring = 1.5.dp.toPx()
+            drawCircle(if (selected) scheme.primary else palette.muted, radius = (size.minDimension - ring) / 2, style = Stroke(ring))
+            if (selected) drawCircle(scheme.primary, radius = 3.dp.toPx())
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Icon(painterResource(type.glyph), contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
+            Text(type.label, style = MaterialTheme.typography.labelLarge, color = tint)
+        }
     }
 }
 
@@ -397,10 +450,10 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
     var status by remember { mutableStateOf(SaveStatus.Idle) }
     val deadlineField = type.deadlineField
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
             text = "Sorpresa: ${type.label}",
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 21.6.sp),
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
@@ -411,44 +464,39 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
         }
         // A written message can be filled in one tap; the builder still saves it.
         if (type == SurpriseType.MESSAGE) {
-            QuickMessageChips(enabled = status != SaveStatus.Saving) { quick ->
+            EditorQuickMessages(enabled = status != SaveStatus.Saving) { quick ->
                 body = quick
                 status = SaveStatus.Idle
             }
         }
-        OutlinedTextField(
+        NotebookField(
             value = title,
             onValueChange = {
                 title = it.take(TITLE_MAX)
                 status = SaveStatus.Idle
             },
-            label = { Text("Título (opcional)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            label = "Título (opcional)",
         )
-        OutlinedTextField(
+        NotebookField(
             value = body,
             onValueChange = {
                 body = it.take(BODY_MAX)
                 status = SaveStatus.Idle
             },
-            label = {
-                Text(
-                    when {
-                        type == SurpriseType.VOUCHER -> "¿Para qué es el vale?"
-                        type == SurpriseType.CHALLENGE -> "¿Cuál es el reto?"
-                        type.hasMedia -> "Unas palabras (opcional)"
-                        else -> "Tu mensaje"
-                    },
-                )
+            label = when {
+                type == SurpriseType.VOUCHER -> "¿Para qué es el vale?"
+                type == SurpriseType.CHALLENGE -> "¿Cuál es el reto?"
+                type.hasMedia -> "Unas palabras (opcional)"
+                else -> "Tu mensaje"
             },
+            ruled = true,
             minLines = 4,
-            modifier = Modifier.fillMaxWidth(),
         )
         if (deadlineField != null) {
             val isVoucher = type == SurpriseType.VOUCHER
             DeadlineField(
                 prompt = if (isVoucher) "¿Hasta cuándo vale? Elige su fecha de vencimiento." else "¿Hasta cuándo tiene para cumplirlo?",
+                title = if (isVoucher) "¿Hasta cuándo vale?" else "¿Hasta cuándo tiene para cumplirlo?",
                 chosen = { date -> if (isVoucher) "Vale hasta el $date." else "Plazo: hasta el $date." },
                 deadline = deadline?.let(Instant::ofEpochMilli),
                 firstDay = unlockAt.atZone(ZoneId.systemDefault()).toLocalDate(),
@@ -459,23 +507,11 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
                 },
             )
         }
-        when (status) {
-            SaveStatus.Saved -> Text(
-                text = "Guardado.",
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            SaveStatus.Failed -> Text(
-                text = "No se pudo guardar. Inténtalo de nuevo.",
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            SaveStatus.Idle, SaveStatus.Saving -> Unit
-        }
-        Button(
-            enabled = (type.hasMedia || body.isNotBlank()) &&
-                (deadlineField == null || deadline != null) &&
-                status != SaveStatus.Saving,
-            onClick = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            EditorPrimaryButton(
+                text = "Guardar",
+                enabled = canSaveSurprise(type, body, hasDeadline = deadline != null) && status != SaveStatus.Saving,
+            ) {
                 status = SaveStatus.Saving
                 val dated = deadlineField?.let { field -> deadline?.let { field to Instant.ofEpochMilli(it) } }
                 scope.launch {
@@ -487,8 +523,21 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
                         SaveStatus.Failed
                     }
                 }
-            },
-        ) { Text("Guardar") }
+            }
+            when (status) {
+                SaveStatus.Saved -> EditorStatus("Guardado.", failed = false)
+                SaveStatus.Failed -> EditorStatus("No se pudo guardar. Inténtalo de nuevo.", failed = true)
+                SaveStatus.Idle, SaveStatus.Saving -> saveHint(type, body)?.let { hint ->
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalPalette.current.muted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -512,31 +561,45 @@ private fun PhotoAlbumEditor(
     var batch by remember(calendarId, dayId) { mutableStateOf<Pair<Int, Int>?>(null) }
     val room = MediaLimits.PHOTOS_MAX - photos.size
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            when {
-                photos.isEmpty() -> "Sube de 1 a ${MediaLimits.PHOTOS_MAX} fotos: de tu galería o tomadas ahora."
-                room > 0 -> "Llevas ${photos.size} de ${MediaLimits.PHOTOS_MAX} fotos. Puedes agregar más o quitar alguna."
-                else -> "Ya tienes las ${MediaLimits.PHOTOS_MAX} fotos. Quita alguna para poner otra."
-            },
-        )
-        PhotoAlbum(photos, description = "Una foto de tu sorpresa") { path ->
-            OutlinedButton(
-                enabled = !work.isBusy,
-                onClick = {
-                    scope.launch {
-                        work = try {
-                            onChanged(removeSurprisePhoto(calendarId, dayId, photos, path))
-                            MediaWork.Idle
-                        } catch (e: FirebaseFirestoreException) {
-                            Log.w("PhotoAlbumEditor", "Could not take a photo out of $dayId", e)
-                            MediaWork.Failed("No se pudo quitar la foto. Inténtalo de nuevo.")
-                        }
-                    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (room <= 0) {
+                Text(
+                    text = "${MediaLimits.PHOTOS_MAX}",
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp, lineHeight = 12.sp),
+                    color = LocalPalette.current.muted,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
+            Text(
+                text = when {
+                    photos.isEmpty() -> "Sube de 1 a ${MediaLimits.PHOTOS_MAX} fotos: de tu galería o tomadas ahora."
+                    room > 0 -> "Llevas ${photos.size} de ${MediaLimits.PHOTOS_MAX} fotos. Puedes agregar más o quitar alguna."
+                    else -> "Ya tienes las ${MediaLimits.PHOTOS_MAX} fotos. Quita alguna para poner otra."
                 },
-            ) { Text("Quitar esta foto") }
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
-        batch?.let { (number, total) -> if (total > 1) Text("Foto $number de $total") }
+        PhotoFillBar(photoSlotFills(photos.size, MediaLimits.PHOTOS_MAX, (work as? MediaWork.Uploading)?.progress))
+        PhotoAlbum(photos, description = "Una foto de tu sorpresa") { path ->
+            EditorOutlinedButton("Quitar esta foto", enabled = !work.isBusy) {
+                scope.launch {
+                    work = try {
+                        onChanged(removeSurprisePhoto(calendarId, dayId, photos, path))
+                        MediaWork.Idle
+                    } catch (e: FirebaseFirestoreException) {
+                        Log.w("PhotoAlbumEditor", "Could not take a photo out of $dayId", e)
+                        MediaWork.Failed("No se pudo quitar la foto. Inténtalo de nuevo.")
+                    }
+                }
+            }
+        }
+        batch?.let { (number, total) ->
+            if (total > 1) {
+                Text("Foto $number de $total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
         MediaWorkStatus(work, doneText = "Fotos guardadas.")
         if (room > 0) {
             MediaSources(kinds = setOf(MediaKind.PHOTO), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX, maxPhotos = room) { uris ->
@@ -581,8 +644,12 @@ private fun SurpriseMediaEditor(
     val scope = rememberCoroutineScope()
     var work by remember(calendarId, dayId) { mutableStateOf<MediaWork>(MediaWork.Idle) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(mediaHint(kind, hasFile = current != null))
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = mediaHint(kind, hasFile = current != null),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
         current?.let { RemoteMedia(it, description = "El archivo de tu sorpresa") }
         MediaWorkStatus(work, doneText = "Archivo guardado.")
         MediaSources(kinds = setOf(kind), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX) { uris ->
@@ -624,20 +691,60 @@ private fun mediaHint(kind: MediaKind, hasFile: Boolean): String = when (kind) {
     }
 }
 
-/** Whether the recipient has seen the day. */
+/** The album's fill bar: a slot per photo allowed, filled in the primary on the locked tone. */
+@Composable
+private fun PhotoFillBar(fills: List<Float>) {
+    val primary = MaterialTheme.colorScheme.primary
+    val empty = LocalPalette.current.locked
+    // The line above says the count: the bar is drawing only.
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().clearAndSetSemantics {}) {
+        fills.forEach { fill ->
+            Canvas(Modifier.weight(1f).height(6.dp)) {
+                val corner = CornerRadius(1.dp.toPx())
+                drawRoundRect(empty, cornerRadius = corner)
+                if (fill > 0f) drawRoundRect(primary, size = size.copy(width = size.width * fill), cornerRadius = corner)
+            }
+        }
+    }
+}
+
+/**
+ * Whether the recipient has seen the day (board Armar-Visto): seen, the pencil
+ * check and the moment, with the reminder that it stays as it was sent.
+ */
 @Composable
 private fun SeenStatus(seen: SeenState) {
+    val scheme = MaterialTheme.colorScheme
+    val muted = LocalPalette.current.muted
     when (val current = seen) {
-        SeenState.Error -> Text("No se pudo saber si ya lo vio.")
+        SeenState.Error -> EditorStatus("No se pudo saber si ya lo vio.", failed = true, announce = false)
         is SeenState.Loaded -> {
-            val open = current.open
-            Text(
-                when {
-                    open == null -> "Todavía no lo ha visto."
-                    open.seenAt == null -> "Ya lo vio."
-                    else -> "Lo vio el ${seenFormat.format(open.seenAt.atZone(ZoneId.systemDefault()))}."
-                },
-            )
+            val line = seenLine(current.open, ZoneId.systemDefault())
+            if (current.open == null) {
+                Text(line, style = MaterialTheme.typography.bodyMedium, color = muted)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(
+                            painter = painterResource(R.drawable.armar_check),
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 19.5.sp, fontWeight = FontWeight.Medium),
+                            color = scheme.onSurface,
+                        )
+                    }
+                    Text(
+                        text = "Ya la vio: la sorpresa queda tal como la enviaste.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted,
+                        modifier = Modifier.padding(start = 30.dp),
+                    )
+                }
+            }
         }
     }
 }

@@ -18,3 +18,18 @@ val SurpriseType.glyph: Int
         SurpriseType.AUDIO -> R.drawable.surprise_type_audio
         SurpriseType.CHALLENGE -> R.drawable.surprise_type_challenge
     }
+
+/**
+ * The type's name as the day screen writes it in its header (boards Abrir-*,
+ * Armar-Ruleta, Armar-Visto), beside its [glyph]: one list for the builder's
+ * day and the opened day.
+ */
+internal val SurpriseType.dayName: String
+    get() = when (this) {
+        SurpriseType.MESSAGE -> "Un mensaje"
+        SurpriseType.PHOTO -> "Fotos"
+        SurpriseType.VIDEO -> "Un vídeo"
+        SurpriseType.VOUCHER -> "Un vale"
+        SurpriseType.AUDIO -> "Un audio"
+        SurpriseType.CHALLENGE -> "Un reto"
+    }

@@ -1,0 +1,303 @@
+package com.calendariosorpresas.app.surprises
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.ui.theme.LocalPalette
+
+/*
+ * The builder's editor in the Almanaque boards (Armar-Especial, Armar-Mensaje,
+ * Armar-Fotos, Armar-Vale, Armar-Visto): its buttons, status lines, fields and
+ * rules. Every color comes from the palette on screen.
+ */
+
+private val ButtonShape = RoundedCornerShape(6.dp)
+private val FieldShape = RoundedCornerShape(4.dp)
+
+/** Where a field's label sits: from this far in, centered on the top border, 18 high. */
+private val LabelInset = 12.dp
+private val LabelHalf = 9.dp
+
+/**
+ * The boards' filled button: Alfa Slab One on the primary, with a soft shadow
+ * in the primary; disabled, the locked tone with muted text. [compact] is the
+ * dialogs' 44-high one («Listo»); otherwise it is 52 high and full width.
+ */
+@Composable
+internal fun EditorPrimaryButton(
+    text: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val size = if (compact) 16.sp else 18.sp
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = ButtonShape,
+        elevation = null,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = scheme.primary,
+            contentColor = scheme.onPrimary,
+            disabledContainerColor = scheme.surfaceVariant,
+            disabledContentColor = scheme.onSurfaceVariant,
+        ),
+        contentPadding = PaddingValues(horizontal = if (compact) 22.dp else 16.dp),
+        modifier = modifier
+            .then(if (compact) Modifier.height(44.dp) else Modifier.fillMaxWidth().height(52.dp))
+            .shadow(if (enabled) 4.dp else 0.dp, ButtonShape, clip = false, ambientColor = scheme.primary, spotColor = scheme.primary),
+    ) {
+        Text(text, style = MaterialTheme.typography.titleMedium.copy(fontSize = size, lineHeight = size))
+    }
+}
+
+/** The boards' outlined button: ink on no fill, a muted border, Roboto 500 14, at least 44 high. */
+@Composable
+internal fun EditorOutlinedButton(text: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val muted = LocalPalette.current.muted
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = ButtonShape,
+        border = BorderStroke(1.dp, muted.copy(alpha = if (enabled) 0.55f else 0.25f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        modifier = modifier.heightIn(min = 44.dp),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/**
+ * A status line: the pencil check before what went well, the circled «!»
+ * before a failure, in the error color. [announce] reads it out when it
+ * appears or changes.
+ */
+@Composable
+internal fun EditorStatus(text: String, failed: Boolean, modifier: Modifier = Modifier, announce: Boolean = true) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.semantics(mergeDescendants = true) {
+            if (announce) liveRegion = LiveRegionMode.Polite
+        },
+    ) {
+        Icon(
+            painter = painterResource(if (failed) R.drawable.armar_alert else R.drawable.armar_check),
+            contentDescription = null,
+            tint = if (failed) scheme.error else scheme.primary,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = if (failed) scheme.error else scheme.onSurface)
+    }
+}
+
+/** The boards' dashed rule between a day's parts. */
+@Composable
+internal fun DashedRule(modifier: Modifier = Modifier) {
+    val color = LocalPalette.current.muted.copy(alpha = 0.45f)
+    Canvas(modifier.fillMaxWidth().height(1.dp)) {
+        val dash = 3.dp.toPx()
+        drawLine(
+            color = color,
+            start = Offset(0f, size.height / 2),
+            end = Offset(size.width, size.height / 2),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)),
+        )
+    }
+}
+
+/**
+ * A text field on the notebook's paper (boards Armar-Mensaje and Armar-Vale):
+ * its [label] on the top border, which leaves a gap for it; a muted border,
+ * 2 wide in the primary while focused. [ruled] gives it the notebook's rules,
+ * one under each 28-high line; otherwise it is one 52-high line. The label is
+ * part of the field, so a screen reader names the field with it.
+ *
+ * It takes a String, as the OutlinedTextField it replaces did, so the editor
+ * keeps its saved strings and cuts a long paste at its limit; the
+ * TextFieldState overload would change that, hence the suppression.
+ */
+@Suppress("DEPRECATION")
+@Composable
+internal fun NotebookField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    ruled: Boolean = false,
+    minLines: Int = 1,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = LocalPalette.current
+    val tones = palette.almanac
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    var labelWidth by remember { mutableIntStateOf(0) }
+    val text = MaterialTheme.typography.bodyLarge.let { if (ruled) it.copy(lineHeight = 28.sp) else it }
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = !ruled,
+        minLines = minLines,
+        textStyle = text.copy(color = scheme.onSurface),
+        cursorBrush = SolidColor(scheme.primary),
+        interactionSource = interaction,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = LabelHalf)
+            .semantics(mergeDescendants = true) {},
+        decorationBox = { field ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        val border = (if (focused) 2.dp else 1.dp).toPx()
+                        val inset = LabelInset.toPx()
+                        // The label's gap: the border and the paper stop under it.
+                        clipRect(inset, -border, inset + labelWidth, LabelHalf.toPx(), ClipOp.Difference) {
+                            val corner = CornerRadius(4.dp.toPx())
+                            drawRoundRect(tones.notebook, cornerRadius = corner)
+                            if (ruled) {
+                                val rule = 1.dp.toPx()
+                                var y = (12 + 21).dp.toPx()
+                                while (y < size.height - 4.dp.toPx()) {
+                                    drawRect(tones.notebookRule, Offset(rule, y), Size(size.width - 2 * rule, rule))
+                                    y += 28.dp.toPx()
+                                }
+                            }
+                            drawRoundRect(
+                                color = if (focused) scheme.primary else palette.muted.copy(alpha = 0.45f),
+                                topLeft = Offset(border / 2, border / 2),
+                                size = Size(size.width - border, size.height - border),
+                                cornerRadius = corner,
+                                style = Stroke(border),
+                            )
+                        }
+                    },
+            ) {
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = if (ruled) {
+                        Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 8.dp)
+                    } else {
+                        Modifier.heightIn(min = 52.dp).padding(horizontal = 14.dp)
+                    },
+                ) { field() }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(lineHeight = 18.sp),
+                    color = if (focused) scheme.primary else palette.muted,
+                    modifier = Modifier
+                        .offset(x = LabelInset, y = -LabelHalf)
+                        .onSizeChanged { labelWidth = it.width }
+                        .padding(horizontal = 6.dp),
+                )
+            }
+        },
+    )
+}
+
+/**
+ * The quick messages as the board's list (Armar-Mensaje): a pencil dash
+ * before each, on the notebook's rules. [onPick] gets the one tapped. The
+ * wording is [QUICK_MESSAGES]'s, shared with the day's conversation.
+ */
+@Composable
+internal fun EditorQuickMessages(enabled: Boolean, onPick: (String) -> Unit) {
+    val palette = LocalPalette.current
+    val rule = palette.almanac.notebookRule
+    Column {
+        Text(
+            text = "MENSAJES RÁPIDOS",
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
+            color = palette.muted,
+            modifier = Modifier.semantics {
+                heading()
+                contentDescription = "Mensajes rápidos"
+            },
+        )
+        QUICK_MESSAGES.forEach { message ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 46.dp)
+                    .clickable(enabled = enabled, role = Role.Button) { onPick(message) }
+                    .drawBehind {
+                        val width = 1.dp.toPx()
+                        drawRect(rule, Offset(0f, size.height - width), Size(size.width, width))
+                    }
+                    .padding(vertical = 6.dp)
+                    .alpha(if (enabled) 1f else 0.38f),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.armar_dash),
+                    contentDescription = null,
+                    tint = palette.muted,
+                    modifier = Modifier.size(width = 14.dp, height = 10.dp),
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 18.sp),
+                    color = palette.muted,
+                )
+            }
+        }
+    }
+}
