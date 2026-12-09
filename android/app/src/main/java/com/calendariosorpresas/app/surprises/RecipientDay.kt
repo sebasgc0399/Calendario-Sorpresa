@@ -1,21 +1,47 @@
 package com.calendariosorpresas.app.surprises
 
 import android.util.Log
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.calendariosorpresas.app.ui.almanac.LockGlyph
+import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.time.Instant
 
@@ -38,13 +64,17 @@ private sealed interface RecipientState {
  * What the recipient sees in a day: the surprise, once the server lets it be
  * read. Opening a filled surprise writes the "seen" mark, which opens the
  * day's conversation. [onType] hears the opened surprise's type, for the day's
- * header.
+ * header. With nothing to show, the day reads as one of board Abrir-Estados'
+ * states; a failed read offers «Reintentar».
  */
 @Composable
 internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant, onType: (SurpriseType) -> Unit = {}) {
     var state by remember(calendarId, dayId) { mutableStateOf<RecipientState>(RecipientState.Loading) }
     var open by remember(calendarId, dayId) { mutableStateOf<DayOpen?>(null) }
-    LaunchedEffect(calendarId, dayId) {
+    // Each «Reintentar» reads the day again.
+    var attempt by remember(calendarId, dayId) { mutableIntStateOf(0) }
+    LaunchedEffect(calendarId, dayId, attempt) {
+        state = RecipientState.Loading
         state = try {
             when (val result = fetchSurprise(calendarId, dayId)) {
                 // Drawn but never filled: once the server marked it empty, it says so.
@@ -75,18 +105,28 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant, 
     LaunchedEffect(openedType) { openedType?.let(currentOnType) }
 
     when (val current = state) {
-        RecipientState.Loading -> Text("Abriendo…")
-        RecipientState.Error -> Text("No se pudo abrir la sorpresa. Inténtalo de nuevo.")
-        is RecipientState.Locked -> Text(closedDayText(unlockAt, Instant.now(), current.isEmpty))
-        RecipientState.Waiting -> Text("Tu sorpresa aún se está preparando. Vuelve más tarde.")
-        is RecipientState.Ready -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        RecipientState.Loading -> StateLine(StateTile.OPENING, "Abriendo…", muted = true)
+        RecipientState.Error -> StateLine(StateTile.FAILED, "No se pudo abrir la sorpresa. Inténtalo de nuevo.") {
+            TextButton(onClick = { attempt++ }) { Text("Reintentar", style = MaterialTheme.typography.labelLarge) }
+        }
+        is RecipientState.Locked -> {
+            val now = Instant.now()
+            if (current.isEmpty) {
+                EmptyDay(closedDayText(unlockAt, now, isEmpty = true))
+            } else {
+                StateLine(closedDayTile(unlockAt, now), closedDayText(unlockAt, now, isEmpty = false))
+            }
+        }
+        RecipientState.Waiting -> StateLine(StateTile.PREPARING, "Tu sorpresa aún se está preparando. Vuelve más tarde.")
+        is RecipientState.Ready -> Column {
             SurpriseContent(current.surprise, canSave = true, showsType = false)
             if (open != null) {
                 if (current.surprise.type == SurpriseType.CHALLENGE) {
-                    HorizontalDivider()
+                    Spacer(Modifier.height(26.dp))
                     ProofUpload(calendarId, dayId, unlockAt, current.surprise.dueAt)
                 }
-                HorizontalDivider()
+                // Board Abrir-Mensaje: a dashed rule over the day's conversation.
+                DashedRule(Modifier.padding(top = 26.dp, bottom = 18.dp))
                 DayConversation(calendarId, dayId, unlockAt, isRecipient = true)
             }
         }
@@ -105,6 +145,125 @@ internal fun closedDayText(unlockAt: Instant, now: Instant, isEmpty: Boolean): S
     else -> "Aquí todavía no hay sorpresa. Vuelve más tarde."
 }
 
+/** The small tile beside each of the day's state lines (board Abrir-Estados). */
+internal enum class StateTile {
+    /** A sheet whose corner turns: «Abriendo…». */
+    OPENING,
+
+    /** A dashed outline: the type is drawn, but the surprise is not filled yet. */
+    PREPARING,
+
+    /** A blank sheet: the day is open, with nothing in it yet. */
+    NOT_HERE_YET,
+
+    /** The closed day's grey tile with its lock. */
+    LOCKED,
+
+    /** A sheet with «!»: the day could not be read. */
+    FAILED,
+}
+
+/**
+ * A closed day's tile, by the same clock rule as [closedDayText]'s words: the
+ * lock before [unlockAt], a blank sheet from it on.
+ */
+internal fun closedDayTile(unlockAt: Instant, now: Instant): StateTile =
+    if (unlockAt.isAfter(now)) StateTile.LOCKED else StateTile.NOT_HERE_YET
+
+/** One state of the day (board Abrir-Estados): its [tile], its [text], and an [action] at the end. */
+@Composable
+private fun StateLine(tile: StateTile, text: String, muted: Boolean = false, action: @Composable () -> Unit = {}) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        StateTileMark(tile)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (muted) LocalPalette.current.muted else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        action()
+    }
+}
+
+/** A sheet with its bottom-right corner turned up (board Abrir-Estados, «Abriendo…»). */
+private val TurnedCorner: Shape = GenericShape { size, _ ->
+    moveTo(0f, 0f)
+    lineTo(size.width, 0f)
+    lineTo(size.width, size.height * 0.62f)
+    lineTo(size.width * 0.62f, size.height)
+    lineTo(0f, size.height)
+    close()
+}
+
+/** The 38 × 44 dp tile of a state line, hidden from TalkBack: the line's text says it all. */
+@Composable
+private fun StateTileMark(tile: StateTile) {
+    val palette = LocalPalette.current
+    val tones = palette.almanac
+    val paper = tones.notebook
+    val tileModifier = Modifier
+        .size(38.dp, 44.dp)
+        .clearAndSetSemantics {}
+    fun Modifier.sheet(shape: Shape) = shadow(2.dp, shape, clip = false, ambientColor = tones.shadow, spotColor = tones.shadow)
+        .background(paper, shape)
+    when (tile) {
+        StateTile.OPENING -> Canvas(tileModifier.sheet(TurnedCorner)) {
+            // The turned corner's back, a page's tone.
+            val fold = Path().apply {
+                moveTo(size.width, size.height - 17.dp.toPx())
+                lineTo(size.width - 15.dp.toPx(), size.height)
+                lineTo(size.width - 15.dp.toPx(), size.height - 17.dp.toPx())
+                close()
+            }
+            drawPath(fold, tones.pageNear)
+        }
+        StateTile.PREPARING -> Canvas(tileModifier) {
+            val width = 1.5.dp.toPx()
+            drawRect(paper.copy(alpha = 0.6f))
+            drawRect(
+                color = palette.muted.copy(alpha = 0.7f),
+                topLeft = Offset(width / 2, width / 2),
+                size = Size(size.width - width, size.height - width),
+                style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+            )
+        }
+        StateTile.NOT_HERE_YET -> Box(tileModifier.sheet(RectangleShape))
+        StateTile.LOCKED -> Box(contentAlignment = Alignment.Center, modifier = tileModifier.background(palette.locked)) {
+            Icon(LockGlyph, contentDescription = null, tint = palette.muted, modifier = Modifier.size(18.dp))
+        }
+        StateTile.FAILED -> Box(contentAlignment = Alignment.Center, modifier = tileModifier.sheet(RectangleShape)) {
+            // A fixed size: the tile does not grow with the font.
+            val size = with(LocalDensity.current) { 22.dp.toSp() }
+            Text(
+                text = "!",
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = size, lineHeight = size),
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+/** The day the server left empty (board Abrir-Estados): its [headline], centred. */
+@Composable
+private fun EmptyDay(headline: String) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp),
+    ) {
+        Text(
+            text = headline,
+            style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 26.4.sp),
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
 /**
  * The type line at the top of a filled surprise, as the album shows it; none
  * without [showsType] (the full-screen day, whose header names the type).
@@ -113,14 +272,16 @@ internal fun contentTypeLabel(type: SurpriseType?, showsType: Boolean): String? 
 
 /**
  * A filled surprise as it reads once opened: the recipient's view, and the
- * builder's after it was seen. With [canSave] (the recipient), each photo and
- * a video can be saved to the phone's gallery. [showsType]: its own type line
- * ([contentTypeLabel]), which the album keeps and the day view leaves to its
- * header.
+ * builder's after it was seen, laid out per type as on boards Abrir-Mensaje,
+ * Abrir-Fotos, Abrir-Video and Abrir-Audio. With [canSave] (the recipient),
+ * each photo and a video can be saved to the phone's gallery. [showsType]: its
+ * own type line ([contentTypeLabel]), which the album keeps and the day view
+ * leaves to its header. Its text takes the colour it is given, so the album's
+ * dialog keeps it muted.
  */
 @Composable
 internal fun SurpriseContent(surprise: Surprise, canSave: Boolean = false, showsType: Boolean = true) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         contentTypeLabel(surprise.type, showsType)?.let {
             Text(
                 text = it,
@@ -128,28 +289,90 @@ internal fun SurpriseContent(surprise: Surprise, canSave: Boolean = false, shows
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        when (surprise.type) {
+            SurpriseType.PHOTO -> PhotoContent(surprise, canSave)
+            SurpriseType.VIDEO, SurpriseType.AUDIO -> MediaContent(surprise, canSave)
+            SurpriseType.VOUCHER -> {
+                MessageContent(surprise)
+                VoucherState(surprise.redeemedAt, surprise.expiresAt)
+            }
+            SurpriseType.CHALLENGE -> {
+                MessageContent(surprise)
+                surprise.dueAt?.let { ChallengeDeadline(it) }
+            }
+            SurpriseType.MESSAGE, null -> MessageContent(surprise)
+        }
+    }
+}
+
+/** A message (board Abrir-Mensaje): its title in Alfa Slab One, 24 sp, and its body in Roboto, 17 sp. */
+@Composable
+private fun MessageContent(surprise: Surprise) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (surprise.title.isNotBlank()) {
             Text(
                 text = surprise.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.8.sp),
             )
         }
-        if (surprise.type == SurpriseType.PHOTO) {
-            PhotoAlbum(surprise.photos, description = "Una foto de la sorpresa") { path ->
-                if (canSave) SaveToGalleryButton(path, photoContentType(path))
-            }
-        } else {
-            surprise.media?.let { media ->
-                RemoteMedia(media, description = "El archivo de la sorpresa")
-                // "Descargarlas" (53) is about photos and videos, not audio.
-                if (canSave && media.contentType.startsWith("video/")) SaveToGalleryButton(media.path, media.contentType)
-            }
+        if (surprise.body.isNotBlank()) {
+            Text(
+                text = surprise.body,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.2.sp),
+            )
+        }
+    }
+}
+
+/** The words that come with a photo, a video or an audio (boards Abrir-Fotos, Abrir-Video): a 20 sp title and a 15 sp body. */
+@Composable
+private fun MediaWords(surprise: Surprise, modifier: Modifier = Modifier) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
+        if (surprise.title.isNotBlank()) {
+            Text(
+                text = surprise.title,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 24.sp),
+            )
         }
         if (surprise.body.isNotBlank()) {
-            Text(text = surprise.body, modifier = Modifier.padding(top = 4.dp))
+            Text(
+                text = surprise.body,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.5.sp),
+            )
         }
-        if (surprise.type == SurpriseType.VOUCHER) VoucherState(surprise.redeemedAt, surprise.expiresAt)
-        if (surprise.type == SurpriseType.CHALLENGE) surprise.dueAt?.let { ChallengeDeadline(it) }
+    }
+}
+
+/**
+ * The photos (board Abrir-Fotos): the album, and under the photo on screen its
+ * words beside «Guardar» ([canSave]).
+ */
+@Composable
+private fun PhotoContent(surprise: Surprise, canSave: Boolean) {
+    PhotoAlbum(surprise.photos, description = "Una foto de la sorpresa") { path ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            MediaWords(surprise, Modifier.weight(1f))
+            if (canSave) SaveToGalleryButton(path, photoContentType(path))
+        }
+    }
+}
+
+/**
+ * A video or an audio (boards Abrir-Video, Abrir-Audio): the player, its words
+ * under it, and for a video the gallery button last ([canSave]).
+ */
+@Composable
+private fun MediaContent(surprise: Surprise, canSave: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        surprise.media?.let { RemoteMedia(it, description = "El archivo de la sorpresa") }
+        MediaWords(surprise)
+        surprise.media?.let { media ->
+            // "Descargarlas" (53) is about photos and videos, not audio.
+            if (canSave && media.contentType.startsWith("video/")) SaveToGalleryButton(media.path, media.contentType)
+        }
     }
 }
