@@ -535,8 +535,8 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
 }
 
 /**
- * The photos of a photo surprise: the album so far, the button to take the
- * photo on screen out, and the buttons to add more, up to
+ * The photos of a photo surprise: the grid so far, each photo with its button
+ * to take it out, and the buttons to add more, up to
  * [MediaLimits.PHOTOS_MAX]. Several picked at once go up one by one; a failure
  * stops the rest and keeps the ones already added.
  */
@@ -575,25 +575,39 @@ private fun PhotoAlbumEditor(
             )
         }
         PhotoFillBar(photoSlotFills(photos.size, MediaLimits.PHOTOS_MAX, (work as? MediaWork.Uploading)?.progress))
-        PhotoAlbum(photos, description = "Una foto de tu sorpresa") { path ->
-            EditorOutlinedButton("Quitar esta foto", enabled = !work.isBusy) {
-                scope.launch {
-                    work = try {
-                        onChanged(removeSurprisePhoto(calendarId, dayId, photos, path))
-                        MediaWork.Idle
-                    } catch (e: FirebaseFirestoreException) {
-                        Log.w("PhotoAlbumEditor", "Could not take a photo out of $dayId", e)
-                        MediaWork.Failed("No se pudo quitar la foto. Inténtalo de nuevo.")
-                    }
+        // The grid of thumbnails (board Armar-Fotos): the batch's photo going up shows in the next
+        // slot with its «Foto N de M» and progress; each photo has its own button to take it out.
+        PhotoThumbnails(
+            paths = photos,
+            description = "Una foto de tu sorpresa",
+            upload = batch?.takeIf { work.isBusy }?.let { (number, total) ->
+                PhotoUpload(number, total, (work as? MediaWork.Uploading)?.progress)
+            },
+            removeEnabled = !work.isBusy,
+            max = MediaLimits.PHOTOS_MAX,
+            modifier = Modifier.padding(vertical = 4.dp),
+        ) { path ->
+            scope.launch {
+                work = try {
+                    onChanged(removeSurprisePhoto(calendarId, dayId, photos, path))
+                    MediaWork.Idle
+                } catch (e: FirebaseFirestoreException) {
+                    Log.w("PhotoAlbumEditor", "Could not take a photo out of $dayId", e)
+                    MediaWork.Failed("No se pudo quitar la foto. Inténtalo de nuevo.")
                 }
             }
         }
-        batch?.let { (number, total) ->
-            if (total > 1) {
-                Text("Foto $number de $total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
-            }
+        // How it went, under the grid: the progress is in its slot, so only the reminder while it works.
+        when (val current = work) {
+            MediaWork.Idle -> Unit
+            is MediaWork.Preparing, is MediaWork.Uploading -> Text(
+                "No cierres esta ventana hasta que termine.",
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalPalette.current.muted,
+            )
+            MediaWork.Done -> EditorStatus("Fotos guardadas.", failed = false)
+            is MediaWork.Failed -> EditorStatus(current.message, failed = true)
         }
-        MediaWorkStatus(work, doneText = "Fotos guardadas.")
         if (room > 0) {
             MediaSources(kinds = setOf(MediaKind.PHOTO), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX, maxPhotos = room) { uris ->
                 scope.launch {

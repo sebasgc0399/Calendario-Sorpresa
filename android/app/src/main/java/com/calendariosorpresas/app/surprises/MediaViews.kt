@@ -18,11 +18,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.annotation.OptIn
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +35,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
@@ -43,6 +48,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -63,18 +70,26 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -493,19 +508,274 @@ private fun PageDots(count: Int, current: Int) {
     }
 }
 
+/** What one slot of the builder's photo grid shows (board Armar-Fotos). */
+internal sealed interface ThumbnailSlot {
+    /** The album's photo at [index]. */
+    data class Photo(val index: Int) : ThumbnailSlot
+
+    /** The photo going up. */
+    data object Upload : ThumbnailSlot
+
+    /** A dashed slot where another photo fits; [rank] counts from the first of them. */
+    data class Room(val rank: Int) : ThumbnailSlot
+}
+
+/** The photo of a batch going up: the [number]th of [total]; [progress] once it uploads, null while it is prepared. */
+internal data class PhotoUpload(val number: Int, val total: Int, val progress: Float?)
+
+/** The grid's gap (board Armar-Fotos) and the smallest thumbnail that still shows its photo. */
+private const val THUMB_GAP_DP = 10f
+private const val THUMB_MIN_DP = 72f
+
+/** A thumbnail's picture is decoded this small: fifteen full-size photos at once would weigh too much. */
+private const val THUMB_MAX_SIDE = 480
+
+/** How many thumbnails fit in a row [widthDp] wide: the board's four on a phone, and never fewer than two. */
+internal fun thumbnailColumns(widthDp: Float): Int =
+    ((widthDp + THUMB_GAP_DP) / (THUMB_MIN_DP + THUMB_GAP_DP)).toInt().coerceAtLeast(2)
+
+/**
+ * The grid's slots: the [photos], the one [uploading] in the next slot, then
+ * dashed slots to the end of the row (a whole row when the last one is full),
+ * and never more than [max] slots in all.
+ */
+internal fun thumbnailSlots(photos: Int, uploading: Boolean, columns: Int, max: Int): List<ThumbnailSlot> {
+    val upload = uploading && photos < max
+    val taken = photos + if (upload) 1 else 0
+    val rooms = minOf(columns - taken % columns, max - taken).coerceAtLeast(0)
+    return List(photos) { ThumbnailSlot.Photo(it) } +
+        (if (upload) listOf(ThumbnailSlot.Upload) else emptyList()) +
+        List(rooms) { ThumbnailSlot.Room(it) }
+}
+
+private val RoomAlphas = floatArrayOf(0.45f, 0.3f, 0.18f)
+
+/** The dashed slots fade away from the last photo: the board's three, then fainter. */
+internal fun roomAlpha(rank: Int): Float = RoomAlphas.getOrElse(rank) { 0.1f }
+
+/** The upload slot's words: «Foto 2 de 3» in a batch, then «Subiendo: 64 %» or that it is being prepared. */
+internal fun uploadSlotLines(upload: PhotoUpload): List<String> = listOfNotNull(
+    if (upload.total > 1) "Foto ${upload.number} de ${upload.total}" else null,
+    // The no-break space keeps «%» beside its number in the narrow slot.
+    upload.progress?.let { "Subiendo: ${(it * 100).toInt()} %" } ?: "Preparando el archivo…",
+)
+
+/**
+ * The builder's photos as a grid of thumbnails (board Armar-Fotos): each one
+ * in a white frame with its round button that takes it out ([onRemove], while
+ * [removeEnabled]); the [upload] in the next slot with its count and
+ * progress; dashed slots where more fit, up to [max]. Each photo says
+ * [description] and which one it is to TalkBack.
+ */
+@Composable
+internal fun PhotoThumbnails(
+    paths: List<String>,
+    description: String,
+    upload: PhotoUpload?,
+    removeEnabled: Boolean,
+    max: Int,
+    modifier: Modifier = Modifier,
+    onRemove: (path: String) -> Unit,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val columns = thumbnailColumns(maxWidth.value)
+        ThumbnailGrid(columns) {
+            thumbnailSlots(paths.size, upload != null, columns, max).forEach { slot ->
+                when (slot) {
+                    is ThumbnailSlot.Photo -> {
+                        val path = paths[slot.index]
+                        // Keyed by the photo, so taking one out keeps the others' pictures.
+                        key(path) {
+                            PhotoThumbnail(path, "$description, ${slot.index + 1} de ${paths.size}", removeEnabled) { onRemove(path) }
+                        }
+                    }
+                    ThumbnailSlot.Upload -> if (upload != null) UploadThumbnail(upload)
+                    is ThumbnailSlot.Room -> RoomThumbnail(roomAlpha(slot.rank))
+                }
+            }
+        }
+    }
+}
+
+/** Lays its children out in [columns] square cells, [THUMB_GAP_DP] apart, row by row. */
+@Composable
+private fun ThumbnailGrid(columns: Int, content: @Composable () -> Unit) {
+    // One parent for every cell, so a keyed photo keeps its state when it moves to another row.
+    Layout(content, Modifier.fillMaxWidth()) { measurables, constraints ->
+        val gap = THUMB_GAP_DP.dp.roundToPx()
+        val cell = ((constraints.maxWidth - gap * (columns - 1)) / columns).coerceAtLeast(0)
+        val placeables = measurables.map { it.measure(Constraints.fixed(cell, cell)) }
+        val rows = (placeables.size + columns - 1) / columns
+        layout(constraints.maxWidth, rows * cell + (rows - 1).coerceAtLeast(0) * gap) {
+            placeables.forEachIndexed { index, placeable ->
+                placeable.place((index % columns) * (cell + gap), (index / columns) * (cell + gap))
+            }
+        }
+    }
+}
+
+/** A thumbnail's white frame, 4 dp wide, with its soft shadow, around a slot in the locked tone. */
+@Composable
+private fun ThumbnailPrint(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val palette = LocalPalette.current
+    // As on the prints: white, or the dark notebook's tone on a dark palette.
+    val paper = if (palette.isDark) palette.almanac.notebook else Color.White
+    Box(
+        modifier
+            .fillMaxSize()
+            .shadow(3.dp, RectangleShape, ambientColor = palette.almanac.shadow, spotColor = palette.almanac.shadow)
+            .background(paper)
+            .padding(4.dp)
+            .background(palette.locked),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+/** One photo of the grid, cropped to its square, with the round button that takes it out at its corner. */
+@Composable
+private fun PhotoThumbnail(path: String, description: String, removeEnabled: Boolean, onRemove: () -> Unit) {
+    val muted = LocalPalette.current.muted
+    Box {
+        ThumbnailPrint {
+            RemotePhoto(
+                path = path,
+                description = description,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                maxSide = THUMB_MAX_SIDE,
+            ) { failed ->
+                // The slot's tone while it loads; the circled «!» when it cannot.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .semantics {
+                            contentDescription = "$description. " + if (failed) "No se pudo cargar la foto." else "Cargando la foto…"
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (failed) Icon(painterResource(R.drawable.armar_alert), contentDescription = null, tint = muted, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+        // The board's 32 dp circle sits 8 dp past the corner; its touch area is the full 48 dp around it.
+        RemovePhotoButton(
+            enabled = removeEnabled,
+            onClick = onRemove,
+            modifier = Modifier.align(Alignment.TopEnd).offset(x = 16.dp, y = (-16).dp),
+        )
+    }
+}
+
+/** The board's round «Quitar esta foto»: an ink circle ringed in paper, with a paper cross. */
+@Composable
+private fun RemovePhotoButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .size(48.dp)
+            .clickable(
+                interactionSource = null,
+                indication = ripple(bounded = false, radius = 20.dp),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = "Quitar esta foto" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(32.dp)
+                .alpha(if (enabled) 1f else 0.38f)
+                .background(scheme.onSurface, CircleShape)
+                .border(1.5.dp, scheme.surface, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.armar_remove), contentDescription = null, tint = scheme.surface, modifier = Modifier.size(12.dp))
+        }
+    }
+}
+
+/**
+ * The photo going up, in the next slot (board Armar-Fotos): «Foto 2 de 3»
+ * over «Subiendo: 64 %», and the progress along its bottom edge. TalkBack
+ * reads it as it changes, as the board's status.
+ */
+@Composable
+private fun UploadThumbnail(upload: PhotoUpload) {
+    val scheme = MaterialTheme.colorScheme
+    val muted = LocalPalette.current.muted
+    val lines = uploadSlotLines(upload)
+    ThumbnailPrint(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
+        ) {
+            lines.forEachIndexed { index, line ->
+                // The count in ink, how far it is in the muted tone.
+                val count = index < lines.lastIndex
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = if (count) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                    color = if (count) scheme.onSurface else muted,
+                    textAlign = TextAlign.Center,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        upload.progress?.let { progress ->
+            // Drawing only: the words above say how far it is.
+            Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp)) {
+                drawRect(muted.copy(alpha = 0.2f))
+                drawRect(scheme.primary, size = size.copy(width = size.width * progress.coerceIn(0f, 1f)))
+            }
+        }
+    }
+}
+
+/** A slot where another photo fits: a dashed square in the muted tone at [alpha]. Drawing only. */
+@Composable
+private fun RoomThumbnail(alpha: Float) {
+    val color = LocalPalette.current.muted.copy(alpha = alpha)
+    Canvas(Modifier.fillMaxSize()) {
+        val width = 1.5.dp.toPx()
+        drawRect(
+            color = color,
+            topLeft = Offset(width / 2, width / 2),
+            size = Size(size.width - width, size.height - width),
+            style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.5.dp.toPx(), 3.dp.toPx()))),
+        )
+    }
+}
+
+/**
+ * A photo from Storage, decoded no larger than [maxSide] needs; [placeholder]
+ * shows while it loads and when it [failed][placeholder].
+ */
 @Composable
 private fun RemotePhoto(
     path: String,
     description: String,
     modifier: Modifier = Modifier.fillMaxWidth(),
     contentScale: ContentScale = ContentScale.FillWidth,
+    maxSide: Int = DISPLAY_MAX_SIDE,
+    placeholder: @Composable (failed: Boolean) -> Unit = { failed ->
+        Text(if (failed) "No se pudo cargar la foto." else "Cargando la foto…")
+    },
 ) {
     var photo by remember { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(path) {
         try {
             val bytes = downloadPhoto(path)
-            photo = withContext(Dispatchers.Default) { decodeForDisplay(bytes) }?.asImageBitmap()
+            photo = withContext(Dispatchers.Default) { decodeForDisplay(bytes, maxSide) }?.asImageBitmap()
             failed = photo == null
         } catch (e: StorageException) {
             Log.w("RemotePhoto", "Could not download $path", e)
@@ -513,20 +783,23 @@ private fun RemotePhoto(
         }
     }
     val current = photo
-    when {
-        current != null -> Image(
+    if (current != null) {
+        Image(
             bitmap = current,
             contentDescription = description,
             contentScale = contentScale,
             modifier = modifier,
         )
-        failed -> Text("No se pudo cargar la foto.")
-        else -> Text("Cargando la foto…")
+    } else {
+        placeholder(failed)
     }
 }
 
+/** The long side a photo on screen is decoded to, at most. */
+private const val DISPLAY_MAX_SIDE = 1440
+
 /** Decodes a photo no larger than the screen needs. */
-private fun decodeForDisplay(bytes: ByteArray, maxSide: Int = 1440): Bitmap? {
+private fun decodeForDisplay(bytes: ByteArray, maxSide: Int = DISPLAY_MAX_SIDE): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1
