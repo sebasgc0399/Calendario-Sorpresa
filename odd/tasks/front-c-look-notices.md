@@ -14,6 +14,10 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug`, `:app:testD
 - **S6** Notifications, verbatim from `CLAUDE.md`: "The phone itself schedules the time-based notices as local notifications: "a surprise is waiting" at midnight (to the recipient) and the reminder to fill the month (to the builder). Android 12+ may deliver an inexact alarm about 10 minutes late; an exact one needs a permission the user grants by hand. A late notice reveals nothing early: the server clock keeps the lock." and "The notices that start on the other phone, "seen" and reactions (to the builder), go through Firebase Cloud Messaging, sent by Cloud Functions triggered by Firestore writes. No scheduled Cloud Functions."
 - **S7** AI point 2, verbatim from `CLAUDE.md`: "The rescue before midnight, in the background, with Opus 5.5: when tomorrow is still empty, the phone's evening job asks for ideas before it shows the reminder, so the reminder arrives with ideas ready." It reuses front B's ideas function.
 - **S8** Data contract with front B (parent decision): the recipient writes `calendars/{calendarId}/opens/{dayId}` with `seenAt` when it opens a day and adds `reaction` (`emoji` or `text`, with `at`); this front's functions trigger on its create ("seen") and update (reaction).
+- **S9** Answer 39, verbatim from `CLAUDE.md`: "**39** [the 6 palettes]: "quitar ambos rosa / Agregar colores oscuros negro, verde, gris, rojo". Rosa and Rosa palo go; black, green, gray and red come in as dark palettes." A calendar that still stores a removed palette id falls back to the default palette without crashing; the dark palettes reach WCAG AA for body text; the status bar and the role selector ("El que armo" / "El que abro") follow the palette (parent, from the phone run).
+- **S10** Answer 40, verbatim from `CLAUDE.md`: "**40** [the fill reminder]: "todos los días entre 6 y 7 pm / Un aviso cada dos semanas". Interpretation: the daily reminder fires between 18:00 and 19:00; the early heads-up before an occasion month (4) is every two weeks." The reminder stops once every day is filled; inexact alarms inside the 18-19 window (parent).
+- **S11** Answer 54, verbatim from `CLAUDE.md`: "**54** [when the 6-7 pm reminder starts]: "15 días antes" (every day from 15 days before the month)."
+- **S12** Answer 55, verbatim from `CLAUDE.md`: "**55** [who chooses sound or silence at midnight]: "B". Each one decides on their own phone. This replaces 41." Answer 41 it replaces: "**41** [midnight notice: sound or silent]: "ambas opciones a elegir por el creador" (the builder chooses)." Default: with sound (parent).
 
 ## Tasks
 
@@ -24,12 +28,18 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug`, `:app:testD
 | T3 | S4, S5, S6 (local part) | delegated (writer C) | done; not run on a phone yet | `c5acc48` (local notices), `467c338` (verifier fixes), `b378c7d` (half-screen window); debug and release builds and lint pass (L4, L5, L6) |
 | T4 | S6 (FCM part), S8 | delegated (writer C) | done locally; rules and functions deploy and `check:lock` pending the user's OK | `7f8f80f`, `d965489` (rules + `check-lock.mjs`), `88cf71a` (app and functions); builds, lint, `node --check` and a local load of the functions pass (L6); verifier correction `19faad1` (FCM flag, A4, A9), `6fe64d0` (A1), debug build and `node --check` pass (L7) |
 | T5 | S7 | delegated (writer C) | open; after front B's T3 merges | |
+| T6 | S3, S9 | delegated (writer C, overnight) | open | |
+| T7 | S5, S10, S11 | delegated (writer C, overnight) | open | |
+| T8 | S12 | delegated (writer C, overnight) | open | |
 
 - **T1**: the sign-in form stays visible above the keyboard (Google button, test form with its password and "Entrar"); "Salir" shows "Saliendo…", cannot be tapped twice, and keeps the current order (clear the credential, then sign out of Firebase).
 - **T2**: the palettes (pinks, blues and more), the builder's color picker that saves `palette` on the calendar, and the theme that applies it for both members. Front A adds `palette` to the `Calendar` model.
 - **T3**: the local notifications (midnight "surprise waiting" for the recipient, the fill-the-month reminder for the builder from 15 days before the month) and the half-screen window when the app opens with a surprise waiting.
 - **T4**: the FCM installation IDs per user (`users/{uid}.fcmIds`, a `firestore.rules` change: independent verifier) and the "seen" and reaction notices from Cloud Functions.
 - **T5**: the evening rescue with AI ideas.
+- **T6**: the palettes after answer 39 (Rosa and Rosa palo out; dark black, green, gray and red in), the fallback for a removed id, and the status bar and role selector following the palette.
+- **T7**: the fill reminder after answers 40 and 54: daily between 18:00 and 19:00 from 15 days before the month while days are empty, plus the early heads-up every two weeks; on the existing scheduler.
+- **T8**: sound or silence for the midnight notice, chosen on each phone (answer 55); default with sound.
 
 ## Log
 
@@ -91,3 +101,5 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug`, `:app:testD
   - A9: `WaitingSurpriseWindow` keys its search on the shown `LoadedCalendar` instance as well as the calendar id (`LoadIdentity`, identity equality), so every reload of the calendar screen searches again, even when the reloaded days are equal. `CalendarScreen.kt` was outside this batch's surfaces, so its `reloads` counter is not passed in; each reload builds a new instance, which has the same effect.
   - Accepted advisories, not applied (the user wants minimal tests): A2, A3, A5, A6, A7 and A8 of the verifier's report.
   - Checks: `./gradlew :app:assembleDebug` BUILD SUCCESSFUL. The merged manifest `android/app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml` has `firebase_messaging_installation_id_enabled` with `android:value="true"` at line 47, and so do `merged_manifests/debug/processDebugManifest` and `packaged_manifests/debug/processDebugManifestForPackage`. `node --check` passes on `scripts/check-lock.mjs`, `scripts/cloud.mjs`, `scripts/seed.mjs` and `functions/index.js`. Not run (need the user's OK): the deploys, `check:lock`, the phone check that `users/{uid}.fcmIds` gets written (the parent's).
+- **L8** (2026-12-08) Parent, overnight round (the user is asleep): merge `main` (front B's T2: media, vouchers, proofs, Storage; the parent's `storage.rules` fix), add S9-S12 from the partner's answers 39, 40, 54 and 55 (55 replaces 41), then T6, T7 and T8; stop after T8. T5 still waits for front B. Every product decision the documents do not settle takes the most reversible option and is logged here as "Decided overnight (to confirm with the user and the partner)".
+  - Merge: `main` `bf6fcc9` merged in `c203e6c` with no conflicts (`main` already held front C up to `2d5e89c`). `./gradlew :app:assembleDebug :app:testDebugUnitTest` BUILD SUCCESSFUL.
