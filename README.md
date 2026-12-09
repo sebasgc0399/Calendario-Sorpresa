@@ -345,16 +345,23 @@ must read every day, while the surprise content stays locked.
   check all three). The phone turns each photo into a JPEG of at most 2048 px.
   The builder adds photos and takes them out until the day opens.
 - `redeemedAt` (vouchers): the server time when the builder marked it redeemed,
-  after a confirmation, and only once the recipient has seen it and before it
-  expires. It is set once and never removed; both see it.
+  after a confirmation, and only once the recipient has seen it, before it
+  expires and before its day's month ends (answer 61: the month closes
+  everything). It is set once and never removed; both see it.
 - `expiresAt` (vouchers) and `dueAt` (challenges): the moment the voucher
   stops being redeemable and the challenge's deadline, set by the builder when
   building it ("depende del creador", "El plazo lo pone el creador"). The app
-  asks for a date and stores the start of the next day in the phone's zone, so
-  the date picked is the last valid one; the rules want it later than the day's
-  `unlockAt`. There is no warning before a voucher expires; an expired one
-  shows as "Vencido". A proof sent after the deadline is still accepted and
-  shows as late.
+  asks for a date, from the day's own date to its month's last day, and stores
+  the start of the next day in the phone's zone, so the date picked is the last
+  valid one; the rules want it later than the day's `unlockAt`. There is no
+  warning before a voucher expires; an expired one shows as "Vencido". A proof
+  is no longer accepted after the deadline (answer 51) nor once the day's month
+  has ended (answer 61); one sent late before that rule still shows as late.
+  The month's end is the local midnight after its last day, computed from the
+  day's `unlockAt` (`monthEndOf`, the same in both rule files and the app); it
+  is exact for zones from UTC-11 to UTC+12, off by up to an hour on a daylight
+  saving change later in the month, and wrong beyond that range (UTC+13 and
+  up, UTC-12).
 - Once the recipient has seen a surprise (`opens/{dayId}` exists), the builder
   can only redeem it: the rules refuse any other change, and the app shows the
   surprise as sent instead of the editor. The same holds from the day's
@@ -410,7 +417,7 @@ Files in Storage (`storage.rules`), behind the same lock as the surprise:
 | Path                                          | What                                   | Who writes                        | Who reads                                 |
 | --------------------------------------------- | -------------------------------------- | --------------------------------- | ----------------------------------------- |
 | `calendars/{id}/surprises/{dayId}/{fileName}` | the photo, video or audio of a surprise | builder creates; must match the type; never overwritten | builder always; recipient from `unlockAt` |
-| `calendars/{id}/proofs/{dayId}/proof`         | the photo or video proving a challenge | recipient, from `unlockAt`; may replace it | builder always; recipient from `unlockAt` |
+| `calendars/{id}/proofs/{dayId}/proof`         | the photo or video proving a challenge | recipient, from `unlockAt` until the deadline and the month's end; may replace it until then | builder always; recipient from `unlockAt` |
 
 Limits: photos up to 10 MB (JPEG, PNG or WebP), videos up to 200 MB (MP4),
 audio up to 50 MB. Files are read one by one (`get`); nobody lists a folder.
