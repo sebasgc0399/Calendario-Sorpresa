@@ -96,6 +96,16 @@ suspend fun loadStoredDays(calendar: Calendar): Map<Int, StoredDay> =
         .toMap()
 
 /**
+ * Loads the whole month of [calendar]: every day from 1 to 28-31, including the
+ * days that have no day document yet (see [monthDays]). Front C's notices read
+ * it; the screen loads [loadStoredDays] itself to repair missing days.
+ *
+ * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when
+ * Firestore fails.
+ */
+suspend fun loadMonth(calendar: Calendar): List<CalendarDay> = monthDays(calendar, loadStoredDays(calendar))
+
+/**
  * For each role the user has, the calendar to show now (see [currentAt]) with
  * its whole month. A role without calendars is absent from the map.
  *

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import com.calendariosorpresas.app.auth.LoginScreen
 import com.calendariosorpresas.app.auth.rememberCurrentUser
 import com.calendariosorpresas.app.calendar.CalendarScreen
+import com.calendariosorpresas.app.notifications.NoticeSetup
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 
 class MainActivity : ComponentActivity() {
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             CalendarioTheme {
                 val user = rememberCurrentUser()
+                NoticeSetup(uid = user?.uid)
                 Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
                     // Scaffold's padding covers the system bars but not the keyboard:
                     // imePadding() lifts the content above an open keyboard, minus the
