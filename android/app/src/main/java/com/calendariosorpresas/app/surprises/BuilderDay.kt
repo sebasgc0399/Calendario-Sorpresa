@@ -280,14 +280,20 @@ internal fun canSaveSurprise(type: SurpriseType, body: String, hasDeadline: Bool
     (type.hasMedia || body.isNotBlank()) && (type.deadlineField == null || hasDeadline)
 
 /**
- * The line under «Guardar» (board Armar-Mensaje): why an empty message waits,
- * or, while what the day holds as stored ([stored]) still shows nothing, what
- * happens if day [dayNumber] arrives so. The board's «…y te suma una X» is left
- * out: a grace month costs no X, and the phone cannot know it beforehand (the
- * user: «Sí, déjala así»).
+ * The line under «Guardar» (board Armar-Mensaje): why «Guardar» waits, one
+ * thing at a time in the form's order (a message's text; a voucher's or a
+ * challenge's text, then its date, [hasDeadline]), or, while what the day holds
+ * as stored ([stored]) still shows nothing, what happens if day [dayNumber]
+ * arrives so. The voucher and challenge wording is the user's («Sí, hazlo con
+ * esas frases»). The board's «…y te suma una X» is left out: a grace month costs
+ * no X, and the phone cannot know it beforehand (the user: «Sí, déjala así»).
  */
-internal fun saveHint(type: SurpriseType, body: String, dayNumber: Int?, stored: Boolean): String? = when {
+internal fun saveHint(type: SurpriseType, body: String, hasDeadline: Boolean, dayNumber: Int?, stored: Boolean): String? = when {
     type == SurpriseType.MESSAGE && body.isBlank() -> "Sin mensaje no se puede guardar."
+    type == SurpriseType.VOUCHER && body.isBlank() -> "Sin decir para qué es el vale no se puede guardar."
+    type == SurpriseType.VOUCHER && !hasDeadline -> "Sin fecha de vencimiento no se puede guardar."
+    type == SurpriseType.CHALLENGE && body.isBlank() -> "Sin decir cuál es el reto no se puede guardar."
+    type == SurpriseType.CHALLENGE && !hasDeadline -> "Sin plazo no se puede guardar."
     !stored && dayNumber != null -> "Si el $dayNumber llega sin sorpresa, el día queda vacío."
     else -> null
 }
@@ -540,7 +546,7 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
             when (status) {
                 SaveStatus.Saved -> EditorStatus("Guardado.", failed = false)
                 SaveStatus.Failed -> EditorStatus("No se pudo guardar. Inténtalo de nuevo.", failed = true)
-                SaveStatus.Idle, SaveStatus.Saving -> saveHint(type, body, dayId.toIntOrNull(), stored)?.let { hint ->
+                SaveStatus.Idle, SaveStatus.Saving -> saveHint(type, body, hasDeadline = deadline != null, dayId.toIntOrNull(), stored)?.let { hint ->
                     Text(
                         text = hint,
                         style = MaterialTheme.typography.bodySmall,
