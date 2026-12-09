@@ -2,6 +2,7 @@ package com.calendariosorpresas.app.ui
 
 import android.util.Log
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,6 +33,7 @@ private const val SAVE_FAILED = "No se pudieron guardar los colores. Inténtalo 
 
 /**
  * The builder's "Colores" entry: a button that opens [ColorPicker] in a dialog.
+ * Beside it, [NoticeSoundAction] ("Avisos") sets this phone's midnight notice.
  *
  * A choice shows at once through [onPaletteChange], so the screen and the
  * open dialog take the new colors, and is saved with [savePalette]. Offline,
@@ -71,7 +73,12 @@ fun PaletteAction(
     }
 
     Column(modifier) {
-        TextButton(onClick = { dialogOpen = true }) { Text("Colores") }
+        Row {
+            TextButton(onClick = { dialogOpen = true }) { Text("Colores") }
+            // This phone's sound for the midnight notice sits beside the
+            // colors: the screen's only row of settings (answer 55).
+            NoticeSoundAction()
+        }
         message?.let {
             Text(
                 text = it,

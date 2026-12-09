@@ -17,10 +17,16 @@ import com.calendariosorpresas.app.R
 
 private const val TAG = "NoticeNotifications"
 private const val SURPRISES_CHANNEL = "surprises"
+private const val SURPRISES_SILENT_CHANNEL = "surprises_silent"
 private const val REMINDERS_CHANNEL = "reminders"
 private const val PARTNER_CHANNEL = "partner"
 
-/** Creates the notification channels; calling it again changes nothing. */
+/**
+ * Creates the notification channels; calling it again changes nothing. A
+ * channel's sound cannot change once created, so the midnight notice has two:
+ * [SURPRISES_CHANNEL] with sound and [SURPRISES_SILENT_CHANNEL] without, and
+ * [midnightSoundOn] picks one when it is posted.
+ */
 fun createNoticeChannels(context: Context) {
     context.getSystemService(NotificationManager::class.java).createNotificationChannels(
         listOf(
@@ -28,7 +34,13 @@ fun createNoticeChannels(context: Context) {
                 SURPRISES_CHANNEL,
                 "Sorpresas esperando",
                 NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply { description = "Te avisa cuando se abre un día del calendario que recibes." },
+            ).apply { description = "Te avisa con sonido cuando se abre un día del calendario que recibes." },
+            // Low importance: never a sound or a vibration, on any phone.
+            NotificationChannel(
+                SURPRISES_SILENT_CHANNEL,
+                "Sorpresas esperando, en silencio",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply { description = "Te avisa sin sonido cuando se abre un día del calendario que recibes." },
             NotificationChannel(
                 REMINDERS_CHANNEL,
                 "Recordatorios para llenar",
@@ -53,7 +65,8 @@ fun needsNotificationPermission(context: Context): Boolean =
  * Posts the recipient's notice of a day that opened. Only when [surpriseReady]
  * (the surprise could be read when the alarm went off) does it promise a
  * surprise: an empty day is denied like a locked one, so otherwise the text
- * only says that the day opened.
+ * only says that the day opened. It sounds or stays silent as chosen on this
+ * phone ([midnightSoundOn]).
  */
 fun postSurpriseNotice(context: Context, notice: Notice, surpriseReady: Boolean) {
     val calendar = notice.calendarTitle.ifBlank { "tu calendario" }
@@ -62,7 +75,8 @@ fun postSurpriseNotice(context: Context, notice: Notice, surpriseReady: Boolean)
     } else {
         "Se abrió un día de tu calendario" to "Ya se abrió el día ${notice.dayNumber} de «$calendar»."
     }
-    showNotification(context, SURPRISES_CHANNEL, noticeId(notice), title, text)
+    val channel = if (midnightSoundOn(context)) SURPRISES_CHANNEL else SURPRISES_SILENT_CHANNEL
+    showNotification(context, channel, noticeId(notice), title, text)
 }
 
 /**
