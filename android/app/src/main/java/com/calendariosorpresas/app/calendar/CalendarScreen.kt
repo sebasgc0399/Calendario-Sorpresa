@@ -608,8 +608,18 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             }
         }
 
-    // The only call site of the surprise dialog (front B owns its signature).
+    // The only call site of the full-screen day (T5's header, L54).
     openDay?.let { open ->
+        // The open day's calendar, from where the day itself was found: the shown
+        // calendars, or those shown before a passing error.
+        val openCalendar = ((state as? ScreenState.Ready)?.shown?.values
+            ?: (state as? ScreenState.Error)?.before?.shown?.values)
+            ?.firstOrNull { it.calendar.id == open.calendarId }?.calendar
+        // The type the grid already read for this day and role, so the header shows it
+        // before the day's own read. The recipient's reading holds only opened days.
+        val knownType = loadedFills
+            ?.takeIf { it.source == FillSource(open.calendarId, open.isBuilder) }
+            ?.reading?.fills?.get(open.day.id)?.type
         SurpriseDialog(
             calendarId = open.calendarId,
             dayId = open.day.id,
@@ -622,6 +632,11 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 // The builder may have just drawn or filled the day.
                 fillReads++
             },
+            calendarTitle = openCalendar?.title ?: DEFAULT_TITLE,
+            date = open.day.date,
+            isToday = openCalendar?.let { open.day.date == now.atZone(it.timeZone).toLocalDate() } ?: false,
+            isEmptyDay = open.day.emptyAt != null,
+            knownType = knownType,
         )
     }
 
