@@ -98,6 +98,21 @@ class RouletteMotionTest {
     }
 
     @Test
+    fun `a speed too small to read keeps the drag's last direction`() {
+        assertEquals(1f, releaseDirection(-2f, lastDir = 1f))
+        assertEquals(-1f, releaseDirection(3f, lastDir = -1f))
+        assertEquals(1f, releaseDirection(15f, lastDir = -1f))
+    }
+
+    @Test
+    fun `a finger held still before lifting releases at rest`() {
+        // The tracker only samples moves, so after a hold it still reports the last moving speed.
+        assertEquals(0f, releaseOmega(tracked = 900f, lastMoveMs = 1_000L, liftMs = 1_100L))
+        assertEquals(900f, releaseOmega(tracked = 900f, lastMoveMs = 1_000L, liftMs = 1_030L))
+        assertEquals(-640f, releaseOmega(tracked = -640f, lastMoveMs = 1_000L, liftMs = 1_000L))
+    }
+
+    @Test
     fun `an unreadable release speed counts as a release at rest`() {
         assertEquals(-1f, releaseDirection(Float.NaN, lastDir = -1f))
         assertNull(solveLanding(0f, Float.NaN, 0, 0f))

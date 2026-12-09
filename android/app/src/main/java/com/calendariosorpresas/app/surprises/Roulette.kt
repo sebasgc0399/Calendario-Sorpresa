@@ -88,7 +88,11 @@ import com.calendariosorpresas.app.ui.almanac.rememberHaptics
 import com.calendariosorpresas.app.ui.almanac.scaledDelay
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
@@ -361,7 +365,13 @@ private class RouletteScreen(
 
     /** B2: the tap's wind-up, back 6 deg. */
     suspend fun windUp() {
-        phi.animateTo(phi.value - WIND_UP_DEG, tween(WIND_UP_MS, easing = Standard)) { onAngle(value) }
+        // A second finger's drag can interrupt the wind-up (its snapTo); the tap
+        // still spins rather than leaving "Girando…" with nothing drawn.
+        try {
+            phi.animateTo(phi.value - WIND_UP_DEG, tween(WIND_UP_MS, easing = Standard)) { onAngle(value) }
+        } catch (interrupted: CancellationException) {
+            currentCoroutineContext().ensureActive()
+        }
     }
 
     override suspend fun land(omega: Float, dir: Float, target: SurpriseType) {
@@ -404,7 +414,8 @@ private class RouletteScreen(
         if (!retried) scaledDelay(FLIGHT_AT_MS - RESULT_AT_MS)
         fly(type)
         onFilled(type)
-        scaledDelay(RESULT_PAUSE_MS)
+        // Time to read the result, not motion: it stays with "Quitar animaciones".
+        delay(RESULT_PAUSE_MS)
         onLanded(type)
     }
 
@@ -470,6 +481,7 @@ private fun Wheel(
                 val tracker = VelocityTracker1D(isDataDifferential = false)
                 var angle = 0f
                 var lastDir = 1f
+                var lastMove = 0L
                 detectDragGestures(
                     onDragStart = {
                         tracker.resetTracking()
@@ -478,7 +490,7 @@ private fun Wheel(
                     },
                     // Lifting commits; a cancelled drag is not a lift, so the wheel stays as it is.
                     onDragEnd = {
-                        val omega = tracker.calculateVelocity()
+                        val omega = releaseOmega(tracker.calculateVelocity(), lastMove, SystemClock.uptimeMillis())
                         onRelease(omega, releaseDirection(omega, lastDir))
                     },
                 ) { change, _ ->
@@ -489,6 +501,7 @@ private fun Wheel(
                     if (step != 0f) lastDir = sign(step)
                     angle += step
                     tracker.addDataPoint(change.uptimeMillis, angle)
+                    lastMove = change.uptimeMillis
                     change.consume()
                     screen.dir = lastDir
                     screen.follow(angle)

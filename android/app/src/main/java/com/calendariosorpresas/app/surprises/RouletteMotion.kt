@@ -147,9 +147,23 @@ internal fun kickCurve(a: Float, u: Float): Float = a * u + (1 - a) * u * u
 
 internal fun kickEasing(a: Float) = Easing { u -> kickCurve(a, u) }
 
+/** Below this speed (deg/s) a release reads as at rest: its sign is noise, not a direction. */
+internal const val REST_OMEGA = 10f
+
+/** A finger still for longer than this (ms) before lifting releases at rest. */
+internal const val HOLD_MS = 40L
+
 /** The direction a release turns: its own, or at rest the drag's last one ([lastDir], clockwise by default). */
 internal fun releaseDirection(omega: Float, lastDir: Float): Float =
-    if (omega == 0f || omega.isNaN()) lastDir else sign(omega)
+    if (omega.isNaN() || abs(omega) < REST_OMEGA) lastDir else sign(omega)
+
+/**
+ * The release speed: the tracker's, unless the finger was held still for
+ * more than [HOLD_MS] before lifting. The tracker only samples moves, so
+ * after a hold it still reports the last moving speed (T6a's verifier).
+ */
+internal fun releaseOmega(tracked: Float, lastMoveMs: Long, liftMs: Long): Float =
+    if (liftMs - lastMoveMs > HOLD_MS) 0f else tracked
 
 /**
  * The pointer's rotationZ at [phi] while the wheel turns in [dir]: the peg
