@@ -310,3 +310,25 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     8. The content's top margin is 20 dp against the boards' 16-18: an advisory for B2.
     9. `OpenedDays` never prunes; harmless.
   - **For the user, by hand:** the verifier left `C:/Users/fuelc/AppData/Local/Temp/tmp.Ont6AalO4V` (an extracted `classes.jar`). The guard blocks recursive deletes outside the claude scratch, so it stays for you to delete.
+- **L58** (2026-12-09, night) T8 (the parent's, L48), relayed by the parent.
+  - **Part 1** on `feat/almanaque-cuenta` (worktree a):
+    - 740386a: the midnight notice choice as cards.
+    - 14f8a0a: the palettes as almanac cards.
+    - 7df1276: the sheet's row names, and a `SignOut` class with the double-tap guard.
+    - 451ac08: the account sheet (`account/AccountParts`, `AccountPages`, `ColorsPage`, `AccountAction`, nine `account_*.xml`).
+    - Checks: 280/280. Its verifier found no blockers and kept the writer's six choices.
+    - Three corrections for the wiring in `CalendarScreen`:
+      - `albumMonth` only for a month that isn't over;
+      - the imports, with MonthLine's `action` removed;
+      - the button on the title's row, at its right edge, top-aligned, with no offset.
+    - Advisories: a failed palette save is shown on the sheet; the partner's email comes from the cache (both taken in part 2); the radio groups' labels (the parent adds them).
+  - **Part 2** at 7362164 (it merges 248827f):
+    - «Cuenta y monto» in the sheet, with «X: tú N · tu pareja M». Its page holds the rules, the 3 dashed boxes per person with the pencil X in date order, the amount, the account, «Cancelar» and «Guardar».
+    - Cobro and YaPago on the boards' paper.
+    - LedgerPanel's own «Cuenta y monto» button is gone, so part 2 merges only together with the `AccountAction` wiring.
+    - Checks: 345 tests. Its verifier is still running.
+  - **The judge on part 2's nine choices**, as the parent relayed them. These stand in for the user's answers until the morning review (L48).
+    - **KEEP:** at most 3 X per person; the field's label inside the field; the Cobro X drawn whole; «Guardando…» may wrap at 360 dp; the couple↔account import cycle; a failed email read keeps the last email; a failed «Ya me pagó» shows under the creditor's card.
+    - **#2, CHANGE, high confidence:** the creditor's card (`CreditCard`) goes under the tabs, above «Diciembre», where the debtor's card sits (boards Cuenta-Cobro and Cuenta-YaPago). It is called right after `DebtCard`, inside the same `ledger?.let`, whenever the ledger is loaded; `LedgerPanel.kt:290-292` needs it mounted so a failed «Ya me pagó» stays on screen. `LedgerPanel(credit = false)`.
+    - **#3, CHANGE, medium confidence:** the countdown is hidden on the creditor's view as well: `owesDebt || partnerOwes` where `calendarInfo` is called and in the ritual's flag, so no sheet is torn while hidden. Neither creditor board shows a countdown, and L21 hid it for the debtor on the same principle. «Tú lo armas: ves todos los días» stays. The judge marked this the verdict most worth the owner's look in the morning: L21's question («Sí, déjalo así») was about the debtor only.
+  - Both changes are in `CalendarScreen.kt`, mine. They go in with the `AccountAction` wiring after part 2's verifier.
