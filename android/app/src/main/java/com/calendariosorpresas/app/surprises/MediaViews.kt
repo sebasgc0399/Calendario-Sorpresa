@@ -19,15 +19,23 @@ import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVis
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,14 +52,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -61,6 +75,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.ExportException
 import androidx.media3.ui.PlayerView
+import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.storage.StorageException
 import kotlinx.coroutines.CancellationException
@@ -68,6 +83,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.Duration
+import kotlin.math.abs
 import kotlin.math.max
 
 /** Where a pick-and-upload stands, for the line under the buttons. */
@@ -325,39 +341,136 @@ internal fun RemoteMedia(media: SurpriseMedia, description: String) {
     }
 }
 
+/** The print's counter, «Foto 2 de 6», for [page] counted from 0; none for a single photo. */
+internal fun photoCounter(page: Int, count: Int): String? = if (count > 1) "Foto ${page + 1} de $count" else null
+
+/** The print's «desliza →» while another photo follows to the right. */
+internal fun swipeHint(page: Int, count: Int): String? = if (page < count - 1) "desliza →" else null
+
+/** The print's tilt: the one on top leans left, the next one waits leaning right (board Abrir-Fotos). */
+private const val TOP_TILT = -1.5f
+private const val NEXT_TILT = 3f
+private const val GONE_TILT = -4f
+
+/** The next print is a little smaller than the one on top (260 against 280 on the board). */
+private const val NEXT_SCALE = 0.93f
+
+private fun between(from: Float, to: Float, fraction: Float) = from + (to - from) * fraction
+
 /**
- * The photos of a photo surprise, one page each: swipe to see the next.
- * [actions] shows under the album, for the photo on screen.
+ * The photos of a photo surprise as prints (board Abrir-Fotos): the one on
+ * screen tilted in its white frame with «Foto N de M» and «desliza →», the
+ * next one peeking at the right, and the page dots. Swipe to see the next.
+ * [note], when given, shows beside [actions] under the album, as the board
+ * sets the surprise's text beside «Guardar»; otherwise [actions] shows alone,
+ * for the photo on screen.
  */
 @Composable
-internal fun PhotoAlbum(paths: List<String>, description: String, actions: @Composable (path: String) -> Unit = {}) {
+internal fun PhotoAlbum(
+    paths: List<String>,
+    description: String,
+    note: String = "",
+    actions: @Composable (path: String) -> Unit = {},
+) {
     if (paths.isEmpty()) return
     val pager = rememberPagerState(pageCount = { paths.size })
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val many = paths.size > 1
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalPager(
             state = pager,
-            pageSpacing = 8.dp,
+            // Room on the right for the next print to peek; one print sits in the middle.
+            contentPadding = if (many) PaddingValues(start = 16.dp, end = 56.dp, top = 8.dp, bottom = 12.dp) else PaddingValues(horizontal = 36.dp, vertical = 8.dp),
             key = { page -> paths[page] },
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
-            // Every page has the same square box, so the dialog does not jump while photos load.
-            Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
-                RemotePhoto(
-                    path = paths[page],
-                    description = "$description, ${page + 1} de ${paths.size}",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                )
-            }
-        }
-        if (paths.size > 1) {
-            Text(
-                "${pager.currentPage + 1} de ${paths.size}: desliza para ver las demás.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            PhotoPrint(
+                path = paths[page],
+                description = "$description, ${page + 1} de ${paths.size}",
+                counter = photoCounter(page, paths.size),
+                hint = swipeHint(page, paths.size),
+                modifier = Modifier.graphicsLayer {
+                    // Read while drawing, so following the finger does not recompose the page.
+                    val offset = ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
+                    val leaving = abs(offset)
+                    rotationZ = if (offset <= 0f) between(TOP_TILT, NEXT_TILT, leaving) else between(TOP_TILT, GONE_TILT, leaving)
+                    val scale = between(1f, NEXT_SCALE, leaving)
+                    scaleX = scale
+                    scaleY = scale
+                },
             )
         }
-        paths.getOrNull(pager.currentPage)?.let { actions(it) }
+        if (many) PageDots(count = paths.size, current = pager.currentPage)
+        val current = paths.getOrNull(pager.currentPage)
+        if (note.isNotBlank()) {
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    note,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                    // The first line sits level with the middle of the 44 dp button.
+                    modifier = Modifier.weight(1f).padding(top = 11.dp),
+                )
+                current?.let { actions(it) }
+            }
+        } else {
+            current?.let { actions(it) }
+        }
+    }
+}
+
+/** One print: the photo on the slot's tone inside a white frame, with its counter and hint in the wide bottom margin. */
+@Composable
+private fun PhotoPrint(path: String, description: String, counter: String?, hint: String?, modifier: Modifier = Modifier) {
+    val palette = LocalPalette.current
+    // A white print, as on the board; on a dark palette its muted text needs the dark notebook's tone.
+    val paper = if (palette.isDark) palette.almanac.notebook else Color.White
+    Column(
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(280f / 322f)
+            .shadow(10.dp, RectangleShape, ambientColor = palette.almanac.shadow, spotColor = palette.almanac.shadow)
+            .background(paper)
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp),
+    ) {
+        // Every print has the same slot, so the page does not jump while photos load.
+        Box(
+            Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            RemotePhoto(path = path, description = description, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        }
+        // The image already says «N de M» to TalkBack.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .padding(start = 2.dp, end = 2.dp, bottom = 12.dp)
+                .clearAndSetSemantics {},
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            val caption = MaterialTheme.typography.bodySmall.copy(lineHeight = 13.sp)
+            counter?.let { Text(it, style = caption, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Spacer(Modifier.weight(1f))
+            hint?.let { Text(it, style = caption, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+/** The page dots under the prints: the current one a primary pill. */
+@Composable
+private fun PageDots(count: Int, current: Int) {
+    val dot = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+    val active = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier.fillMaxWidth().clearAndSetSemantics {},
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        repeat(count) { page ->
+            if (page == current) {
+                Box(Modifier.size(width = 18.dp, height = 6.dp).background(active, RoundedCornerShape(3.dp)))
+            } else {
+                Box(Modifier.size(6.dp).background(dot, CircleShape))
+            }
+        }
     }
 }
 
