@@ -44,12 +44,14 @@ internal data class AlbumTally(val type: SurpriseType?, val count: Int)
 /**
  * «Lo que guardó diciembre» (board Album-Mes): how many of [days] held each type,
  * as [types] gives it by day id, in [SurpriseType]'s order, then how many were
- * left empty, a grace month's empty days among them. A kind the month did not
- * hold is left out, and so is a day whose type is unknown: it counts nowhere.
+ * left empty and cost an X ([CalendarDay.costAnX]), the count the ✕ stands
+ * beside. A grace month's empty day cost no X, so it counts nowhere, as the
+ * user chose. A kind the month did not hold is left out, and so is a day whose
+ * type is unknown: it counts nowhere either.
  */
 internal fun albumTallies(days: List<CalendarDay>, types: Map<String, SurpriseType>): List<AlbumTally> {
     val held = days.filter { it.emptyAt == null }.mapNotNull { types[it.id] }.groupingBy { it }.eachCount()
-    val empty = days.count { it.emptyAt != null }
+    val empty = days.count { it.costAnX }
     return (SurpriseType.entries.map { AlbumTally(it, held[it] ?: 0) } + AlbumTally(null, empty))
         .filter { it.count > 0 }
 }

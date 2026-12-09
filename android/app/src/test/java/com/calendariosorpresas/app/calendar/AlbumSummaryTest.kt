@@ -53,10 +53,17 @@ class AlbumSummaryTest {
     }
 
     @Test
-    fun anEmptyDayCountsAsEmptyWhateverTypeItWasGivenAndAGraceDayToo() {
+    fun anEmptyDayCountsAsEmptyWhateverTypeItWasGivenButAGraceDayCountsNowhere() {
+        // A grace day cost no X, so it is not counted beside the ✕ (the user: «Sí, sácalos del conteo de vacíos»).
         val days = listOf(day(1, empty = true), day(2, empty = true, grace = true), day(3))
-        val types = mapOf("01" to SurpriseType.MESSAGE, "03" to SurpriseType.MESSAGE)
-        assertEquals(listOf("1 mensaje", "2 vacíos"), spoken(albumTallies(days, types)))
+        val types = mapOf("01" to SurpriseType.MESSAGE, "02" to SurpriseType.PHOTO, "03" to SurpriseType.MESSAGE)
+        assertEquals(listOf("1 mensaje", "1 vacío"), spoken(albumTallies(days, types)))
+    }
+
+    @Test
+    fun aGraceMonthLeftEmptyHasNothingToCount() {
+        val days = listOf(day(1, empty = true, grace = true), day(2, empty = true, grace = true))
+        assertEquals(emptyList<AlbumTally>(), albumTallies(days, emptyMap()))
     }
 
     @Test
