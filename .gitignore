@@ -42,4 +42,4 @@ android/app/google-services*.json
 .atl/
 
 # Source material from the partner (video, voice notes, transcripts), kept out of git
-WhatsApp *
+docs/sources/
