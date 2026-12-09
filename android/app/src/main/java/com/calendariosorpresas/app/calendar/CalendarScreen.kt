@@ -55,6 +55,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -62,6 +64,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -85,6 +88,8 @@ import com.calendariosorpresas.app.couple.debtXDates
 import com.calendariosorpresas.app.couple.rememberLedgerWatch
 import com.calendariosorpresas.app.notifications.WaitingSurpriseWindow
 import com.calendariosorpresas.app.surprises.SurpriseDialog
+import com.calendariosorpresas.app.surprises.SurpriseType
+import com.calendariosorpresas.app.surprises.glyph
 import com.calendariosorpresas.app.surprises.hasPassed
 import com.calendariosorpresas.app.ui.NoticeSoundAction
 import com.calendariosorpresas.app.ui.PaletteAction
@@ -283,6 +288,23 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     }
 
     val isBuilderShown = role == Role.BUILDER
+
+    // The shown calendar's day fills (L23): each day's surprise type, for its
+    // glyph on the days opened (board Main), and on the builder's grid whether it
+    // is filled (board Cal-Armo). Read beside the page, which never waits for them,
+    // and apart from its motion. Null until the shown calendar's first reading is
+    // in, so another calendar's never stands in; read again, the last reading
+    // still shown, when the surprise dialog closes (the builder may have just
+    // filled a day), when a day opens or is left empty, and for the recipient when
+    // the debt changes (while owing they may read only the days they opened).
+    var fillReads by remember { mutableIntStateOf(0) }
+    val fillSource = current?.let { FillSource(it.calendar.id, isBuilderShown) }
+    val fillDays = current?.let { fillDayIds(it, isBuilderShown, now) }.orEmpty()
+    val loadedFills by produceState<ShownFills?>(null, fillSource, fillDays, owesDebt && !isBuilderShown, fillReads) {
+        value = fillSource?.let { ShownFills(it, loadDayFillReading(it.calendarId, fillDays)) }
+    }
+    val fills = loadedFills?.takeIf { it.source == fillSource }?.reading
+
     val unlocking = current?.let { shownCalendar ->
         unlockingToday(shownCalendar, isBuilderShown, now) { gridBlocked(owesDebt, seenDayIds, it) }
     }
@@ -433,6 +455,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             },
                             ritual = ritual,
                             unlockingDay = unlocking?.date?.takeIf { !ritual.unlocked },
+                            fills = fills?.fills,
                             onDayClick = { day, locked ->
                                 val seenDay = seenDayIds?.contains(day.id) == true
                                 if (locked) {
@@ -485,7 +508,11 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             unlockAt = open.day.unlockAt,
             isBuilder = open.isBuilder,
             isSpecialDay = specialDayOn(open.day.date) != null,
-            onClose = { openDay = null },
+            onClose = {
+                openDay = null
+                // The builder may have just drawn or filled the day.
+                fillReads++
+            },
         )
     }
 
@@ -532,6 +559,12 @@ internal fun debtBlocksDay(
 
 /** The seen days the screen loaded, with the calendar they belong to. */
 internal data class SeenDays(val calendarId: String, val ids: Set<String>)
+
+/** Whose day fills the page reads: a calendar's, as its builder or as its recipient. */
+private data class FillSource(val calendarId: String, val isBuilder: Boolean)
+
+/** The day fills the page read for [source]. */
+private class ShownFills(val source: FillSource, val reading: DayFillReading)
 
 /**
  * The seen days of [calendarId] (the calendar of a member who owes; null when
@@ -674,9 +707,16 @@ internal fun unlockingToday(
     }
 }
 
-/** How [day] looked the moment before it opened: the ritual's before-state. */
-internal fun lookBeforeOpening(day: CalendarDay, isBuilder: Boolean, special: Boolean): DayLook =
-    dayLook(day, isBuilder, day.unlockAt.minusMillis(1), day.date.minusDays(1), special)
+/**
+ * How [day] looked the moment before it opened: the ritual's before-state. On
+ * the builder's grid, once the [fills] are in, that is its fill state.
+ */
+internal fun lookBeforeOpening(
+    day: CalendarDay,
+    isBuilder: Boolean,
+    special: Boolean,
+    fills: Map<String, DayFill>? = null,
+): DayLook = dayLook(day, isBuilder, day.unlockAt.minusMillis(1), day.date.minusDays(1), special, fills = fills)
 
 /** A day number's color in the grid. */
 internal enum class DayTone {
@@ -696,10 +736,30 @@ internal enum class DayTone {
 /** The pencil mark drawn over a day. */
 internal enum class DayOverlay { TODAY_CIRCLE, X }
 
+/** A day's state on the builder's grid, by its surprise ([DayFill]; board Cal-Armo's legend). */
+internal enum class FillState {
+    /** «Por llenar»: no surprise yet, or its read failed (as [loadDayFills] documents). */
+    TO_FILL,
+
+    /** «Sorteado»: the roulette drew its type; the content is not stored yet. */
+    DRAWN,
+
+    /** «Lleno»: the surprise is complete ([DayFill.filled]). */
+    FILLED,
+}
+
+/** The builder's state of a day whose [fill] was read: no entry is to fill, then drawn, then filled. */
+internal fun fillState(fill: DayFill?): FillState = when {
+    fill == null -> FillState.TO_FILL
+    fill.filled -> FillState.FILLED
+    else -> FillState.DRAWN
+}
+
 /**
  * How a day shows in the grid (boards Main, Cal-Armo and Cal-Deuda): its
  * number's [tone], [outlined] while not open yet, a [lock] under it, the
- * pencil [overlay], and the debt's [tinted] cell.
+ * pencil [overlay], the debt's [tinted] cell, its surprise type's [glyph]
+ * under the number, and on the builder's grid its [fill] state.
  */
 internal data class DayLook(
     val tone: DayTone,
@@ -707,17 +767,23 @@ internal data class DayLook(
     val lock: Boolean = false,
     val overlay: DayOverlay? = null,
     val tinted: Boolean = false,
+    val glyph: SurpriseType? = null,
+    val fill: FillState? = null,
 )
 
 /**
  * The look of [day] on [today], at [now]. In order: a day left empty is a
  * muted number under the pencil X, except in a grace month ([CalendarDay.grace]),
- * whose empty days cost no X; a recipient's day not open yet is an outlined number
- * with a lock, the same check that makes a tap say it is closed; a day the
- * debt keeps closed ([blocked], the recipient's only: Cal-Deuda) is primary
- * with a lock on a tint; today is primary in the pencil circle; the builder's
- * days are never locked, so one not open yet is only outlined; any other day
- * is open, in ink. A [special] day's outline or ink is gold.
+ * whose empty days cost no X; on the builder's grid, once the [fills] are in, a
+ * day shows its [FillState] (board Cal-Armo: «Lleno» in ink over its type,
+ * «Sorteado» outlined in ink over its muted type, «Por llenar» outlined and
+ * muted), today in its pencil circle; a recipient's day not open yet is an
+ * outlined number with a lock, the same check that makes a tap say it is closed;
+ * a day the debt keeps closed ([blocked], the recipient's only: Cal-Deuda) is
+ * primary with a lock on a tint; today is primary in the pencil circle; the
+ * builder's days are never locked, so one not open yet is only outlined; any
+ * other day is open, in ink, over its type once [fills] holds it (board Main). A
+ * [special] day's outline or ink is gold. [fills]: null while they load.
  */
 internal fun dayLook(
     day: CalendarDay,
@@ -726,18 +792,87 @@ internal fun dayLook(
     today: LocalDate,
     special: Boolean,
     blocked: Boolean = false,
+    fills: Map<String, DayFill>? = null,
 ): DayLook {
     val notOpen = day.unlockAt.isAfter(now)
     val closedTone = if (special) DayTone.ACCENT else DayTone.MUTED
     return when {
         day.emptyAt != null -> DayLook(DayTone.MUTED, overlay = if (day.costAnX) DayOverlay.X else null)
+        isBuilder && fills != null -> builderFillLook(fills[day.id], special, isToday = day.date == today)
         notOpen && !isBuilder -> DayLook(closedTone, outlined = true, lock = true)
         blocked && !isBuilder -> DayLook(DayTone.PRIMARY, lock = true, tinted = true)
         day.date == today -> DayLook(DayTone.PRIMARY, overlay = DayOverlay.TODAY_CIRCLE)
         notOpen -> DayLook(closedTone, outlined = true)
-        else -> DayLook(if (special) DayTone.ACCENT else DayTone.INK)
+        else -> DayLook(if (special) DayTone.ACCENT else DayTone.INK, glyph = fills?.get(day.id)?.type)
     }
 }
+
+/** A day of the builder's grid in its fill state (board Cal-Armo), see [dayLook]. */
+private fun builderFillLook(fill: DayFill?, special: Boolean, isToday: Boolean): DayLook {
+    val circle = if (isToday) DayOverlay.TODAY_CIRCLE else null
+    val ink = if (special) DayTone.ACCENT else DayTone.INK
+    return when (val state = fillState(fill)) {
+        FillState.FILLED -> DayLook(ink, overlay = circle, glyph = fill?.type, fill = state)
+        FillState.DRAWN -> DayLook(ink, outlined = true, overlay = circle, glyph = fill?.type, fill = state)
+        FillState.TO_FILL -> DayLook(if (special) DayTone.ACCENT else DayTone.MUTED, outlined = true, overlay = circle, fill = state)
+    }
+}
+
+/** What sits under a day's number. */
+internal enum class UnderNumber {
+    NONE,
+
+    /** A day not open yet, or kept closed by the debt. */
+    LOCK,
+
+    /** The surprise type's glyph. */
+    GLYPH,
+
+    /** An opened day whose type is loading or could not be read: the glyph's room, so the number does not move. */
+    GLYPH_ROOM,
+
+    /** «Por llenar»'s dashed line (board Cal-Armo). */
+    DASH,
+}
+
+/** What [look] puts under its number ([UnderNumber]). */
+internal fun underNumber(look: DayLook): UnderNumber = when {
+    look.glyph != null -> UnderNumber.GLYPH
+    look.fill == FillState.TO_FILL -> UnderNumber.DASH
+    look.lock -> UnderNumber.LOCK
+    look.overlay == null && !look.outlined && (look.tone == DayTone.INK || look.tone == DayTone.ACCENT) -> UnderNumber.GLYPH_ROOM
+    else -> UnderNumber.NONE
+}
+
+/**
+ * What a screen reader hears for a day of the grid: «Día 4», its [occasion],
+ * «cerrado» while [locked], «quedó vacío» once left empty (a grace month's day
+ * too), then what its [look] shows: on the builder's grid its fill state in the
+ * legend's words (board Cal-Armo), and the type, as the album speaks it.
+ */
+internal fun dayDescription(day: CalendarDay, occasion: String?, locked: Boolean, look: DayLook): String =
+    listOfNotNull(
+        "Día ${day.number}",
+        occasion,
+        if (locked) "cerrado" else null,
+        if (day.emptyAt != null) "quedó vacío" else null,
+        when (look.fill) {
+            FillState.FILLED -> "lleno"
+            FillState.DRAWN -> "sorteado"
+            FillState.TO_FILL -> "por llenar"
+            null -> null
+        },
+        look.glyph?.let(::spokenType),
+    ).joinToString(", ")
+
+/**
+ * The days of [loaded] whose fills are read (see [loadDayFills]): never one
+ * left empty, which holds none; for the builder every other day, for the
+ * recipient only the days already open at [now], the ones the grid shows a type
+ * on (the rules refuse the others anyway).
+ */
+internal fun fillDayIds(loaded: LoadedCalendar, isBuilder: Boolean, now: Instant): List<String> =
+    loaded.days.filter { it.emptyAt == null && (isBuilder || hasPassed(it.unlockAt, now)) }.map { it.id }
 
 /** A day number's size on the boards. */
 private const val DAY_NUMBER_SP = 25f
@@ -1107,9 +1242,10 @@ private fun Notice(message: String) {
 /**
  * The calendar's month (the album draws its own, AlbumGrid): the weekdays and
  * the weeks, each a row of 56 dp under a rule (board Main), laid out whole:
- * the page around it scrolls. [blocked]: the days the debt
- * keeps closed. [inkFor]: how each pencil mark draws on; null draws it whole.
- * [unlockingDay]: today while the [ritual] unlocks it.
+ * the page around it scrolls. [blocked]: the days the debt keeps closed.
+ * [inkFor]: how each pencil mark draws on; null draws it whole. [unlockingDay]:
+ * today while the [ritual] unlocks it. [fills]: the days' surprises, null while
+ * they load (see [dayLook]).
  */
 @Composable
 private fun CalendarGrid(
@@ -1122,6 +1258,7 @@ private fun CalendarGrid(
     inkFor: (CalendarDay, DayOverlay) -> MarkInk? = { _, _ -> null },
     ritual: DailyRitual? = null,
     unlockingDay: LocalDate? = null,
+    fills: Map<String, DayFill>? = null,
 ) {
     val calendar = loaded.calendar
     val today = now.atZone(calendar.timeZone).toLocalDate()
@@ -1144,7 +1281,7 @@ private fun CalendarGrid(
                                 // This check only drives the UI; the real lock lives in firestore.rules.
                                 val locked = !isBuilder && day.unlockAt.isAfter(now)
                                 val special = specialDayOn(day.date)
-                                val look = dayLook(day, isBuilder, now, today, special != null, blocked(day))
+                                val look = dayLook(day, isBuilder, now, today, special != null, blocked(day), fills)
                                 val unlock = ritual?.takeIf { day.date == unlockingDay }
                                 DayCell(
                                     day = day,
@@ -1154,7 +1291,7 @@ private fun CalendarGrid(
                                     numberSize = numberSize,
                                     onClick = { onDayClick(day, locked) },
                                     ink = look.overlay?.let { inkFor(day, it) },
-                                    unlock = unlock?.let { it to lookBeforeOpening(day, isBuilder, special != null) },
+                                    unlock = unlock?.let { it to lookBeforeOpening(day, isBuilder, special != null, fills) },
                                 )
                             }
                         }
@@ -1195,9 +1332,10 @@ private fun WeekdayHeader() {
 }
 
 /**
- * A day of the grid in its [look], its pencil mark drawn on with [ink]. While
- * the ritual [unlock]s it, it starts from its look before opening: the lock
- * fades (U1) as the number fills and drops into its place (U2).
+ * A day of the grid in its [look], its pencil mark drawn on with [ink], and
+ * under its number what [underNumber] puts there. While the ritual [unlock]s
+ * it, it starts from its look before opening: the lock fades (U1) as the
+ * number fills and drops into its place (U2).
  */
 @Composable
 private fun DayCell(
@@ -1212,12 +1350,7 @@ private fun DayCell(
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
-    val description = listOfNotNull(
-        "Día ${day.number}",
-        special?.occasion?.title,
-        if (locked) "cerrado" else null,
-        if (day.emptyAt != null) "quedó vacío" else null,
-    ).joinToString(", ")
+    val description = dayDescription(day, special?.occasion?.title, locked, look)
     fun toneOf(tone: DayTone) = when (tone) {
         DayTone.INK -> colors.onSurface
         DayTone.ACCENT -> colors.tertiary
@@ -1250,9 +1383,7 @@ private fun DayCell(
         ) {
             if (unlock == null) {
                 Text(text = "${day.number}", style = numberStyle(look.outlined), color = tone)
-                if (look.lock) {
-                    Icon(imageVector = LockGlyph, contentDescription = null, tint = tone, modifier = Modifier.size(9.dp))
-                }
+                UnderMark(look, tone)
             } else {
                 // The look before opening, laid out with its lock: the number sits half the
                 // lock's row higher, and drops into its place as it fills.
@@ -1282,6 +1413,9 @@ private fun DayCell(
                             .size(9.dp)
                             .graphicsLayer { alpha = ritual.lock.value },
                     )
+                } else {
+                    // The builder's grid: a day keeps its fill state as it opens.
+                    UnderMark(look, tone)
                 }
             }
         }
@@ -1308,5 +1442,46 @@ private fun DayCell(
             )
             null -> Unit
         }
+    }
+}
+
+/** A surprise type's glyph under a day's number (boards Main and Cal-Armo). */
+private val DayGlyphSize = 12.dp
+
+/**
+ * What sits under a day's number ([underNumber]): the lock in the number's
+ * [tone]; the type's glyph in primary, muted on a drawn day (board Cal-Armo);
+ * its room while it loads; or «Por llenar»'s dashed line in the number's [tone].
+ */
+@Composable
+private fun UnderMark(look: DayLook, tone: Color) {
+    when (underNumber(look)) {
+        UnderNumber.NONE -> Unit
+        UnderNumber.LOCK -> Icon(imageVector = LockGlyph, contentDescription = null, tint = tone, modifier = Modifier.size(9.dp))
+        UnderNumber.GLYPH -> look.glyph?.let { type ->
+            Icon(
+                painter = painterResource(type.glyph),
+                contentDescription = null,
+                tint = if (look.fill == FillState.DRAWN) LocalPalette.current.muted else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(DayGlyphSize),
+            )
+        }
+        UnderNumber.GLYPH_ROOM -> Spacer(Modifier.size(DayGlyphSize))
+        // 14 dp of 1.5 dp dashes, 6 dp under the number, as the board's dashed border.
+        UnderNumber.DASH -> Spacer(
+            Modifier
+                .padding(top = 2.dp)
+                .size(width = 14.dp, height = 1.5.dp)
+                .drawBehind {
+                    val y = size.height / 2
+                    drawLine(
+                        color = tone,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = size.height,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.5.dp.toPx())),
+                    )
+                },
+        )
     }
 }

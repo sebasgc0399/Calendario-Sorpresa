@@ -1,0 +1,187 @@
+package com.calendariosorpresas.app.calendar
+
+import com.calendariosorpresas.app.surprises.SurpriseType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+
+/**
+ * What the calendar makes of the day fills (L23): the type's glyph on the days
+ * the person opened (board Main), the builder's «Lleno», «Sorteado» and «Por
+ * llenar» (board Cal-Armo), and which days are read.
+ */
+class CalendarFillTest {
+    private val zone = ZoneId.of("America/Bogota")
+    private val today = LocalDate.of(2026, 12, 9)
+
+    // 10:00 in Bogotá on Wednesday the 9th: days 1 to 9 are open.
+    private val now = Instant.parse("2026-12-09T15:00:00Z")
+    private val emptied = Instant.parse("2026-12-08T05:00:00Z")
+
+    private fun day(number: Int, emptyAt: Instant? = null, grace: Boolean = false): CalendarDay {
+        val date = LocalDate.of(2026, 12, number)
+        return CalendarDay(dayId(number), number, date, opensAt(date, zone), emptyAt, grace)
+    }
+
+    private val december = Calendar(
+        id = "cal-dic",
+        title = "Navidad",
+        occasion = "navidad",
+        builderUid = "ana",
+        recipientUid = "beto",
+        targetDate = YearMonth.of(2026, 12).atDay(24).atStartOfDay(zone).toInstant(),
+        timeZone = zone,
+        palette = null,
+    )
+
+    private val message = DayFill(SurpriseType.MESSAGE, filled = true)
+    private val voucherDrawn = DayFill(SurpriseType.VOUCHER, filled = false)
+    private val photo = DayFill(SurpriseType.PHOTO, filled = true)
+
+    // Days 4 and 9 filled, 11 drawn, 12 filled; every other day has no surprise (or its read failed).
+    private val fills = mapOf(dayId(4) to message, dayId(9) to message, dayId(11) to voucherDrawn, dayId(12) to photo)
+
+    private fun look(
+        number: Int,
+        isBuilder: Boolean = false,
+        special: Boolean = false,
+        blocked: Boolean = false,
+        emptyAt: Instant? = null,
+        fills: Map<String, DayFill>? = this.fills,
+    ) = dayLook(day(number, emptyAt), isBuilder, now, today, special, blocked, fills)
+
+    @Test
+    fun `a day's fill state - no entry is to fill, a type not filled yet is drawn, then it is filled`() {
+        assertEquals(FillState.TO_FILL, fillState(null))
+        assertEquals(FillState.DRAWN, fillState(voucherDrawn))
+        assertEquals(FillState.FILLED, fillState(photo))
+    }
+
+    @Test
+    fun `on the builder's grid a filled day is its number in ink over its type, gold on a special day`() {
+        assertEquals(DayLook(DayTone.INK, glyph = SurpriseType.PHOTO, fill = FillState.FILLED), look(12, isBuilder = true))
+        assertEquals(DayLook(DayTone.INK, glyph = SurpriseType.MESSAGE, fill = FillState.FILLED), look(4, isBuilder = true))
+        assertEquals(
+            DayLook(DayTone.ACCENT, glyph = SurpriseType.PHOTO, fill = FillState.FILLED),
+            look(12, isBuilder = true, special = true),
+        )
+    }
+
+    @Test
+    fun `on the builder's grid a drawn day is its number outlined in ink over its type`() {
+        assertEquals(
+            DayLook(DayTone.INK, outlined = true, glyph = SurpriseType.VOUCHER, fill = FillState.DRAWN),
+            look(11, isBuilder = true),
+        )
+        assertEquals(
+            DayLook(DayTone.ACCENT, outlined = true, glyph = SurpriseType.VOUCHER, fill = FillState.DRAWN),
+            look(11, isBuilder = true, special = true),
+        )
+    }
+
+    @Test
+    fun `on the builder's grid a day with no surprise, or whose read failed, is to fill - outlined and muted, gold on a special day`() {
+        assertEquals(DayLook(DayTone.MUTED, outlined = true, fill = FillState.TO_FILL), look(20, isBuilder = true))
+        assertEquals(DayLook(DayTone.ACCENT, outlined = true, fill = FillState.TO_FILL), look(24, isBuilder = true, special = true))
+        assertEquals(DayLook(DayTone.MUTED, outlined = true, fill = FillState.TO_FILL), look(5, isBuilder = true))
+    }
+
+    @Test
+    fun `the builder's today keeps its pencil circle in its fill state`() {
+        assertEquals(
+            DayLook(DayTone.INK, overlay = DayOverlay.TODAY_CIRCLE, glyph = SurpriseType.MESSAGE, fill = FillState.FILLED),
+            look(9, isBuilder = true),
+        )
+    }
+
+    @Test
+    fun `while the fills load each grid keeps its look, with no glyph and no fill state`() {
+        listOf(true, false).forEach { isBuilder ->
+            (1..31).forEach { number ->
+                val loading = look(number, isBuilder = isBuilder, fills = null)
+                assertEquals("day $number", dayLook(day(number), isBuilder, now, today, special = false), loading)
+                assertNull("day $number", loading.glyph)
+                assertNull("day $number", loading.fill)
+            }
+        }
+        assertEquals(DayLook(DayTone.MUTED, outlined = true), look(24, isBuilder = true, fills = null))
+        assertEquals(DayLook(DayTone.INK), look(4, fills = null))
+    }
+
+    @Test
+    fun `an empty day shows no glyph and no fill state, its X only when it cost one`() {
+        val crossed = DayLook(DayTone.MUTED, overlay = DayOverlay.X)
+        assertEquals(crossed, look(4, emptyAt = emptied))
+        assertEquals(crossed, look(4, isBuilder = true, emptyAt = emptied))
+        assertEquals(DayLook(DayTone.MUTED), dayLook(day(4, emptied, grace = true), true, now, today, false, fills = fills))
+    }
+
+    @Test
+    fun `the recipient's opened day shows its type in primary, gold number on a special day`() {
+        assertEquals(DayLook(DayTone.INK, glyph = SurpriseType.MESSAGE), look(4))
+        assertEquals(DayLook(DayTone.ACCENT, glyph = SurpriseType.MESSAGE), look(4, special = true))
+        // A type drawn but not filled still shows: the recipient's grid has no fill states.
+        val drawnOpened = mapOf(dayId(4) to voucherDrawn)
+        assertEquals(DayLook(DayTone.INK, glyph = SurpriseType.VOUCHER), look(4, fills = drawnOpened))
+    }
+
+    @Test
+    fun `the recipient sees no glyph on today, a closed day, a blocked day or a day whose read is absent`() {
+        assertEquals(DayLook(DayTone.PRIMARY, overlay = DayOverlay.TODAY_CIRCLE), look(9))
+        assertEquals(DayLook(DayTone.MUTED, outlined = true, lock = true), look(11))
+        assertEquals(DayLook(DayTone.PRIMARY, lock = true, tinted = true), look(4, blocked = true))
+        assertEquals(DayLook(DayTone.INK), look(5))
+    }
+
+    @Test
+    fun `before it opens the builder's today keeps its fill state, without the circle`() {
+        assertEquals(
+            DayLook(DayTone.INK, glyph = SurpriseType.MESSAGE, fill = FillState.FILLED),
+            lookBeforeOpening(day(9), isBuilder = true, special = false, fills = fills),
+        )
+        assertEquals(
+            DayLook(DayTone.MUTED, outlined = true, lock = true),
+            lookBeforeOpening(day(9), isBuilder = false, special = false, fills = fills),
+        )
+    }
+
+    @Test
+    fun `under the number - the glyph, the dash to fill, the lock, or the glyph's room on an opened day`() {
+        assertEquals(UnderNumber.GLYPH, underNumber(look(4)))
+        assertEquals(UnderNumber.GLYPH, underNumber(look(11, isBuilder = true)))
+        assertEquals(UnderNumber.DASH, underNumber(look(20, isBuilder = true)))
+        assertEquals(UnderNumber.LOCK, underNumber(look(20)))
+        assertEquals(UnderNumber.LOCK, underNumber(look(4, blocked = true)))
+        // An opened day keeps its glyph's room while the fills load, or when its read is absent.
+        assertEquals(UnderNumber.GLYPH_ROOM, underNumber(look(4, fills = null)))
+        assertEquals(UnderNumber.GLYPH_ROOM, underNumber(look(5)))
+        assertEquals(UnderNumber.NONE, underNumber(look(9)))
+        assertEquals(UnderNumber.NONE, underNumber(look(7, emptyAt = emptied)))
+        assertEquals(UnderNumber.NONE, underNumber(look(20, isBuilder = true, fills = null)))
+    }
+
+    @Test
+    fun `the builder reads every day not left empty, the recipient only the days already open`() {
+        val loaded = LoadedCalendar(december, listOf(day(7, emptyAt = emptied), day(8), day(9), day(10), day(11)))
+        assertEquals(listOf("08", "09", "10", "11"), fillDayIds(loaded, isBuilder = true, now = now))
+        assertEquals(listOf("08", "09"), fillDayIds(loaded, isBuilder = false, now = now))
+    }
+
+    @Test
+    fun `a day's spoken description keeps its words and adds its type, and the builder's fill state`() {
+        assertEquals("Día 4, un mensaje", dayDescription(day(4), null, locked = false, look = look(4)))
+        assertEquals("Día 5", dayDescription(day(5), null, locked = false, look = look(5)))
+        assertEquals("Día 24, Navidad, cerrado", dayDescription(day(24), "Navidad", locked = true, look = look(24)))
+        assertEquals("Día 7, quedó vacío", dayDescription(day(7, emptied), null, false, look(7, emptyAt = emptied)))
+        val graceDay = day(7, emptied, grace = true)
+        assertEquals("Día 7, quedó vacío", dayDescription(graceDay, null, false, dayLook(graceDay, false, now, today, false)))
+        assertEquals("Día 12, lleno, una foto", dayDescription(day(12), null, false, look(12, isBuilder = true)))
+        assertEquals("Día 11, sorteado, un vale", dayDescription(day(11), null, false, look(11, isBuilder = true)))
+        assertEquals("Día 20, por llenar", dayDescription(day(20), null, false, look(20, isBuilder = true)))
+        assertEquals("Día 20", dayDescription(day(20), null, false, look(20, isBuilder = true, fills = null)))
+    }
+}
