@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.auth.SignOutButton
 import com.calendariosorpresas.app.auth.signOut
 import com.calendariosorpresas.app.surprises.SurpriseDialog
 import com.calendariosorpresas.app.ui.theme.Locked
@@ -165,7 +166,7 @@ private fun Header(title: String, onSignOut: () -> Unit) {
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = onSignOut) { Text("Salir") }
+        SignOutButton()
     }
 }
 
