@@ -2,7 +2,8 @@
 // the date lock, the "seen" mark, the day's conversation, the surprise type,
 // pairing, that clients cannot write the X, the debts or the debt's amount, that
 // a builder can create a calendar only for their partner and delete only a
-// scratch one, that only its owner reads and writes users/{uid}, that a day is
+// scratch one, that only its owner reads and writes users/{uid} and hints/{uid},
+// that only a calendar's builder reads its AI lines and nobody writes them, that a day is
 // filled before its midnight or never, that its builder cannot choose that
 // midnight, and that a surprise opens with its day and cannot be deleted once
 // that day has opened.
@@ -15,7 +16,8 @@
 // rewrites the type of a surprise not yet seen with the type it already has, and
 // ends a test photo day's photo list as the seed wrote it. The pairing checks
 // write two couples and delete them at the end. The push ID checks write back
-// the IDs they read from the recipient's users/{uid}. The empty-day checks delete
+// the IDs they read from the recipient's users/{uid}, and the hint checks put back
+// the recipient's hints/{uid} (or delete it when it was missing). The empty-day checks delete
 // the surprise they write. The two calendars a run writes in the test couple, the
 // one the creation checks write and the one the new-day checks write with one day
 // document under it, are scratch calendars (scratch: true): the app and the
@@ -305,6 +307,28 @@ await expectWrite(
 )
 await expectWrite('the recipient writes back its own push IDs', () => setDoc(userRef(recipientUid), { fcmIds: recipientPushIds }), 'allowed')
 
+// The AI (functions/ai.js): only its owner reads and writes hints/{uid}, a text
+// of at most 1000 characters and the register "tu" or "usted"; only a calendar's
+// builder reads its lines (ideas/{dayId}); nobody reads the daily caps
+// (aiUsage/{uid}). The last write puts the recipient's hints back as they were.
+const hintsRef = (uid) => doc(db, 'hints', uid)
+const ideasPath = (calendarId, dayId) => `calendars/${calendarId}/ideas/${dayId}`
+const firstDayId = days.docs[0].id
+await expectRead('the recipient reads its own hints', `hints/${recipientUid}`, 'allowed')
+const recipientHints = await getDoc(hintsRef(recipientUid)).then((snapshot) => snapshot.data() ?? null, () => null)
+await expectWrite('the recipient writes its own hints', () => setDoc(hintsRef(recipientUid), { text: 'Le gusta el café', register: 'usted' }), 'allowed')
+await expectWrite('the recipient cannot store hints of 1001 characters', () => setDoc(hintsRef(recipientUid), { text: 'ñ'.repeat(1001) }), 'denied')
+await expectWrite('the recipient cannot store the register "vos"', () => setDoc(hintsRef(recipientUid), { register: 'vos' }), 'denied')
+await expectWrite('the recipient cannot add another field to its hints', () => setDoc(hintsRef(recipientUid), { text: 'Le gusta el mar', other: true }), 'denied')
+await expectWrite(
+  'the recipient puts its hints back',
+  () => (recipientHints ? setDoc(hintsRef(recipientUid), recipientHints) : deleteDoc(hintsRef(recipientUid))),
+  'allowed',
+)
+await expectRead("the recipient cannot read the builder's AI lines for a day", ideasPath(TEST_CALENDAR_ID, firstDayId), 'denied')
+await expectRead('the recipient reads the AI lines of the calendar it builds', ideasPath(TEST_SWAPPED_CALENDAR_ID, firstDayId), 'allowed')
+await expectRead('the recipient cannot read its AI usage', `aiUsage/${recipientUid}`, 'denied')
+
 // As the test builder: the lock, who may write the mark, the type, invitations,
 // and someone else's push IDs.
 const builderUid = await signInAs(auth, 'TEST_BUILDER')
@@ -313,6 +337,14 @@ await expectRead("the builder cannot read the recipient's push IDs", `users/${re
 await expectWrite(
   "the builder cannot write the recipient's push IDs",
   () => setDoc(userRef(recipientUid), { fcmIds: recipientPushIds }),
+  'denied',
+)
+await expectRead("the builder cannot read the recipient's hints", `hints/${recipientUid}`, 'denied')
+await expectWrite("the builder cannot write the recipient's hints", () => setDoc(hintsRef(recipientUid), { register: 'tu' }), 'denied')
+await expectRead('the builder reads the AI lines for a day', ideasPath(TEST_CALENDAR_ID, firstDayId), 'allowed')
+await expectWrite(
+  'the builder cannot write the AI lines for a day: only the server does',
+  () => setDoc(doc(db, ideasPath(TEST_CALENDAR_ID, firstDayId)), { types: {} }),
   'denied',
 )
 if (lockedDay) {

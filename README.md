@@ -229,6 +229,8 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 | `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body; optional media, redeemedAt                                       | builder always; recipient from `unlockAt` |
 | `calendars/{id}/opens/{dayId}`     | seenAt                                                                                        | both members                              |
 | `calendars/{id}/opens/{dayId}/messages/{messageId}` | authorUid, text, sentAt                                                      | both members                              |
+| `calendars/{id}/ideas/{dayId}`     | basis, preparedAt, types (the AI's lines; server only)                                        | the builder                               |
+| `hints/{uid}`                      | text, register (the builder's hints for the AI)                                               | its owner                                 |
 
 Days and surprises are separate because Firestore rules are not filters: the grid
 must read every day, while the surprise content stays locked.
@@ -365,6 +367,35 @@ must read every day, while the surprise content stays locked.
   message has 1 to 1000. More than 60% of each message must be text, not emoji:
   the app checks that, not the rules. A message is never changed or deleted;
   each new one notifies the other member.
+- The AI (`CLAUDE.md`, "AI", points 1, 3 and 4): three callable Cloud Functions
+  in `functions/ai.js`, with the Anthropic key in Secret Manager
+  (`ANTHROPIC_API_KEY`). Each checks the caller (the calendar's builder for
+  `prepareIdeas` and `otherIdeas`, either member for `quickReplies`) and a cap
+  per user per day (`aiUsage/{uid}`, server only: 100 days prepared, 40 "Otras
+  ideas", 60 quick replies, counted in Bogotá's day).
+  - `prepareIdeas({ calendarId, dayId? })`, Claude Opus 5.5: for the next 4
+    days that can still be filled and hold no filled surprise (or that day
+    alone), 5 lines of each of the six types, stored in `ideas/{dayId}` as
+    `types.<type>.items`. `basis` is a hash of the prompts, so a change of
+    hints or register prepares the days again. Returns `{ prepared, remaining }`;
+    the app calls again while `remaining > 0` and the call prepared something.
+  - `otherIdeas({ calendarId, dayId, type })`, Claude Sonnet 5.5 without
+    thinking, streamed: the first new line replaces that type's lines and each
+    next one is added as it finishes, so the app draws them as they arrive.
+    Returns `{ count }`; lines already written stay if the call fails, and a
+    refusal takes them back, leaving the type as it was (`count` 0).
+  - `quickReplies({ calendarId, dayId, messageId? })`, Claude Opus 5.5: 5
+    replies to the partner's message (or, without `messageId`, to the surprise,
+    for the recipient once the day is opened). The text goes sanitized (both
+    names as placeholders, put back in the replies; emails, links and numbers
+    of six or more digits removed) and is never logged. Returns `{ replies }`.
+  - Sexual content: an explicit message is never sent (no replies, no cap
+    used) and an explicit hint is left out; the model answers a sexual request
+    with a skip flag; a declined answer, or a line that sounds like an
+    assistant ("lo siento", "como IA"), is dropped (`functions/aiText.js`).
+  - Every line kept is sendable (more than 60% text, at most 200 characters).
+    The hints live in `hints/{uid}` (`text` up to 1000 characters, `register`
+    `tu` or `usted`), apart from `users/{uid}`, which the app rewrites whole.
 
 Files in Storage (`storage.rules`), behind the same lock as the surprise:
 
@@ -387,9 +418,14 @@ surprise's `unlockAt` is always its day's, so a file opens with its day.
 
 ```sh
 firebase deploy --only firestore:rules,storage
-(cd functions && npm ci && npm test)   # the midnight job's day and X-to-debt logic
+(cd functions && npm ci && npm test)   # the midnight job and the AI's text checks (a fake Anthropic client)
+firebase functions:secrets:set ANTHROPIC_API_KEY   # once, by the user: the key never goes in the repo
 firebase deploy --only functions
 ```
+
+The AI functions need the secret: until it is set, `--only functions` stops
+at them. To deploy the others alone, name them:
+`firebase deploy --only functions:noticeSeen,functions:noticeMessage,functions:judgeEmptyDays`.
 
 Deploy the rules before the midnight job: the job relies on them to refuse a
 surprise after its day's midnight. Once the job runs, the test accounts get X
