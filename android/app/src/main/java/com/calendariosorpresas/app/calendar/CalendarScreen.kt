@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -731,13 +733,20 @@ private fun MonthLine(calendar: Calendar, action: (@Composable () -> Unit)?) {
     }
 }
 
-/** Why a tap did not open the day, under the grid with the board's lock (Cal-Deuda). */
+/**
+ * Why a tap did not open the day, under the grid with the board's lock (Cal-Deuda).
+ * The page scrolls, so each new message is scrolled into view: the tapped day may
+ * sit high on the page, with the notice below the fold.
+ */
 @Composable
 private fun Notice(message: String) {
+    val inView = remember { BringIntoViewRequester() }
+    LaunchedEffect(message) { inView.bringIntoView() }
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .bringIntoViewRequester(inView)
             .padding(top = 14.dp),
     ) {
         Icon(
@@ -756,7 +765,11 @@ private fun Notice(message: String) {
     }
 }
 
-/** The month grid, shared by the calendar and the album. */
+/**
+ * The album's month grid (the calendar lays out [CalendarGrid] on its own page).
+ * It scrolls inside the room the album gives it, so a short screen, a phone in
+ * landscape, still reaches the last week.
+ */
 @Composable
 internal fun MonthGrid(
     loaded: LoadedCalendar,
@@ -770,7 +783,9 @@ internal fun MonthGrid(
         isBuilder = isBuilder,
         now = now,
         onDayClick = onDayClick,
-        modifier = modifier.padding(vertical = 8.dp),
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 8.dp),
     )
 }
 
