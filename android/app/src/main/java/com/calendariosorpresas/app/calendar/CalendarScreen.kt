@@ -101,6 +101,7 @@ import com.calendariosorpresas.app.ui.NoticeSoundAction
 import com.calendariosorpresas.app.ui.PaletteAction
 import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
 import com.calendariosorpresas.app.ui.almanac.DailyRitual
+import com.calendariosorpresas.app.ui.almanac.DebtCardKeeper
 import com.calendariosorpresas.app.ui.almanac.LockGlyph
 import com.calendariosorpresas.app.ui.almanac.MarkIds
 import com.calendariosorpresas.app.ui.almanac.MarkInk
@@ -347,24 +348,37 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         value = debtKey?.let { loadDebtDates(it, building) }
     }
     val debtDates = loadedDebtDates?.takeIf { it.key == debtKey }
-    val debtSlots = debtDates?.let { debtCardSlots(it.dates, it.key.marks, user.uid) }
-    // While the dates load, the card's X seen before show whole from the seen
-    // store, the oldest first (A3), but only when the store provably holds this
-    // debt's X ([MarkQueue.seenDebtX]); the others wait unseen, so a new one
-    // never shows whole first; «Las X» waits for those from its first frame.
-    // An earlier, paid debt's X left on the phone count as none: the places
-    // stay blank until the dates are in, and then the new X draw.
+    // The page waits this long for its data, the server's word on a debt included.
+    val waited by produceState(false, current != null) {
+        if (current != null) {
+            delay(MOTION_WAIT_MS)
+            value = true
+        }
+    }
+    // The ledger answers from the phone's cache first, which may still hold a debt
+    // paid since: until the server confirms one ledger on this screen, or the wait
+    // ends (offline, the cache is trusted), the debt is provisional
+    // ([debtProvisional]). Once confirmed it stays so, even if the phone goes
+    // offline and the cache answers again.
+    var ledgerConfirmed by remember(user.uid) { mutableStateOf(false) }
+    val serverLedger = ledger?.fromCache == false
+    LaunchedEffect(serverLedger) { if (serverLedger) ledgerConfirmed = true }
+    val provisionalDebt = debtProvisional(owesDebt, ledger?.fromCache == true, ledgerConfirmed, waited)
+    // The card's X ([debtCardView]): each place's mark once its dates are in; while
+    // they load, the X seen of this very debt whole, the oldest first (A3); while
+    // the debt is provisional, none whole nor drawn. «Las X» waits for the rest.
+    val debtView = debtCardView(marks, debtKey?.since, debtKey?.marks ?: 0, debtDates?.dates, user.uid, provisionalDebt)
+    val debtSlots = debtView.slots
     val waitingInk = remember(marks) { MarkInk(PencilDraw.X, drawn = !marks.animate) }
     val seenInk = remember(marks) { MarkInk(PencilDraw.X, drawn = true) }
-    val debtSeen = remember(marks, debtKey?.since) { marks.seenDebtX(debtKey?.since) }
     val debtInk: (Int) -> MarkInk? = { place ->
         when {
             debtSlots != null -> debtSlots.getOrNull(place)?.let(marks::ink)
-            debtPlaceSeen(place, debtSeen) -> seenInk
+            debtPlaceSeen(place, debtView.seen) -> seenInk
             else -> waitingInk
         }
     }
-    val unplacedDebtX = if (debtSlots == null && marks.animate) debtXUnplaced(debtKey?.marks ?: 0, debtSeen) else 0
+    val unplacedDebtX = debtView.unplaced
 
     val isBuilderShown = role == Role.BUILDER
 
@@ -388,12 +402,6 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     }
     val circleMark = unlocking?.let { PendingMark("ritual/${it.date}", it.date, draw = PencilDraw.CIRCLE, stored = false) }
     val tears = current != null && calendarInfo(countdownSheet(current.calendar, now), isBuilderShown, owesDebt).sheet != null
-    val waited by produceState(false, current != null) {
-        if (current != null) {
-            delay(MOTION_WAIT_MS)
-            value = true
-        }
-    }
     val planned = buildList {
         current?.let { shownCalendar -> gridXMarks(shownCalendar).forEach { add(it to marks.ink(it)) } }
         debtSlots?.filterNotNull()?.forEach { add(it to marks.ink(it)) }
@@ -403,7 +411,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         MotionInputs(
             ready = motionReady(
                 hasCalendar = current != null && !albumShown,
-                ledgerAnswered = ledgerWatch.answered,
+                // A provisional debt is not an answer yet: the page waits for the server's.
+                ledgerAnswered = ledgerWatch.answered && !provisionalDebt,
                 owesDebt = owesDebt,
                 seenKnown = seenDayIds != null,
                 debtDatesKnown = debtDates != null,
@@ -414,11 +423,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             todayRow = current?.let { shownCalendar -> today?.let { todayRow(shownCalendar.calendar.month(), it) } },
             circleId = circleMark?.id,
             sheetCount = current?.takeIf { tears }?.let { daysLeft(it.calendar, now) },
-            debtCard = when {
-                !ledgerWatch.answered -> null
-                !owesDebt -> emptySet()
-                else -> debtDates?.takeIf { it.complete }?.let { debtSlots.orEmpty().mapNotNull { slot -> slot?.id }.toSet() }
-            },
+            debtCard = debtCardKnown(ledgerWatch.answered, owesDebt, debtView, complete = debtDates?.complete == true),
             debtSince = debtDates?.key?.since,
         ),
     )
@@ -434,8 +439,13 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         ritualSeen.markRitual(user.uid, day)
         val shownId = calendarId ?: return@LaunchedEffect
         start.sheetCount?.let { ritualSeen.saveCount(user.uid, shownId, it) }
-        // The seen debt X are kept to the card shown, and marked as its debt's.
-        start.debtCard?.let { card -> pencilSeen.keepDebtCard(user.uid, card, start.debtSince) }
+        // The seen debt X are kept to the card shown, and marked as its debt's:
+        // from t = 0, and as the card becomes known later ([DebtCardKeeper]).
+        val keeper = DebtCardKeeper(pencilSeen, user.uid)
+        keeper.keep(start.debtCard, start.debtSince)
+        launch {
+            snapshotFlow { motion.value.debtCard to motion.value.debtSince }.collect { (card, since) -> keeper.keep(card, since) }
+        }
         val playsRitual = ritual.runs && !ritual.started
         val plan = ritualPlan(playsRitual, start.tear, start.todayRow, todayUnlocks = start.circleId != null)
         val slots = marks.play(effect, clock, start.marks, plan.queueStart)
@@ -779,6 +789,55 @@ internal fun debtPlaceSeen(place: Int, seen: Int): Boolean = place < seen
 
 /** The debt card's [marks] X not seen yet while its dates load, which «Las X» waits for. */
 internal fun debtXUnplaced(marks: Int, seen: Int): Int = (marks - seen).coerceAtLeast(0)
+
+/**
+ * Whether the person's debt is still the cache's guess (T4b2's recheck, blocker 2): they owe on a
+ * ledger the phone's cache gave ([com.calendariosorpresas.app.couple.Ledger.fromCache]), the server has
+ * not [confirmed] one on this screen yet, and the page still waits for its data ([waited],
+ * [MOTION_WAIT_MS]). The cache may hold a debt paid since, whose X would show whole and then give way
+ * to the new debt's (x-lapiz: "never drawn complete and then redrawn"). Offline, once the wait ends,
+ * the cache is trusted.
+ */
+internal fun debtProvisional(owesDebt: Boolean, fromCache: Boolean, confirmed: Boolean, waited: Boolean): Boolean =
+    owesDebt && fromCache && !confirmed && !waited
+
+/**
+ * The debt card's X as the page shows them now: once its dates are in, each place's mark ([slots],
+ * [debtCardSlots]); before, the [seen] X of this very debt whole, the oldest first ([debtPlaceSeen], A3),
+ * the others blank, and the X «Las X» waits for while they have no mark ([unplaced]).
+ */
+internal class DebtCardView(val slots: List<PendingMark?>?, val seen: Int, val unplaced: Int)
+
+/**
+ * [queue]'s debt card for the debt opened at [since], with [marks] places and its [dates] (null while
+ * they load), for [owner]. While the debt is [provisional] ([debtProvisional]) no X is whole nor
+ * drawn, whatever the dates: the card waits, as the page does, and «Las X» waits for all its X, so
+ * «Tú» only goes up once the debt is settled.
+ */
+internal fun debtCardView(
+    queue: MarkQueue,
+    since: Instant?,
+    marks: Int,
+    dates: List<LocalDate>?,
+    owner: String,
+    provisional: Boolean,
+): DebtCardView {
+    val slots = dates?.takeIf { !provisional }?.let { debtCardSlots(it, marks, owner) }
+    val seen = if (provisional) 0 else queue.seenDebtX(since)
+    return DebtCardView(slots, seen, if (slots == null && queue.animate) debtXUnplaced(marks, seen) else 0)
+}
+
+/**
+ * The debt card the seen debt X are kept to ([DebtCardKeeper]): unknown (null) until the ledger has
+ * [answered] and, while the person owes, until the card's [view] places its X from [complete] dates;
+ * empty when they owe nothing.
+ */
+internal fun debtCardKnown(answered: Boolean, owesDebt: Boolean, view: DebtCardView, complete: Boolean): Set<String>? =
+    when {
+        !answered -> null
+        !owesDebt -> emptySet()
+        else -> view.slots?.takeIf { complete }?.mapNotNull { it?.id }?.toSet()
+    }
 
 /** The debtor's [building] calendars that may hold the debt's X: those whose month started by [since], newest first. */
 internal fun debtMonths(building: List<Calendar>, since: Instant?): List<Calendar> =

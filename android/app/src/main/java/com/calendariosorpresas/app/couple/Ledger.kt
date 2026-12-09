@@ -6,6 +6,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import kotlinx.coroutines.tasks.await
 import java.time.Instant
 
@@ -30,7 +31,9 @@ data class Debt(val amount: Long?, val since: Instant?)
  * as a builder, and each member's open debt. Only the server writes [xCounts]
  * and [debts]; the one client write to them is the creditor's "Ya me pagó"
  * ([clearPartnerDebt]). The rules also keep a debtor from opening a day they
- * have not seen yet and from building (answer 45).
+ * have not seen yet and from building (answer 45). [fromCache]: the phone's
+ * cache answered and the server has not confirmed it yet, so a debt may have
+ * been paid, or another opened, since.
  */
 data class Ledger(
     val coupleId: String,
@@ -39,6 +42,7 @@ data class Ledger(
     val debtAmount: Long?,
     val xCounts: Map<String, Long>,
     val debts: Map<String, Debt>,
+    val fromCache: Boolean = false,
 ) {
     fun partnerOf(uid: String): String? = memberUids.firstOrNull { it != uid }
 
@@ -62,20 +66,24 @@ private fun coupleRef(coupleId: String) = FirebaseFirestore.getInstance().collec
  * is none) now, from the phone's cache, and again when the server answers and on
  * every change, so a debt shows, and lifts, while the screen is open. One
  * listener on the user's couples, so a cold start that answers from the cache
- * still gets the server's word later. Remove the returned registration to stop
+ * still gets the server's word later, even when it holds the same data
+ * ([Ledger.fromCache] turns false). Remove the returned registration to stop
  * listening.
  */
 fun listenToPairedLedger(uid: String, onChange: (Ledger?) -> Unit): ListenerRegistration =
     FirebaseFirestore.getInstance().collection("couples")
         .whereArrayContains("memberUids", uid)
-        .addSnapshotListener { snapshot, error ->
+        .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 Log.w(TAG, "Stopped listening to the couples of $uid", error)
                 return@addSnapshotListener
             }
             if (snapshot == null) return@addSnapshotListener
+            val fromCache = snapshot.metadata.isFromCache
             // Two members: a complete couple (an invitation has only its creator).
-            onChange(snapshot.documents.mapNotNull(::toLedger).firstOrNull { it.memberUids.size == 2 })
+            onChange(
+                snapshot.documents.mapNotNull(::toLedger).firstOrNull { it.memberUids.size == 2 }?.copy(fromCache = fromCache),
+            )
         }
 
 /**

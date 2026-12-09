@@ -1,9 +1,13 @@
 package com.calendariosorpresas.app.calendar
 
+import com.calendariosorpresas.app.ui.almanac.DebtCardKeeper
 import com.calendariosorpresas.app.ui.almanac.MarkIds
+import com.calendariosorpresas.app.ui.almanac.MarkInk
 import com.calendariosorpresas.app.ui.almanac.MarkQueue
 import com.calendariosorpresas.app.ui.almanac.MemoryPreferences
+import com.calendariosorpresas.app.ui.almanac.PencilDraw
 import com.calendariosorpresas.app.ui.almanac.PencilSeen
+import com.calendariosorpresas.app.ui.almanac.PendingMark
 import com.calendariosorpresas.app.ui.almanac.countBefore
 import com.calendariosorpresas.app.ui.almanac.xWaiting
 import kotlinx.coroutines.runBlocking
@@ -13,11 +17,14 @@ import java.time.Instant
 import java.time.LocalDate
 
 /**
- * The debt card's X across two debts (T4b2's verifier, blocker 2): the seen
- * ids an earlier debt left on the phone, paid while the debtor never opened the
- * calendar, never make a new debt's X look seen. So no X shows whole and then
- * draws again (x-lapiz), and «Tú» never steps 3, 0, 3. The current debt's X
- * seen before still show whole from the first frame (T4b1's B2).
+ * The debt card's X across two debts (T4b2's verifier and its recheck, blocker
+ * 2): the seen ids an earlier debt left on the phone, paid while the debtor
+ * never opened the calendar, never make a new debt's X look seen, whether the
+ * ledger answers from the server or first from the phone's cache. So no X shows
+ * whole and then draws again (x-lapiz), and «Tú» only goes up. The current
+ * debt's X seen before still show whole from the first frame with the server's
+ * ledger (T4b1's B2), and the card is recorded even when its dates come after
+ * the page's motion started.
  */
 class StaleDebtXTest {
     private val october = Instant.parse("2026-10-08T05:00:00Z")
@@ -28,6 +35,9 @@ class StaleDebtXTest {
     /** One frame of the debtor's page: which of the card's three places show their X whole, and «Tú». */
     private data class Frame(val whole: List<Boolean>, val mine: Long)
 
+    private val blank = Frame(whole = listOf(false, false, false), mine = 0)
+    private val whole = Frame(whole = listOf(true, true, true), mine = 3)
+
     /** What an earlier screen left: the card of the debt opened at [since], its [dates] seen drawn. */
     private fun PencilSeen.sawDebtCard(since: Instant, dates: List<LocalDate>) {
         val card = dates.map(MarkIds::debt).toSet()
@@ -36,30 +46,91 @@ class StaleDebtXTest {
         card.forEach { markSeen("ana", it) }
     }
 
-    /** How many of the card's X the page shows whole while its dates load (CalendarScreen's debtSeen). */
-    private fun MarkQueue.debtSeenAt(since: Instant): Int = seenDebtX(since)
+    /** A ledger's answer: the debt opened at [since], the days of its card's three X, and whether the cache gave it. */
+    private data class Answer(val since: Instant, val dates: List<LocalDate>, val fromCache: Boolean)
 
     /**
-     * The debtor's page for the debt opened at [since], whose card holds
-     * [dates], from its first frame: while the dates load, once they are in,
-     * and once the new X have landed. As CalendarScreen wires it.
+     * One opening of the debtor's page, as CalendarScreen wires it, its inputs
+     * arriving one at a time: the ledger's answers, the end of the page's wait
+     * (MOTION_WAIT_MS), the card's dates (complete). Each step adds a frame. The
+     * debt has three X and «Tú» counts 3.
      */
-    private fun frames(seen: PencilSeen, since: Instant, dates: List<LocalDate>): List<Frame> = runBlocking {
-        val xCount = 3L
-        val queue = MarkQueue("ana", seen, animate = true)
-        val debtSeen = queue.debtSeenAt(since)
-        val loading = Frame(
-            whole = (0 until 3).map { debtPlaceSeen(it, debtSeen) },
-            mine = countBefore(xCount, xWaiting(emptyList(), "ana", debtXUnplaced(3, debtSeen))),
-        )
-        val planned = debtCardSlots(dates, 3, "ana").map { slot -> slot!! to queue.ink(slot) }
-        fun now() = Frame(
-            whole = planned.map { (_, ink) -> ink.landed },
-            mine = countBefore(xCount, xWaiting(planned, "ana")),
-        )
-        val loaded = now()
-        planned.forEach { (_, ink) -> ink.finish() }
-        listOf(loading, loaded, now())
+    private class Opening(private val seen: PencilSeen) {
+        private val queue = MarkQueue("ana", seen, animate = true)
+        private val keeper = DebtCardKeeper(seen, "ana")
+        private val waitingInk = MarkInk(PencilDraw.X, drawn = false)
+        private var answer: Answer? = null
+        private var confirmed = false
+        private var waited = false
+        private var datesIn = false
+        private var started = false
+        val frames = mutableListOf<Frame>()
+
+        /** The ledger answers; a new debt's card dates are read again (DebtKey). */
+        fun ledger(next: Answer) = apply {
+            if (next.since != answer?.since) datesIn = false
+            answer = next
+            if (!next.fromCache) confirmed = true
+            frame()
+        }
+
+        fun waitEnds() = apply {
+            waited = true
+            frame()
+        }
+
+        fun datesLoad() = apply {
+            datesIn = true
+            frame()
+        }
+
+        /** The new X the queue holds draw: each is written seen at its first stroke, then lands. */
+        fun xDraw() = apply {
+            planned(view()).filter { (_, ink) -> !ink.startedDrawn }.forEach { (mark, ink) ->
+                seen.markSeen("ana", mark.id)
+                runBlocking { ink.finish() }
+            }
+            frame()
+        }
+
+        /** How many of the card's X the queue would draw now. */
+        fun toDraw(): Int = planned(view()).count { (_, ink) -> !ink.startedDrawn }
+
+        private fun provisional() = debtProvisional(owesDebt = true, fromCache = answer!!.fromCache, confirmed = confirmed, waited = waited)
+
+        private fun view(): DebtCardView =
+            debtCardView(queue, answer!!.since, 3, answer!!.dates.takeIf { datesIn }, "ana", provisional())
+
+        private fun planned(view: DebtCardView): List<Pair<PendingMark, MarkInk>> =
+            view.slots.orEmpty().filterNotNull().map { it to queue.ink(it) }
+
+        private fun frame() {
+            val view = view()
+            // The motion's t = 0, and from then on the card as it becomes known.
+            val ready = motionReady(
+                hasCalendar = true,
+                ledgerAnswered = !provisional(),
+                owesDebt = true,
+                seenKnown = true,
+                debtDatesKnown = datesIn,
+                waited = waited,
+            )
+            if (started || ready) {
+                started = true
+                keeper.keep(debtCardKnown(answered = true, owesDebt = true, view = view, complete = datesIn), answer!!.since.takeIf { datesIn })
+            }
+            val slots = view.slots
+            frames += Frame(
+                whole = (0 until 3).map { place ->
+                    when {
+                        slots != null -> slots[place]?.let { queue.ink(it).landed } ?: true
+                        debtPlaceSeen(place, view.seen) -> true
+                        else -> waitingInk.landed
+                    }
+                },
+                mine = countBefore(3, xWaiting(planned(view), "ana", view.unplaced)),
+            )
+        }
     }
 
     @Test
@@ -67,21 +138,70 @@ class StaleDebtXTest {
         val seen = PencilSeen(MemoryPreferences())
         seen.sawDebtCard(october, octoberX)
         // «Ya me pagó», then the third X of a new debt, and only then the calendar on this phone.
-        assertEquals(
-            listOf(
-                Frame(whole = listOf(false, false, false), mine = 0),
-                Frame(whole = listOf(false, false, false), mine = 0),
-                Frame(whole = listOf(true, true, true), mine = 3),
-            ),
-            frames(seen, december, decemberX),
-        )
+        val opening = Opening(seen).ledger(Answer(december, decemberX, fromCache = false)).datesLoad().xDraw()
+        assertEquals(listOf(blank, blank, whole), opening.frames)
     }
 
     @Test
     fun `the current debt's X seen before show whole from the first frame, and «Tú» never steps back`() {
         val seen = PencilSeen(MemoryPreferences())
         seen.sawDebtCard(december, decemberX)
-        val whole = Frame(whole = listOf(true, true, true), mine = 3)
-        assertEquals(listOf(whole, whole, whole), frames(seen, december, decemberX))
+        val opening = Opening(seen).ledger(Answer(december, decemberX, fromCache = false)).datesLoad().xDraw()
+        assertEquals(listOf(whole, whole, whole), opening.frames)
+    }
+
+    @Test
+    fun `a paid debt the cache still holds never shows whole before the server's new debt draws, and «Tú» only goes up`() {
+        val seen = PencilSeen(MemoryPreferences())
+        seen.sawDebtCard(october, octoberX)
+        // The phone's cache still holds October's debt, and its card's dates load from it.
+        val opening = Opening(seen)
+            .ledger(Answer(october, octoberX, fromCache = true))
+            .datesLoad()
+            .ledger(Answer(december, decemberX, fromCache = false))
+            .datesLoad()
+            .xDraw()
+        assertEquals(listOf(blank, blank, blank, blank, whole), opening.frames)
+        // The new debt's card is the one recorded.
+        assertEquals(december, seen.debtOfSeenX("ana"))
+    }
+
+    @Test
+    fun `a cached debt the server confirms shows its seen X whole once confirmed, without drawing them`() {
+        val seen = PencilSeen(MemoryPreferences())
+        seen.sawDebtCard(december, decemberX)
+        val opening = Opening(seen)
+            .ledger(Answer(december, decemberX, fromCache = true))
+            .datesLoad()
+            .ledger(Answer(december, decemberX, fromCache = false))
+        assertEquals(listOf(blank, blank, whole), opening.frames)
+        assertEquals(0, opening.toDraw())
+    }
+
+    @Test
+    fun `offline, once the page's wait ends, the cached debt is trusted - its seen X whole, without drawing them`() {
+        val seen = PencilSeen(MemoryPreferences())
+        seen.sawDebtCard(december, decemberX)
+        val opening = Opening(seen)
+            .ledger(Answer(december, decemberX, fromCache = true))
+            .waitEnds()
+            .datesLoad()
+        assertEquals(listOf(blank, whole, whole), opening.frames)
+        assertEquals(0, opening.toDraw())
+    }
+
+    @Test
+    fun `a card whose dates come after the motion started is recorded, so the next opening shows its X whole from the first frame`() {
+        val seen = PencilSeen(MemoryPreferences())
+        // The debtor's first opening: the page's wait ends before the card's dates are in, then its X draw.
+        val first = Opening(seen)
+            .ledger(Answer(december, decemberX, fromCache = false))
+            .waitEnds()
+            .datesLoad()
+            .xDraw()
+        assertEquals(listOf(blank, blank, blank, whole), first.frames)
+        // The next opening, the server answering first: whole from the first frame, «Tú» at 3.
+        val next = Opening(seen).ledger(Answer(december, decemberX, fromCache = false)).datesLoad()
+        assertEquals(listOf(whole, whole), next.frames)
     }
 }
