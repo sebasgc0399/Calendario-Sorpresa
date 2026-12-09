@@ -273,12 +273,13 @@ private fun StateTileMark(tile: StateTile) {
  * [mark] only: none before it (never «costó una X», never the grace line). A
  * grace month's day names the grace month, with no owner, for both (doc L49,
  * Q4; the user's words, S7). Any other day tells the recipient whose X it was
- * (board Abrir-Estados); no board shows the builder's, so the builder gets none.
+ * (board Abrir-Estados), and the builder that it was theirs, as the album does
+ * (no board shows the builder's; the judge's Q1, doc L63).
  */
 internal fun emptyDayNote(mark: EmptyMark?, isBuilder: Boolean): String? = when {
     mark == null -> null
     mark.grace -> "Era el mes de gracia: no costó X."
-    isBuilder -> null
+    isBuilder -> "Te costó una X."
     else -> "A tu pareja le costó una X."
 }
 
@@ -299,12 +300,13 @@ internal fun sheetCaps(date: LocalDate): Pair<String, String> =
         DateTimeFormatter.ofPattern("EEEE", spanish).format(date).uppercase(spanish)
 
 /**
- * The day the server left empty (board Abrir-Estados): its torn-off sheet,
- * crossed with the pencil unless it cost no X, its [headline], centred, and
- * the line under it ([emptyDayNote]).
+ * The day left empty (board Abrir-Estados): its torn-off sheet, crossed with
+ * the pencil only once the server's [mark] says it cost an X, its [headline],
+ * centred, and the line under it ([emptyDayNote]), for the recipient or the
+ * builder ([isBuilder]; the judge's Q2, doc L63: the same look from both sides).
  */
 @Composable
-private fun EmptyDay(unlockAt: Instant, mark: EmptyMark, headline: String) {
+internal fun EmptyDay(unlockAt: Instant, mark: EmptyMark?, headline: String, isBuilder: Boolean = false) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -318,7 +320,7 @@ private fun EmptyDay(unlockAt: Instant, mark: EmptyMark, headline: String) {
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 26.dp),
         )
-        emptyDayNote(mark, isBuilder = false)?.let {
+        emptyDayNote(mark, isBuilder)?.let {
             Text(
                 text = it,
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),

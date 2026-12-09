@@ -48,9 +48,10 @@ class EmptyMarkTest {
         assertTrue(emptySheetCrossed(EmptyMark(grace = false)))
     }
 
+    /** The judge's Q1 (doc L63): the builder reads the X it cost, as the album tells it. */
     @Test
-    fun theBuildersLineWaitsForABoard() {
-        assertNull(emptyDayNote(EmptyMark(grace = false), isBuilder = true))
+    fun theBuilderReadsTheXItCost() {
+        assertEquals("Te costó una X.", emptyDayNote(EmptyMark(grace = false), isBuilder = true))
     }
 
     @Test

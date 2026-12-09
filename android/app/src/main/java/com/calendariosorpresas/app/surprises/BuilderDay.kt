@@ -160,10 +160,12 @@ internal fun BuilderDay(
     when (val current = state) {
         BuilderState.Loading -> Text("Abriendo…")
         BuilderState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
-        is BuilderState.EmptyForGood -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.")
-            emptyDayNote(current.mark, isBuilder = true)?.let { Text(it, color = LocalPalette.current.muted) }
-        }
+        is BuilderState.EmptyForGood -> EmptyDay(
+            unlockAt = unlockAt,
+            mark = current.mark,
+            headline = "Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.",
+            isBuilder = true,
+        )
         BuilderState.Empty, is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             when {
                 current is BuilderState.Typed -> TypedDay(calendarId, dayId, unlockAt, current) { state = it }
