@@ -1,8 +1,10 @@
 package com.calendariosorpresas.app.calendar
 
 import android.util.Log
+import com.calendariosorpresas.app.couple.loadPairedCouple
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -75,14 +77,13 @@ suspend fun loadUserCalendars(uid: String): UserCalendars {
 }
 
 /**
- * Loads the whole month of [calendar]: every day from 1 to 28-31, including the
- * days that have no day document yet (see [monthDays]).
+ * The day documents of [calendar], by day number.
  *
  * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when
  * Firestore fails.
  */
-suspend fun loadMonth(calendar: Calendar): List<CalendarDay> {
-    val stored = FirebaseFirestore.getInstance()
+suspend fun loadStoredDays(calendar: Calendar): Map<Int, StoredDay> =
+    FirebaseFirestore.getInstance()
         .collection("calendars").document(calendar.id).collection("days")
         .get()
         .await()
@@ -93,23 +94,53 @@ suspend fun loadMonth(calendar: Calendar): List<CalendarDay> {
             number to StoredDay(id = day.id, unlockAt = unlockAt)
         }
         .toMap()
-    return monthDays(calendar, stored)
-}
 
 /**
  * For each role the user has, the calendar to show now (see [currentAt]) with
  * its whole month. A role without calendars is absent from the map.
  *
+ * Once the user is paired, it first creates the calendars they build that do
+ * not exist yet, and writes the day documents missing from the one they build
+ * and see (a creation cut short). Those writes never block the load: a failure
+ * is logged and the existing calendars still show.
+ *
  * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when
- * Firestore fails.
+ * loading fails.
  */
 suspend fun loadShownCalendars(uid: String, now: Instant): Map<Role, LoadedCalendar> = coroutineScope {
-    val calendars = loadUserCalendars(uid)
+    val found = loadUserCalendars(uid)
+    val calendars = found.copy(building = found.building + createOwnCalendars(uid, found.building, now))
     Role.entries
         .mapNotNull { role -> calendars.of(role).currentAt(now)?.let { role to it } }
-        .map { (role, calendar) -> async { role to LoadedCalendar(calendar, loadMonth(calendar)) } }
+        .map { (role, calendar) ->
+            async {
+                val stored = loadStoredDays(calendar)
+                if (role == Role.BUILDER) writeMissingDays(calendar, stored)
+                role to LoadedCalendar(calendar, monthDays(calendar, stored))
+            }
+        }
         .awaitAll()
         .toMap()
+}
+
+private suspend fun createOwnCalendars(uid: String, building: List<Calendar>, now: Instant): List<Calendar> =
+    try {
+        loadPairedCouple(uid)?.let { createMissingCalendars(uid, it, building, now) }.orEmpty()
+    } catch (e: FirebaseFirestoreException) {
+        Log.w("CalendarRepository", "Could not create the user's calendars", e)
+        emptyList()
+    }
+
+private suspend fun writeMissingDays(calendar: Calendar, stored: Map<Int, StoredDay>) {
+    val missing = monthOpenings(calendar.month(), calendar.timeZone)
+        .filter { (date, _) -> date.dayOfMonth !in stored }
+        .map { (date, opens) -> date.dayOfMonth to opens }
+    if (missing.isEmpty()) return
+    try {
+        writeDays(calendar.id, missing)
+    } catch (e: FirebaseFirestoreException) {
+        Log.w("CalendarRepository", "Could not write the missing days of ${calendar.id}", e)
+    }
 }
 
 private fun toCalendar(doc: DocumentSnapshot): Calendar? {
