@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Instant
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -124,6 +125,7 @@ fun Modifier.markInView(ink: MarkInk?): Modifier =
 @Stable
 class MarkQueue(private val person: String, private val seen: PencilSeen, val animate: Boolean) {
     private val entry: Set<String> = seen.snapshot(person)
+    private val entryDebt: Instant? = seen.debtOfSeenX(person)
     private val inks = HashMap<String, MarkInk>()
     private val queued = HashSet<String>()
 
@@ -138,8 +140,13 @@ class MarkQueue(private val person: String, private val seen: PencilSeen, val an
     fun ink(mark: PendingMark): MarkInk =
         inks.getOrPut(mark.id) { MarkInk(mark.draw, drawn = !animate || mark.id in entry) }
 
-    /** How many debt card X [person] had seen when the screen opened ([MarkIds.isDebt]). */
-    fun seenDebtX(): Int = entry.count(MarkIds::isDebt)
+    /**
+     * How many debt card X [person] had seen when the screen opened ([MarkIds.isDebt]), only when
+     * they are provably of the debt opened at [debt]: the seen store was last kept to that debt's
+     * card ([PencilSeen.keepDebtCard]). Otherwise none: the ids an earlier, paid debt left would
+     * show a new debt's X whole before they draw.
+     */
+    fun seenDebtX(debt: Instant?): Int = if (debt != null && debt == entryDebt) entry.count(MarkIds::isDebt) else 0
 
     /**
      * Queues the new marks among [marks], each with its ink, from [first] ms

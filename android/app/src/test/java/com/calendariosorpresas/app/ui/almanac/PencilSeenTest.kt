@@ -3,8 +3,10 @@ package com.calendariosorpresas.app.ui.almanac
 import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
 
 /** SharedPreferences in memory; like Android's, it hands out the stored set itself. */
@@ -97,6 +99,22 @@ class PencilSeenTest {
         assertTrue(keepsSeenMark("casilla/ana/2026-12-07", emptySet()))
         // While the card is not known, nothing goes.
         assertTrue(keepsSeenMark("deuda/2026-11-20", null))
+    }
+
+    @Test
+    fun `keeping the debt card prunes as before and records whose debt the seen X are`() {
+        val seen = PencilSeen(MemoryPreferences())
+        val debt = Instant.parse("2026-12-08T05:00:00Z")
+        listOf("deuda/2026-11-20", "deuda/2026-12-07", "cuadricula/cal-1/2026-12-07").forEach { seen.markSeen("ana", it) }
+        assertNull(seen.debtOfSeenX("ana"))
+        seen.keepDebtCard("ana", setOf("deuda/2026-12-07"), debt)
+        assertEquals(setOf("deuda/2026-12-07", "cuadricula/cal-1/2026-12-07"), seen.snapshot("ana"))
+        assertEquals(debt, seen.debtOfSeenX("ana"))
+        assertNull(seen.debtOfSeenX("luis"))
+        // Owing nothing: every debt X goes, and so does the record.
+        seen.keepDebtCard("ana", emptySet(), null)
+        assertEquals(setOf("cuadricula/cal-1/2026-12-07"), seen.snapshot("ana"))
+        assertNull(seen.debtOfSeenX("ana"))
     }
 
     @Test

@@ -116,7 +116,6 @@ import com.calendariosorpresas.app.ui.almanac.RitualTiming
 import com.calendariosorpresas.app.ui.almanac.SheetCard
 import com.calendariosorpresas.app.ui.almanac.TornSheet
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
-import com.calendariosorpresas.app.ui.almanac.keepsSeenMark
 import com.calendariosorpresas.app.ui.almanac.markInView
 import com.calendariosorpresas.app.ui.almanac.ritualPlan
 import com.calendariosorpresas.app.ui.almanac.ritualRuns
@@ -322,11 +321,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val debtDates = loadedDebtDates?.takeIf { it.key == debtKey }
     val debtSlots = debtDates?.let { debtCardSlots(it.dates, it.key.marks, user.uid) }
     // While the dates load, the card's X seen before show whole from the seen
-    // store, the oldest first (A3), and the others wait unseen, so a new one
+    // store, the oldest first (A3), but only when the store provably holds this
+    // debt's X ([MarkQueue.seenDebtX]); the others wait unseen, so a new one
     // never shows whole first; «Las X» waits for those from its first frame.
+    // An earlier, paid debt's X left on the phone count as none: the places
+    // stay blank until the dates are in, and then the new X draw.
     val waitingInk = remember(marks) { MarkInk(PencilDraw.X, drawn = !marks.animate) }
     val seenInk = remember(marks) { MarkInk(PencilDraw.X, drawn = true) }
-    val debtSeen = remember(marks) { marks.seenDebtX() }
+    val debtSeen = remember(marks, debtKey?.since) { marks.seenDebtX(debtKey?.since) }
     val debtInk: (Int) -> MarkInk? = { place ->
         when {
             debtSlots != null -> debtSlots.getOrNull(place)?.let(marks::ink)
@@ -390,6 +392,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 !owesDebt -> emptySet()
                 else -> debtDates?.takeIf { it.complete }?.let { debtSlots.orEmpty().mapNotNull { slot -> slot?.id }.toSet() }
             },
+            debtSince = debtDates?.key?.since,
         ),
     )
     // t = 0 is the first frame with the page's data. The day is marked as the
@@ -404,7 +407,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         ritualSeen.markRitual(user.uid, day)
         val shownId = calendarId ?: return@LaunchedEffect
         start.sheetCount?.let { ritualSeen.saveCount(user.uid, shownId, it) }
-        start.debtCard?.let { card -> pencilSeen.prune(user.uid) { keepsSeenMark(it, card) } }
+        // The seen debt X are kept to the card shown, and marked as its debt's.
+        start.debtCard?.let { card -> pencilSeen.keepDebtCard(user.uid, card, start.debtSince) }
         val playsRitual = ritual.runs && !ritual.started
         val plan = ritualPlan(playsRitual, start.tear, start.todayRow, todayUnlocks = start.circleId != null)
         val slots = marks.play(effect, clock, start.marks, plan.queueStart)
@@ -719,6 +723,8 @@ private class MotionInputs(
     val circleId: String?,
     val sheetCount: Long?,
     val debtCard: Set<String>?,
+    /** The opening of the debt whose card [debtCard] holds; null when the person owes nothing. */
+    val debtSince: Instant?,
 )
 
 /** How long the motion waits for the ledger and the debt's data before it starts without them. */
