@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
@@ -115,32 +116,43 @@ object IdeasPreparer {
     private val throttle = PrepareThrottle(WINDOW_MS)
     private val days = ConcurrentHashMap<String, Deferred<PrepareResult>>()
 
+    /** The prepareIdeas function and the device's clock (elapsed milliseconds), replaced in the JVM tests. */
+    internal var prepare: suspend (calendarId: String, dayId: String?) -> PrepareResult = ::prepareIdeas
+    internal var clock: () -> Long = { SystemClock.elapsedRealtime() }
+
     /**
      * Prepares [dayId] of [calendarId] in the background, then the rest of the
-     * month. The result is the day's own call; asked again shortly after, the
-     * same call, running or ended, so its answer (a missing function, say)
-     * still counts.
+     * month. The result is the day's own call, which ends with the day's
+     * answer: the month's pass runs on its own after it, so an editor waiting
+     * on the day is not held for minutes. Asked again shortly after, the result
+     * is the same call, running or ended, so its answer (a missing function,
+     * say) still counts.
      */
     fun prepareDay(calendarId: String, dayId: String): Deferred<PrepareResult>? {
         val key = "$calendarId/$dayId"
-        if (!throttle.take(key, SystemClock.elapsedRealtime())) return days[key]
-        val call = scope.async {
-            val result = prepareIdeas(calendarId, dayId)
-            prepareMonth(calendarId)
-            result
-        }
+        if (!throttle.take(key, clock())) return days[key]
+        val call = scope.async { prepare(calendarId, dayId) }
         days[key] = call
+        scope.launch {
+            // The month only after the day: a failed day (no AI) asks nothing more.
+            try {
+                call.await()
+            } catch (e: IdeasCallFailed) {
+                return@launch
+            }
+            prepareMonth(calendarId)
+        }
         return call
     }
 
     /** The month's pass: four days a call while some are due ([shouldPrepareMore]). A failure ends it quietly. */
     private suspend fun prepareMonth(calendarId: String) {
-        if (!throttle.take(calendarId, SystemClock.elapsedRealtime())) return
+        if (!throttle.take(calendarId, clock())) return
         var round = 0
         try {
             do {
                 round++
-                val result = prepareIdeas(calendarId, dayId = null)
+                val result = prepare(calendarId, null)
             } while (shouldPrepareMore(result, round))
         } catch (e: IdeasCallFailed) {
             // No suggestions for the days left; the next pass tries again.
