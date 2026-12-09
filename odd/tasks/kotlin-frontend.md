@@ -22,7 +22,7 @@ Test runner: Gradle from `android/` (`gradlew.bat :app:assembleDebug`, `:app:tes
 | T4 | S4 | inline | pending | Calendar grid, lock marks and surprise dialog against Firestore |
 | T5 | S1 | inline | pending | Remove the web frontend; README and CLAUDE.md point to `android/` |
 
-Route evidence: every task stays inline (one understood change at a time, no parallel units; Writer trigger not met). T2 waits on the user's Firebase console.
+Route evidence: every task stays inline (one understood change at a time, no parallel units; Writer trigger not met).
 
 ## Log
 
@@ -30,3 +30,4 @@ Route evidence: every task stays inline (one understood change at a time, no par
 - **L2** (2026-12-08) Toolchain found: Android Studio AI-261 with JDK 21 in `jbr`, SDK platforms android-36/36.1/37.0, build-tools up to 37.0.0, adb; no device attached. Versions from Google Maven and Gradle: AGP 9.5.3, Gradle 9.9.3, Compose BOM 2026.12.00, Firebase BoM 35.2.0, google-services 4.6.0, Kotlin Compose plugin 2.5.0 (built-in Kotlin aligns KGP to it). Next: T1.
 - **L3** (2026-12-08) T1: the Gradle 9.9.3 wrapper jar matches the SHA-256 published by Gradle. The current AndroidX and Compose libraries require compileSdk 37.1 or later; set `compileSdk { version = release(37) { minorApiLevel = 2 } }` (targetSdk stays 36) and AGP installed platform android-37.2 by itself. applicationId `com.calendariosorpresas.app`, minSdk 26. `google-services.json` is ignored by git, like `.env.local`. Next: T2 needs the user (Firebase console).
 - **L4** (2026-12-08) T2 done by the user (screenshots: app registered, providers enabled). T3: credentials 1.6.0 (latest stable; Maven `release` points to 1.7.0-alpha03), googleid 1.2.1, Firebase BoM 35.2.0 (`firebase-auth`), google-services 4.6.0, kotlinx-coroutines-play-services 1.11.0. API checked with Context7 (firebase/quickstart-android): `GetSignInWithGoogleOption(default_web_client_id)` -> `GoogleIdTokenCredential` -> `GoogleAuthProvider.getCredential` -> `signInWithCredential`; sign-out also calls `clearCredentialState`. No unit test: sign-in needs a device and Google Play services, none attached; structural checks instead (both builds, dex strings). Not yet run on a phone. Next: T4.
+- **L5** (2026-12-08) T3 touches auth (Risk item 2), so an independent verifier reviewed `40c4925`: S3 met, no blockers; the release dex has no test form strings. Advisory applied: sign-out now clears the Credential Manager state before `FirebaseAuth.signOut()`, because signing out removes the signed-in screen and cancels its coroutine. Advisories kept: the rules let any Google account sign in and create a calendar (allowlist proposed earlier); the debug form reports every Firebase error as wrong credentials.

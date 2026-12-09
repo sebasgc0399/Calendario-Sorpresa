@@ -78,14 +78,18 @@ suspend fun signInWithGoogle(context: Context): SignInResult {
 }
 
 /**
- * Signs out of Firebase and tells the credential providers to forget the
- * session, so the next sign-in shows the account picker again.
+ * Tells the credential providers to forget the session, so the next sign-in
+ * shows the account picker again, and then signs out of Firebase.
+ *
+ * The order matters: signing out of Firebase removes the signed-in screen,
+ * which cancels the coroutine that called this, so the credential state is
+ * cleared first.
  */
 suspend fun signOut(context: Context) {
-    FirebaseAuth.getInstance().signOut()
     try {
         CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
     } catch (e: ClearCredentialException) {
         Log.w(TAG, "Could not clear the credential state", e)
     }
+    FirebaseAuth.getInstance().signOut()
 }
