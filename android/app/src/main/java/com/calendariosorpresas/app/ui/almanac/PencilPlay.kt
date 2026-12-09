@@ -5,7 +5,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -66,18 +65,38 @@ class MarkInk(val draw: PencilDraw, drawn: Boolean) {
     /** Whether its first stroke has begun: from then on it is seen, wherever it goes. */
     internal var started = false
 
+    /** Whether the mark is whole: from its first frame, or once drawn on (the «Las X» count waits for it). */
+    var landed by mutableStateOf(drawn)
+        private set
+
     /** Stroke [stroke]'s progress now. Read it while drawing, so the motion only redraws. */
     fun progress(stroke: Int): Float = draw.progress(time.value * draw.durationMs, stroke)
 
     /** Draws the mark on from where it is: its strokes carry their own curve. */
     suspend fun drawOn() {
         time.animateTo(1f, tween(draw.durationMs.toInt(), easing = LinearEasing))
+        landed = true
     }
 
     /** Shows the whole mark at once. */
     suspend fun finish() {
         time.snapTo(1f)
+        landed = true
     }
+}
+
+/**
+ * How many of [owner]'s new X the «Las X» count waits for, from its very first
+ * frame (x-lapiz §3, C1): the [planned] marks the page shows that were not seen
+ * before, once per date, while any of them has not [MarkInk.landed]
+ * ([xToLand]); and [unplaced] new X whose marks are not known yet (the debt
+ * card's while its dates load). Those may share the planned marks' dates (a
+ * day's X on the grid and on the card is one X), so the larger count holds.
+ */
+fun xWaiting(planned: List<Pair<PendingMark, MarkInk>>, owner: String, unplaced: Int = 0): Int {
+    val fresh = planned.filter { (_, ink) -> !ink.startedDrawn }
+    val unlanded = fresh.filter { (_, ink) -> !ink.landed }.map { (mark, _) -> mark.id }
+    return maxOf(xToLand(fresh.map { (mark, _) -> mark }, unlanded, owner), unplaced)
 }
 
 /**
@@ -107,8 +126,6 @@ class MarkQueue(private val person: String, private val seen: PencilSeen, val an
     private val entry: Set<String> = seen.snapshot(person)
     private val inks = HashMap<String, MarkInk>()
     private val queued = HashSet<String>()
-    private val newMarks = mutableStateListOf<PendingMark>()
-    private val unlanded = mutableStateListOf<String>()
 
     /**
      * Whether something covers the page (the album, a dialog, the waiting
@@ -120,6 +137,9 @@ class MarkQueue(private val person: String, private val seen: PencilSeen, val an
     /** [mark]'s ink: still once [person] has seen it, or with animations off; to draw otherwise. */
     fun ink(mark: PendingMark): MarkInk =
         inks.getOrPut(mark.id) { MarkInk(mark.draw, drawn = !animate || mark.id in entry) }
+
+    /** How many debt card X [person] had seen when the screen opened ([MarkIds.isDebt]). */
+    fun seenDebtX(): Int = entry.count(MarkIds::isDebt)
 
     /**
      * Queues the new marks among [marks], each with its ink, from [first] ms
@@ -142,15 +162,7 @@ class MarkQueue(private val person: String, private val seen: PencilSeen, val an
         val inkOf = waiting.toMap()
         val schedule = queueSchedule(waiting.filter { (_, ink) -> !ink.startedDrawn }.map { it.first }, first)
         schedule.forEach { (mark, slot) ->
-            newMarks += mark
-            unlanded += mark.id
-            scope.launch {
-                try {
-                    drawWhenInView(clock, mark, inkOf.getValue(mark), slot)
-                } finally {
-                    unlanded -= mark.id
-                }
-            }
+            scope.launch { drawWhenInView(clock, mark, inkOf.getValue(mark), slot) }
         }
         return schedule.associate { (mark, slot) -> mark.id to slot }
     }
@@ -175,7 +187,4 @@ class MarkQueue(private val person: String, private val seen: PencilSeen, val an
         if (mark.stored) seen.markSeen(person, mark.id)
         ink.drawOn()
     }
-
-    /** How many of [owner]'s new X the «Las X» count still waits for ([xToLand]). */
-    fun landing(owner: String): Int = xToLand(newMarks, unlanded, owner)
 }

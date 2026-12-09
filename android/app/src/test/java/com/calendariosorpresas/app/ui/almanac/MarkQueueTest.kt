@@ -110,6 +110,47 @@ class MarkQueueTest {
             assertTrue(seen.has(mark))
         }
 
+    private fun debtX(day: Int): PendingMark {
+        val date = LocalDate.of(2026, 12, day)
+        return PendingMark(MarkIds.debt(date), date, MarkSurface.CARD, owner = "ana")
+    }
+
+    @Test
+    fun `the count waits for its planned new X from its first frame, before the queue plays, until they land`() =
+        runBlocking {
+            val queue = MarkQueue("ana", PencilSeen(MemoryPreferences()), animate = true)
+            val partners = mark to queue.ink(mark)
+            val planned = listOf(partners, debtX(5).let { it to queue.ink(it) })
+            // Composition, before t = 0: nothing played yet, and both counts already wait.
+            assertEquals(1, xWaiting(planned, "luis"))
+            assertEquals(1, xWaiting(planned, "ana"))
+            assertEquals(2L, countBefore(3, xWaiting(planned, "luis")))
+            partners.second.finish()
+            assertEquals(0, xWaiting(planned, "luis"))
+            assertEquals(1, xWaiting(planned, "ana"))
+        }
+
+    @Test
+    fun `marks seen before do not hold the count, and the debt card's X not placed yet do`() {
+        val seen = PencilSeen(MemoryPreferences())
+        seen.markSeen("ana", debtX(5).id)
+        val queue = MarkQueue("ana", seen, animate = true)
+        val planned = listOf(debtX(5).let { it to queue.ink(it) })
+        assertEquals(0, xWaiting(planned, "ana"))
+        // While the card's dates load, its X not seen yet are counted without their marks.
+        assertEquals(2, xWaiting(emptyList(), "ana", unplaced = 2))
+        // A day's X on the grid and on the card is one X: the larger count, not the sum.
+        val grid = PendingMark(MarkIds.grid("cal-1", LocalDate.of(2026, 12, 7)), LocalDate.of(2026, 12, 7), owner = "ana")
+        assertEquals(1, xWaiting(listOf(grid to queue.ink(grid)), "ana", unplaced = 1))
+        assertEquals(1, queue.seenDebtX())
+    }
+
+    @Test
+    fun `with animations off nothing holds the count`() {
+        val queue = MarkQueue("ana", PencilSeen(MemoryPreferences()), animate = false)
+        assertEquals(0, xWaiting(listOf(mark to queue.ink(mark)), "luis"))
+    }
+
     @Test
     fun `a mark seen before stays whole and the queue leaves it alone`() = queueTest { queue, seen, scope ->
         seen.markSeen("ana", mark.id)

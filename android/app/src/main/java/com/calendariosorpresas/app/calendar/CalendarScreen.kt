@@ -122,6 +122,7 @@ import com.calendariosorpresas.app.ui.almanac.ritualPlan
 import com.calendariosorpresas.app.ui.almanac.ritualRuns
 import com.calendariosorpresas.app.ui.almanac.tearFor
 import com.calendariosorpresas.app.ui.almanac.tornCount
+import com.calendariosorpresas.app.ui.almanac.xWaiting
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -285,11 +286,20 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     }
     val debtDates = loadedDebtDates?.takeIf { it.key == debtKey }
     val debtSlots = debtDates?.let { debtCardSlots(it.dates, it.key.marks, user.uid) }
-    // While the dates load, the card's X wait unseen, so a new one never shows whole first.
+    // While the dates load, the card's X seen before show whole from the seen
+    // store, the oldest first (A3), and the others wait unseen, so a new one
+    // never shows whole first; «Las X» waits for those from its first frame.
     val waitingInk = remember(marks) { MarkInk(PencilDraw.X, drawn = !marks.animate) }
+    val seenInk = remember(marks) { MarkInk(PencilDraw.X, drawn = true) }
+    val debtSeen = remember(marks) { marks.seenDebtX() }
     val debtInk: (Int) -> MarkInk? = { place ->
-        if (debtSlots == null) waitingInk else debtSlots.getOrNull(place)?.let(marks::ink)
+        when {
+            debtSlots != null -> debtSlots.getOrNull(place)?.let(marks::ink)
+            debtPlaceSeen(place, debtSeen) -> seenInk
+            else -> waitingInk
+        }
     }
+    val unplacedDebtX = if (debtSlots == null && marks.animate) debtXUnplaced(debtKey?.marks ?: 0, debtSeen) else 0
 
     val isBuilderShown = role == Role.BUILDER
 
@@ -320,6 +330,11 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             value = true
         }
     }
+    val planned = buildList {
+        current?.let { shownCalendar -> gridXMarks(shownCalendar).forEach { add(it to marks.ink(it)) } }
+        debtSlots?.filterNotNull()?.forEach { add(it to marks.ink(it)) }
+        circleMark?.let { add(it to ritual.circle) }
+    }
     val motion = rememberUpdatedState(
         MotionInputs(
             ready = motionReady(
@@ -330,11 +345,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 debtDatesKnown = debtDates != null,
                 waited = waited,
             ),
-            marks = buildList {
-                current?.let { shownCalendar -> gridXMarks(shownCalendar).forEach { add(it to marks.ink(it)) } }
-                debtSlots?.filterNotNull()?.forEach { add(it to marks.ink(it)) }
-                circleMark?.let { add(it to ritual.circle) }
-            },
+            marks = planned,
             tear = tears,
             todayRow = current?.let { shownCalendar -> today?.let { todayRow(shownCalendar.calendar.month(), it) } },
             circleId = circleMark?.id,
@@ -507,7 +518,9 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                 uid = user.uid,
                                 ledger = it,
                                 modifier = Modifier.padding(top = 22.dp),
-                                landing = marks::landing,
+                                // From the first frame, each count waits for its owner's
+                                // X not seen yet, placed or still loading (x-lapiz §3 C1).
+                                landing = { owner -> xWaiting(planned, owner, if (owner == user.uid) unplacedDebtX else 0) },
                             )
                         }
                         Spacer(Modifier.height(24.dp))
@@ -687,6 +700,15 @@ internal fun debtCardSlots(dates: List<LocalDate>, marks: Int, owner: String): L
             PendingMark(MarkIds.debt(date), date, MarkSurface.CARD, PencilDraw.X, owner)
         }
     }
+
+/**
+ * While the debt card's dates load, whether its [place] shows an X whole: the
+ * [seen] debt X stored for the person fill the oldest places, left first (A3).
+ */
+internal fun debtPlaceSeen(place: Int, seen: Int): Boolean = place < seen
+
+/** The debt card's [marks] X not seen yet while its dates load, which «Las X» waits for. */
+internal fun debtXUnplaced(marks: Int, seen: Int): Int = (marks - seen).coerceAtLeast(0)
 
 /** The debtor's [building] calendars that may hold the debt's X: those whose month started by [since], newest first. */
 internal fun debtMonths(building: List<Calendar>, since: Instant?): List<Calendar> =

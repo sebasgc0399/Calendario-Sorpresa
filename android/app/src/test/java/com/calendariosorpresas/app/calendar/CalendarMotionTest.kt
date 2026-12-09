@@ -102,6 +102,17 @@ class CalendarMotionTest {
     }
 
     @Test
+    fun `while the debt card's dates load, the X seen before show whole, the oldest first, and the rest wait`() {
+        // Two of the card's three X were seen before: the two on the left.
+        assertEquals(listOf(true, true, false), (0 until 3).map { debtPlaceSeen(it, seen = 2) })
+        assertEquals(1, debtXUnplaced(marks = 3, seen = 2))
+        // None seen: all three wait; more seen ids than X (an older card's): none waits.
+        assertEquals(listOf(false, false, false), (0 until 3).map { debtPlaceSeen(it, seen = 0) })
+        assertEquals(3, debtXUnplaced(marks = 3, seen = 0))
+        assertEquals(0, debtXUnplaced(marks = 2, seen = 3))
+    }
+
+    @Test
     fun `the debt's X are looked for in the months that started by its opening, newest first`() {
         val october = calendar("cal-oct", YearMonth.of(2026, 10))
         val november = calendar("cal-nov", YearMonth.of(2026, 11))
