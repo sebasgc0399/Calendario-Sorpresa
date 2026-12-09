@@ -202,7 +202,14 @@ private suspend fun writeMissingDays(calendar: Calendar, stored: Map<Int, Stored
     }
 }
 
+/**
+ * The calendar stored in [doc], or null when it has none to show: no target date,
+ * or a scratch calendar (`scratch: true`), one `npm run check:lock` writes and
+ * deletes, which the app never shows nor counts as one of the user's calendars.
+ */
 internal fun toCalendar(doc: DocumentSnapshot): Calendar? {
+    // The mark is compared, not read as a Boolean, so a stray value cannot throw.
+    if (doc.get("scratch") == true) return null
     // Without a target date there is no month to draw.
     val targetDate = doc.getTimestamp("targetDate")?.toInstant() ?: run {
         Log.w("CalendarRepository", "Calendar ${doc.id} has no targetDate; skipped")

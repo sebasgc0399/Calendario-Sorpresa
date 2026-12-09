@@ -2,7 +2,7 @@
 // X to debt math of requirement 10 and answer 44. Run with `npm test`.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addX, emptyDayNotice, isDue, isFilled } from '../emptyDays.js'
+import { addX, emptyDayNotice, isDue, isFilled, isScratch } from '../emptyDays.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 // Midnight of 10 December 2026 in Bogotá, and the job's run one minute later.
@@ -34,6 +34,14 @@ test('a day is due once its midnight passed, if it existed before then and is no
   assert.equal(isDue({ ...day, emptyAt: { seconds: 1 } }, RUN), false, 'already marked empty')
   // A calendar created mid-month: its builder never had the past days.
   assert.equal(isDue({ ...day, createdAt: MIDNIGHT + 1 }, RUN), false, 'created after its midnight')
+})
+
+// check:lock's calendars carry scratch: true; the job skips them, exactly the
+// ones the rules let their builder delete (scratch == true, nothing else).
+test('only a calendar marked scratch: true is skipped as scratch', () => {
+  assert.equal(isScratch({ scratch: true }), true)
+  assert.equal(isScratch({ title: 'Navidad 2026' }), false, 'a real calendar has no mark')
+  assert.equal(isScratch({ scratch: 'true' }), false, 'a mark that is not the boolean true')
 })
 
 // Answers 15, 22 and 29: a day drawn by the roulette but never filled is as

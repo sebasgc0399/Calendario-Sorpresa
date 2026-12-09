@@ -45,6 +45,14 @@ export function isDue({ unlockAt, createdAt, emptyAt }, now) {
   return !emptyAt && unlockAt <= now && createdAt < unlockAt
 }
 
+/**
+ * Whether a calendar document's data marks a scratch calendar: `scratch: true`,
+ * as the rules read it (firestore.rules lets only such a calendar be deleted).
+ */
+export function isScratch(calendar) {
+  return calendar?.scratch === true
+}
+
 /** The types the roulette draws whose content is a file: a photo, a video or an audio. */
 const MEDIA_TYPES = new Set(['photo', 'video', 'audio'])
 const TEXT_TYPES = new Set(['message', 'voucher', 'challenge'])
@@ -120,8 +128,9 @@ function dayTimes(day) {
 
 /**
  * Judges every day due at [now] (a Timestamp): the calendars whose month is
- * near, their days unlocked within LOOKBACK_MS, oldest first, each in its own
- * transaction. A day that fails is logged and left to the next run.
+ * near, scratch ones aside ([isScratch]), their days unlocked within
+ * LOOKBACK_MS, oldest first, each in its own transaction. A day that fails is
+ * logged and left to the next run.
  */
 export async function judgeDueDays(now = Timestamp.now()) {
   const db = getFirestore()
@@ -132,6 +141,9 @@ export async function judgeDueDays(now = Timestamp.now()) {
     .get()
   const due = []
   for (const calendar of calendars.docs) {
+    // A scratch calendar (`npm run check:lock`'s) is no one's real calendar: its
+    // builder gets no X for it.
+    if (isScratch(calendar.data())) continue
     const days = await calendar.ref.collection('days')
       .where('unlockAt', '>', Timestamp.fromMillis(nowMs - LOOKBACK_MS))
       .where('unlockAt', '<=', now)
