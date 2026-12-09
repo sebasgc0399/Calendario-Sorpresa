@@ -80,9 +80,11 @@ fun postFillReminder(context: Context, notice: Notice, emptyDays: Int?) {
  * Posts a push notice from the Cloud Functions ("seen" or a reaction). [key]
  * names the event (kind, calendar and day): a repeated delivery, or a newer
  * reaction to the same day, replaces the notification instead of adding one.
+ * Firestore triggers run at least once, so a replacement that is still on
+ * screen updates silently instead of sounding again.
  */
 fun postPartnerNotice(context: Context, key: String, title: String, text: String) {
-    showNotification(context, PARTNER_CHANNEL, key.hashCode(), title, text)
+    showNotification(context, PARTNER_CHANNEL, key.hashCode(), title, text, onlyAlertOnce = true)
 }
 
 /** Each calendar has one notification per kind: a newer one replaces it. */
@@ -91,8 +93,17 @@ private fun noticeId(notice: Notice): Int = "${notice.kind.name}/${notice.calend
 /**
  * Shows a notification that opens the app when tapped. Without the
  * permission, or with the app's notifications turned off, nothing is shown.
+ * With [onlyAlertOnce], replacing a notification that is still shown makes no
+ * sound or vibration.
  */
-internal fun showNotification(context: Context, channel: String, id: Int, title: String, text: String) {
+internal fun showNotification(
+    context: Context,
+    channel: String,
+    id: Int,
+    title: String,
+    text: String,
+    onlyAlertOnce: Boolean = false,
+) {
     if (needsNotificationPermission(context) || !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
         return
     }
@@ -105,6 +116,7 @@ internal fun showNotification(context: Context, channel: String, id: Int, title:
         .setStyle(NotificationCompat.BigTextStyle().bigText(text))
         .setContentIntent(openApp(context))
         .setAutoCancel(true)
+        .setOnlyAlertOnce(onlyAlertOnce)
         .build()
     try {
         NotificationManagerCompat.from(context).notify(id, notification)

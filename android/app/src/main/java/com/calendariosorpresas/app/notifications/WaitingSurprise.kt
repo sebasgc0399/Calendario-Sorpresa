@@ -99,7 +99,10 @@ fun WaitingSurpriseWindow(opening: LoadedCalendar, onOpen: (CalendarDay) -> Unit
     var waiting by remember(opening.calendar.id) { mutableStateOf<WaitingSurprise?>(null) }
     var dismissed by rememberSaveable(opening.calendar.id) { mutableStateOf(false) }
 
-    LaunchedEffect(opening.calendar.id) {
+    // Each reload of the calendar screen builds a new LoadedCalendar, so its
+    // identity restarts the search, even when the days are equal (the builder
+    // may have filled a day, or a mark may have been written, since).
+    LaunchedEffect(opening.calendar.id, LoadIdentity(opening)) {
         if (dismissed) return@LaunchedEffect
         waiting = try {
             findWaitingSurprise(opening, Instant.now())
@@ -121,6 +124,13 @@ fun WaitingSurpriseWindow(opening: LoadedCalendar, onOpen: (CalendarDay) -> Unit
             onDismiss = { dismissed = true },
         )
     }
+}
+
+/** An effect key equal only for the same [LoadedCalendar] instance, never for an equal copy. */
+private class LoadIdentity(private val loaded: LoadedCalendar) {
+    override fun equals(other: Any?): Boolean = other is LoadIdentity && other.loaded === loaded
+
+    override fun hashCode(): Int = System.identityHashCode(loaded)
 }
 
 /**
