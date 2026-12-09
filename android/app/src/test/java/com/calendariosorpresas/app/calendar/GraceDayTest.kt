@@ -49,6 +49,12 @@ class GraceDayTest {
     }
 
     @Test
+    fun aMarkThatIsNotABooleanReadsAsNotGrace() {
+        assertFalse(storedDay(id = "07", unlockAt = opens, emptyAt = judged, grace = "true").grace)
+        assertFalse(storedDay(id = "07", unlockAt = opens, emptyAt = judged, grace = 1L).grace)
+    }
+
+    @Test
     fun theMonthCarriesTheMarkToItsDays() {
         val stored = mapOf(
             7 to StoredDay(id = "07", unlockAt = opens, emptyAt = judged, grace = true),

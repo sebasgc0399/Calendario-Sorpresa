@@ -2,6 +2,10 @@ package com.calendariosorpresas.app.calendar
 
 import android.util.Log
 import com.calendariosorpresas.app.couple.loadPairedCouple
+import com.calendariosorpresas.app.surprises.Surprise
+import com.calendariosorpresas.app.surprises.SurpriseType
+import com.calendariosorpresas.app.surprises.storedSurprise
+import com.calendariosorpresas.app.surprises.surpriseRef
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -9,6 +13,10 @@ import com.google.firebase.firestore.Source
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.tasks.await
 import java.time.DateTimeException
 import java.time.Instant
@@ -135,6 +143,94 @@ internal fun storedDay(id: String, unlockAt: Instant, emptyAt: Instant?, grace: 
  * Firestore fails.
  */
 suspend fun loadMonth(calendar: Calendar): List<CalendarDay> = monthDays(calendar, loadStoredDays(calendar))
+
+/**
+ * A day's surprise as a grid shows it: the [type] the roulette drew (or the
+ * builder picked), and whether it is [filled], by the app's own rule for a
+ * complete surprise ([Surprise.isFilled]: a photo, a file for video and audio, a
+ * body for the rest), the one the builder's day uses to trade the editor for
+ * the surprise as sent. The builder's grid reads it as «Sorteado» or «Lleno»;
+ * a day with no [DayFill] is «Por llenar».
+ */
+data class DayFill(val type: SurpriseType, val filled: Boolean)
+
+/** A day's fill state from its stored surprise [data], null when there is none or its type is unknown. */
+internal fun dayFill(data: Map<String, Any?>?): DayFill? {
+    val surprise = storedSurprise(data ?: return null)
+    val type = surprise.type ?: return null
+    return DayFill(type, surprise.isFilled)
+}
+
+/** How many surprises [loadDayFills] reads at once. */
+private const val DAY_FILL_READS = 6
+
+/**
+ * The surprise behind each of [dayIds] in [calendarId], read from
+ * `calendars/{calendarId}/surprises/{dayId}` and parsed as the app stores it
+ * ([storedSurprise]): its type and whether it is filled ([DayFill]). The album's
+ * month shows the type under each day and counts it in «Lo que guardó …»; the
+ * calendar shows the type on the days already seen, and the builder's grid the
+ * fill state. Read only: it writes nothing, marks nothing seen and downloads no file.
+ *
+ * Pass only days that can hold a surprise: a day the midnight job left empty
+ * ([CalendarDay.emptyAt]) has none, so leave it out.
+ *
+ * Who may read which day is `firestore.rules`' call (`surprises/{dayId}`): the
+ * builder reads every day; the recipient reads a day only once its surprise
+ * exists and its `unlockAt` has passed on the server's clock, and, while they owe
+ * their partner, only a day they have opened (`opens/{dayId}`). A day with no
+ * surprise, with a type the app does not know, or whose read fails or is denied
+ * is absent from the map: a missing day never fails the caller, and the caller
+ * cannot tell a failed read from a day with no surprise.
+ *
+ * The reads run concurrently, at most [DAY_FILL_READS] at a time. Never throws,
+ * except [kotlinx.coroutines.CancellationException] when the caller is cancelled.
+ */
+suspend fun loadDayFills(calendarId: String, dayIds: Collection<String>): Map<String, DayFill> =
+    readDayFills(
+        dayIds,
+        maxConcurrent = DAY_FILL_READS,
+        onFailure = { dayId, e ->
+            if ((e as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                Log.d("CalendarRepository", "The surprise of day $dayId of $calendarId is not readable")
+            } else {
+                Log.w("CalendarRepository", "Could not read the surprise of day $dayId of $calendarId", e)
+            }
+        },
+    ) { dayId -> surpriseRef(calendarId, dayId).get().await().data }
+
+/**
+ * [loadDayFills]' rule, apart from Firestore: [readSurprise] returns a day's raw
+ * stored surprise (null when there is none), at most [maxConcurrent] at a time; a
+ * read that throws goes to [onFailure] and leaves its day out, as does a surprise
+ * [dayFill] gives no state.
+ */
+internal suspend fun readDayFills(
+    dayIds: Collection<String>,
+    maxConcurrent: Int,
+    onFailure: (dayId: String, error: Exception) -> Unit,
+    readSurprise: suspend (dayId: String) -> Map<String, Any?>?,
+): Map<String, DayFill> = coroutineScope {
+    val permits = Semaphore(maxConcurrent)
+    dayIds.distinct()
+        .map { dayId ->
+            async {
+                val data = try {
+                    permits.withPermit { readSurprise(dayId) }
+                } catch (e: Exception) {
+                    // Only the caller's cancellation goes up; any other failure, a cancelled
+                    // Firestore task included, leaves this one day out.
+                    currentCoroutineContext().ensureActive()
+                    onFailure(dayId, e)
+                    null
+                }
+                dayFill(data)?.let { dayId to it }
+            }
+        }
+        .awaitAll()
+        .filterNotNull()
+        .toMap()
+}
 
 /**
  * The ids of the days of [calendarId] the recipient has seen: those with a seen
