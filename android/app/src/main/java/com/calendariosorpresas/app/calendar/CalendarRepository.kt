@@ -34,12 +34,17 @@ data class Calendar(
     val palette: String?,
 )
 
-/** One day of the month grid. [id] is the two-digit day number, "01" to "31". */
+/**
+ * One day of the month grid. [id] is the two-digit day number, "01" to "31".
+ * [emptyAt]: set when the day was left empty for good, at the cost of an X to
+ * its builder (answer 29); null for every other day.
+ */
 data class CalendarDay(
     val id: String,
     val number: Int,
     val date: LocalDate,
     val unlockAt: Instant,
+    val emptyAt: Instant? = null,
 )
 
 data class LoadedCalendar(
@@ -99,7 +104,7 @@ suspend fun loadStoredDays(calendar: Calendar, source: Source = Source.DEFAULT):
         .mapNotNull { day ->
             val number = day.getLong("number")?.toInt() ?: return@mapNotNull null
             val unlockAt = day.getTimestamp("unlockAt")?.toInstant() ?: return@mapNotNull null
-            number to StoredDay(id = day.id, unlockAt = unlockAt)
+            number to StoredDay(id = day.id, unlockAt = unlockAt, emptyAt = day.getTimestamp("emptyAt")?.toInstant())
         }
         .toMap()
 

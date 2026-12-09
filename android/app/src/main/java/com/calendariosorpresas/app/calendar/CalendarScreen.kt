@@ -23,6 +23,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -86,11 +87,16 @@ private sealed interface ScreenState {
     data object Error : ScreenState
 
     /**
-     * At most one calendar per role: the one [currentAt] picks. [provisional]:
-     * from the phone's cache, not yet confirmed by the server, so a calendar
-     * may still be missing (see [loadVerdict]).
+     * At most one calendar per role: the one [currentAt] picks. [all]: every
+     * calendar of the user, for the album. [provisional]: from the phone's
+     * cache, not yet confirmed by the server, so a calendar may still be
+     * missing (see [loadVerdict]).
      */
-    data class Ready(val shown: Map<Role, LoadedCalendar>, val provisional: Boolean) : ScreenState
+    data class Ready(
+        val shown: Map<Role, LoadedCalendar>,
+        val all: UserCalendars,
+        val provisional: Boolean,
+    ) : ScreenState
 }
 
 /** The day whose surprise is open, with what the surprise dialog may need. */
@@ -107,6 +113,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     var chosenPalettes by remember(user.uid) { mutableStateOf(emptyMap<String, String>()) }
     val now by rememberMinuteClock()
     var reloads by remember { mutableIntStateOf(0) }
+    var albumOpen by rememberSaveable(user.uid) { mutableStateOf(false) }
 
     // The cache shows at once, marked as provisional; the server's answer
     // replaces it. Creating the missing calendars waits for the server's
@@ -126,6 +133,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 if (verdict == LoadVerdict.KEEP_LOADING) return@collectLatest
                 state = ScreenState.Ready(
                     shown = loadShownCalendars(update.calendars, now, verdict),
+                    all = update.calendars,
                     provisional = verdict == LoadVerdict.PROVISIONAL,
                 )
             }
@@ -158,6 +166,13 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         }
     }
 
+    // The calendars whose month has ended (requirement 11), from both sides.
+    val album = (state as? ScreenState.Ready)?.all?.let { albumEntries(it, now) }.orEmpty()
+    if (albumOpen && album.isNotEmpty()) {
+        AlbumScreen(entries = album, now = now, owesDebt = owesDebt, onClose = { albumOpen = false }, modifier = modifier)
+        return
+    }
+
     // The shown calendar's colors, chosen by its builder, for both members
     // (requirement 8); the Surface paints its background and text color.
     CalendarioTheme(paletteId = paletteId) {
@@ -167,7 +182,10 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             .fillMaxSize()
             .padding(horizontal = 16.dp),
     ) {
-        Header(title = current?.calendar?.title ?: DEFAULT_TITLE)
+        Header(
+            title = current?.calendar?.title ?: DEFAULT_TITLE,
+            onAlbum = if (album.isNotEmpty()) ({ albumOpen = true }) else null,
+        )
         if ((state as? ScreenState.Ready)?.provisional == true) UpdatingHint()
         when (state) {
             ScreenState.Loading -> Status("Cargando…")
@@ -274,8 +292,9 @@ private fun rememberMinuteClock(): State<Instant> = produceState(Instant.now()) 
     }
 }
 
+/** The title, the album's entry once a month has ended ([onAlbum]), and signing out. */
 @Composable
-private fun Header(title: String) {
+private fun Header(title: String, onAlbum: (() -> Unit)?) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -288,6 +307,7 @@ private fun Header(title: String) {
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
         )
+        onAlbum?.let { TextButton(onClick = it) { Text("Álbum") } }
         SignOutButton()
     }
 }
@@ -396,8 +416,9 @@ private fun SpecialCountdowns(calendar: Calendar, now: Instant) {
     }
 }
 
+/** The month grid, shared by the calendar and the album. */
 @Composable
-private fun MonthGrid(
+internal fun MonthGrid(
     loaded: LoadedCalendar,
     isBuilder: Boolean,
     now: Instant,
@@ -442,8 +463,13 @@ private fun DayTile(day: CalendarDay, special: SpecialDay?, locked: Boolean, onC
         "Día ${day.number}",
         special?.occasion?.title,
         if (locked) "cerrado" else null,
+        if (day.emptyAt != null) "quedó vacío" else null,
     ).joinToString(", ")
-    val marks = listOfNotNull(special?.let { "★" }, if (locked) "🔒" else null).joinToString("")
+    val marks = listOfNotNull(
+        special?.let { "★" },
+        if (locked) "🔒" else null,
+        if (day.emptyAt != null) "✕" else null,
+    ).joinToString("")
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,

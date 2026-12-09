@@ -220,6 +220,13 @@ must read every day, while the surprise content stays locked.
   notice ("El día N quedó vacío"), so they do not wait for that day's gift. A
   day already marked is never judged again, so a second run changes nothing.
   A calendar without `coupleId` gets `emptyAt` but no X.
+- The album (requirement 11): once a calendar's month has ended in its zone,
+  both members find it under "Álbum", the newest month first. Each day shows
+  what it held (the surprise, the voucher's state, the challenge's proof, the
+  reaction), read-only: the album writes no seen mark. A day with `emptyAt`
+  shows an ✕ (in the calendar's grid too) and, opened, "Quedó vacío" with the X
+  it cost. The rules apply as everywhere: a debtor's days never opened stay
+  closed.
 
 - `occasion`: `christmas`, `valentines`, `anniversary` or `birthday`
   (`calendar/Occasions.kt`). A calendar covers the whole month of its
