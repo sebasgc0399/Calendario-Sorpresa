@@ -2,6 +2,7 @@ package com.calendariosorpresas.app.calendar
 
 import android.util.Log
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -260,7 +262,7 @@ private fun RoleSwitch(roles: List<Pair<Role, String>>, selected: Role, onSelect
     }
 }
 
-/** The countdown, the builder's hint and the month name above the grid. */
+/** The countdowns, the builder's hint and the month name above the grid. */
 @Composable
 private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, now: Instant) {
     countdown(calendar, now)?.let { text ->
@@ -270,6 +272,7 @@ private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, now: Instant) {
             color = MaterialTheme.colorScheme.primary,
         )
     }
+    SpecialCountdowns(calendar, now)
     if (isBuilder) {
         Text(
             text = "Tú armas este calendario: puedes ver todos los días.",
@@ -282,6 +285,44 @@ private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, now: Instant) {
         style = MaterialTheme.typography.titleSmall,
         modifier = Modifier.padding(top = 8.dp),
     )
+}
+
+/**
+ * A countdown for each special day (answer 38), the nearest first, in one row
+ * that scrolls sideways. The day the shown calendar counts down to is left out:
+ * its countdown is already above.
+ */
+@Composable
+private fun SpecialCountdowns(calendar: Calendar, now: Instant) {
+    val today = now.atZone(calendar.timeZone).toLocalDate()
+    val target = calendar.targetDate.atZone(calendar.timeZone).toLocalDate()
+    val lines = specialDayCountdowns(today)
+        .filter { it.date != target }
+        .mapNotNull { (special, date, days) ->
+            val text = countdownText(days, special.occasion.countdownName) ?: return@mapNotNull null
+            if (days == 0L) text else "$text (${dayFormat.format(date)})"
+        }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(top = 4.dp),
+    ) {
+        lines.forEach { line ->
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
 }
 
 @Composable
