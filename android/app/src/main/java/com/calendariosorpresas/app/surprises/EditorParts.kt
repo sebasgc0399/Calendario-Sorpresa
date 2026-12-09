@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
@@ -161,11 +162,33 @@ internal fun DashedRule(modifier: Modifier = Modifier) {
     }
 }
 
+/** The line of a ruled [NotebookField]'s text; each rule sits under one. */
+internal val NotebookLine = 28.sp
+
+/**
+ * Where a ruled [NotebookField]'s rules go, down from the top of its paper,
+ * [paperHeight] high: the first 12 under the top plus 21 into the first line,
+ * then one every [NotebookLine], none in the paper's last 4. The text's lines
+ * are sp, so the part inside them is sp too: with a larger font the rules
+ * spread with the lines instead of cutting through the letters.
+ */
+internal fun Density.notebookRules(paperHeight: Float): List<Float> {
+    val rules = mutableListOf<Float>()
+    val end = paperHeight - 4.dp.toPx()
+    val line = NotebookLine.toPx()
+    var y = 12.dp.toPx() + 21.sp.toPx()
+    while (y < end) {
+        rules += y
+        y += line
+    }
+    return rules
+}
+
 /**
  * A text field on the notebook's paper (boards Armar-Mensaje and Armar-Vale):
  * its [label] on the top border, which leaves a gap for it; a muted border,
  * 2 wide in the primary while focused. [ruled] gives it the notebook's rules,
- * one under each 28-high line; otherwise it is one 52-high line. The label is
+ * one under each [NotebookLine] ([notebookRules]); otherwise it is one 52-high line. The label is
  * part of the field, so a screen reader names the field with it.
  *
  * It takes a String, as the OutlinedTextField it replaces did, so the editor
@@ -188,7 +211,7 @@ internal fun NotebookField(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     var labelWidth by remember { mutableIntStateOf(0) }
-    val text = MaterialTheme.typography.bodyLarge.let { if (ruled) it.copy(lineHeight = 28.sp) else it }
+    val text = MaterialTheme.typography.bodyLarge.let { if (ruled) it.copy(lineHeight = NotebookLine) else it }
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -214,10 +237,8 @@ internal fun NotebookField(
                             drawRoundRect(tones.notebook, cornerRadius = corner)
                             if (ruled) {
                                 val rule = 1.dp.toPx()
-                                var y = (12 + 21).dp.toPx()
-                                while (y < size.height - 4.dp.toPx()) {
+                                for (y in notebookRules(size.height)) {
                                     drawRect(tones.notebookRule, Offset(rule, y), Size(size.width - 2 * rule, rule))
-                                    y += 28.dp.toPx()
                                 }
                             }
                             drawRoundRect(
