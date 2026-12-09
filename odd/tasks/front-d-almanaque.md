@@ -253,3 +253,18 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - 248827f: the parent's d6eb4ec, the album's card and arrow with `PressVeil`, cut from 46e0622 plus 1ff5505.
 
   On 248827f: `assembleDebug` passes, 304 tests, 0 failures. Frozen APK: scratch `phone/app-debug-248827f.apk`, sha256 f2a1ebba070ff9d7…, sent to the parent for the emulator recheck (L41's findings, unopened types, the card's row, the album's veil). A recheck limited to the two blockers and L41's two findings is running, static, through git. `LedgerPanel.kt` goes to the parent from 248827f, for T8 part 2. Lock incident: early on, the writer's chained `mkdir …; gradle; rmdir` ran its Gradle beside worktree b's build and removed b's lock. The writer re-created the lock at once and runs Gradle only inside `if mkdir`; no harm found.
+- **L53** (2026-12-09, night) The recheck of L52, static through git at ef1ed06. It was limited to L44's two blockers and L41's two findings. The real baseline before the fixes is e818b46; 46e0622 comes after c577e0e.
+  - **Verdicts:**
+    - Blocker 1, unopened types: fixed. The race and switch cases were checked too.
+    - Finding 1, closed days look empty: fixed. The grid uses the same `isClosedForFilling` boundary as the dialog.
+    - Finding 2, the neutral grid while loading: fixed.
+    - Blocker 2: **not fixed**. The ledger listener answers from the Firestore cache first (`Ledger.kt:60-79`). A cached old debt that matches the stored record makes the places whole, then the server's new debt blanks them and draws them, and «Tú» goes 3 → 0 → 3. The fix also added a gap: the record is written only when the motion starts with a complete card, so a card that loads slowly is never recorded. On the next opening the seen X go blank, then whole, and «Tú» goes 0 → 3.
+  - **Confirmed:** L43's texts are unchanged. No test was deleted (260 → 269); every changed assertion is required by the items.
+  - **Advisories:**
+    1. While the reading is incomplete, a closed day whose read failed is spoken «quedó vacío».
+    2. Offline, the «Por llenar» card keeps only its label.
+    3. Today's glyph appears after two reads.
+    4. If loading the opened days fails, every glyph stays hidden until the next reload.
+    5. A role switch rewrites the record.
+    6. The cached ledger has the same root cause as A4.
+  - **Second correction:** blocker 2 is the same blocker still failing, so it gets the one second correction the bounds allow. The writer runs in worktree c, from 5f5776f: a cache-only ledger's debt is provisional until the server answers or the existing `MOTION_WAIT_MS` wait ends; the record is also written when a complete card arrives after the motion started; and advisory 1 is fixed, with the neutral look for a failed read. If blocker 2 still fails after this, it becomes a «Needs your decision» item. The parent was told the writer touches `couple/Ledger.kt` (a cache flag only).
