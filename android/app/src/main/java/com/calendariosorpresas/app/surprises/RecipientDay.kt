@@ -79,7 +79,7 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
             if (open != null) {
                 if (current.surprise.type == SurpriseType.CHALLENGE) {
                     HorizontalDivider()
-                    ProofUpload(calendarId, dayId, current.surprise.dueAt)
+                    ProofUpload(calendarId, dayId, unlockAt, current.surprise.dueAt)
                 }
                 HorizontalDivider()
                 DayConversation(calendarId, dayId, unlockAt, isRecipient = true)

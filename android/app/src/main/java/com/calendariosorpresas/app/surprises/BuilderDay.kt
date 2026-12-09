@@ -126,6 +126,7 @@ internal fun BuilderDay(
                 SeenSurprise(
                     calendarId = calendarId,
                     dayId = dayId,
+                    unlockAt = unlockAt,
                     surprise = current.surprise,
                     seen = seen,
                     onRedeemed = { at ->
@@ -183,6 +184,7 @@ private suspend fun fetchSeen(calendarId: String, dayId: String): SeenState =
 private fun SeenSurprise(
     calendarId: String,
     dayId: String,
+    unlockAt: Instant,
     surprise: Surprise,
     seen: Boolean,
     onRedeemed: (Instant) -> Unit,
@@ -195,10 +197,15 @@ private fun SeenSurprise(
             )
         }
         SurpriseContent(surprise)
-        // The phone's clock only hides the button: the rules refuse an expired voucher on the server clock.
-        val expired = hasPassed(surprise.expiresAt, Instant.now())
-        if (seen && surprise.type == SurpriseType.VOUCHER && surprise.redeemedAt == null && !expired) {
-            RedeemVoucherButton(calendarId, dayId, onRedeemed)
+        // The phone's clock only hides the button: the rules refuse an expired voucher, or one
+        // whose month has ended (answer 61), on the server clock.
+        val now = Instant.now()
+        if (seen && surprise.type == SurpriseType.VOUCHER && surprise.redeemedAt == null) {
+            if (canRedeem(unlockAt, surprise.expiresAt, now)) {
+                RedeemVoucherButton(calendarId, dayId, onRedeemed)
+            } else if (!hasPassed(surprise.expiresAt, now)) {
+                Text("Este mes ya se cerró: el vale ya no se puede canjear.", style = MaterialTheme.typography.bodySmall)
+            }
         }
         if (surprise.type == SurpriseType.CHALLENGE) {
             HorizontalDivider()
