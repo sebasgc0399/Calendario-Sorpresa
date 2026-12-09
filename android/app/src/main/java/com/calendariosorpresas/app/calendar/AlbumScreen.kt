@@ -44,15 +44,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -65,6 +66,10 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.surprises.SurpriseType
+import com.calendariosorpresas.app.ui.almanac.PencilAsset
+import com.calendariosorpresas.app.ui.almanac.PencilPen
+import com.calendariosorpresas.app.ui.almanac.rememberPencilPaths
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -150,16 +155,19 @@ internal fun AlbumScreen(
     }
 }
 
-/** The boards' top row: the back arrow, named by [backLabel], and a small [title] in the middle. */
+/**
+ * The boards' top row: the back arrow, named by [backLabel], and a small [title]
+ * in the middle. [covered]: something lies over it, so keyboard focus skips the arrow.
+ */
 @Composable
-private fun AlbumTopBar(backLabel: String, title: String?, onBack: () -> Unit) {
+private fun AlbumTopBar(backLabel: String, title: String?, onBack: () -> Unit, covered: Boolean = false) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp),
     ) {
-        IconButton(onClick = onBack) {
+        IconButton(onClick = onBack, modifier = Modifier.focusProperties { canFocus = !covered }) {
             Icon(painter = painterResource(R.drawable.album_back), contentDescription = backLabel)
         }
         Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f)) {
@@ -179,7 +187,7 @@ private fun AlbumTopBar(backLabel: String, title: String?, onBack: () -> Unit) {
 /**
  * Every ended calendar under its month (board Album-Lista), the newest month
  * first, each with a small sheet in its builder's colors. [covered]: a month
- * lies over the list, which screen readers then skip.
+ * lies over the list, which screen readers, the keyboard and the D-pad then skip.
  */
 @Composable
 private fun AlbumList(
@@ -198,7 +206,7 @@ private fun AlbumList(
             color = colors.background,
         ) {
             Column {
-                AlbumTopBar(backLabel = "Volver al calendario", title = null, onBack = onClose)
+                AlbumTopBar(backLabel = "Volver al calendario", title = null, onBack = onClose, covered = covered)
                 LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
                     item(key = "title") {
                         Text(
@@ -223,6 +231,7 @@ private fun AlbumList(
                             AlbumCard(
                                 entry = entry,
                                 onOpen = { onOpen(entry) },
+                                covered = covered,
                                 modifier = Modifier.padding(start = 20.dp, top = if (index == 0) 0.dp else 12.dp, end = 20.dp),
                             )
                         }
@@ -250,9 +259,12 @@ private fun MonthLabel(month: YearMonth) {
     )
 }
 
-/** One ended calendar: its small sheet, its title and the side the user had. */
+/**
+ * One ended calendar: its small sheet, its title and the side the user had.
+ * [covered]: a month lies over it, so keyboard focus skips it.
+ */
 @Composable
-private fun AlbumCard(entry: AlbumEntry, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+private fun AlbumCard(entry: AlbumEntry, onOpen: () -> Unit, covered: Boolean, modifier: Modifier = Modifier) {
     val tones = LocalPalette.current.almanac
     val colors = MaterialTheme.colorScheme
     val calendar = entry.calendar
@@ -270,6 +282,7 @@ private fun AlbumCard(entry: AlbumEntry, onOpen: () -> Unit, modifier: Modifier 
             }
             .background(tones.notebook, CardShape)
             .clip(CardShape)
+            .focusProperties { canFocus = !covered }
             .clickable(role = SemanticsRole.Button, onClick = onOpen)
             .padding(start = 14.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
     ) {
@@ -352,7 +365,11 @@ private fun MonthSheet(calendar: Calendar) {
 
 /**
  * One ended month (board Album-Mes), one surface in the builder's colors: its
- * grid, every day open, the days left empty crossed when they cost an X.
+ * grid, every day open, the days left empty crossed when they cost an X, then
+ * «Lo que guardó …». The days' types ([loadDayFills]) load once the grid shows,
+ * which never waits for them: a day whose type could not be read has no glyph
+ * and counts nowhere. The summary waits for them, and is left out when the
+ * days themselves could not be read, since it could not count the empty ones.
  */
 @Composable
 private fun AlbumMonth(
@@ -372,6 +389,12 @@ private fun AlbumMonth(
             Log.w("AlbumScreen", "Could not load the days of ${calendar.id}", e)
             AlbumMonthDays(monthDays(calendar, emptyMap()), failed = true)
         }
+    }
+    // Null while the types load. An empty day holds no surprise, so it is not read.
+    // The album shows only the type: every day it holds has ended, filled or not.
+    val types by produceState<Map<String, SurpriseType>?>(null, calendar.id, month) {
+        val days = month?.days ?: return@produceState
+        value = loadDayFills(calendar.id, days.filter { it.emptyAt == null }.map { it.id }).mapValues { it.value.type }
     }
 
     CalendarioTheme(paletteId = calendar.palette) {
@@ -415,7 +438,12 @@ private fun AlbumMonth(
                                 now = now,
                                 onDayClick = { openDay = it },
                                 modifier = Modifier.padding(top = 8.dp),
+                                types = types.orEmpty(),
                             )
+                            val tallies = types?.takeUnless { loaded.failed }?.let { albumTallies(loaded.days, it) }
+                            if (!tallies.isNullOrEmpty()) {
+                                AlbumSummary(calendar.month(), tallies, Modifier.padding(top = 26.dp))
+                            }
                             if (loaded.failed) LoadNotice(Modifier.padding(top = 24.dp))
                         }
                     }
@@ -470,11 +498,12 @@ private fun LoadNotice(modifier: Modifier = Modifier) {
 /**
  * A day of the album on a torn sheet (board Album-Vacio): the band, the torn
  * pages, the day's title, [content] scrolling when it is long, and «Cerrar».
+ * The title is read once, as the sheet's heading, which screen readers reach
+ * first when it opens (no pane title besides).
  */
 @Composable
 private fun AlbumDayDialog(day: CalendarDay, onClose: () -> Unit, content: @Composable () -> Unit) {
     val special = specialDayOn(day.date)?.occasion?.title
-    val title = listOfNotNull("Día ${day.number}", special).joinToString(" · ")
     val colors = MaterialTheme.colorScheme
     val tones = LocalPalette.current.almanac
     val sheet = RoundedCornerShape(4.dp)
@@ -484,8 +513,7 @@ private fun AlbumDayDialog(day: CalendarDay, onClose: () -> Unit, content: @Comp
                 modifier = Modifier
                     .fillMaxWidth()
                     .shadow(16.dp, sheet, ambientColor = tones.shadow, spotColor = tones.shadow)
-                    .background(colors.background, sheet)
-                    .semantics { paneTitle = title },
+                    .background(colors.background, sheet),
             ) {
                 Box(
                     modifier = Modifier
@@ -529,7 +557,8 @@ private fun AlbumDayDialog(day: CalendarDay, onClose: () -> Unit, content: @Comp
 
 /**
  * "Día 7 · Navidad": an empty day's number in the muted tone, crossed with the
- * pencil ✕ when the day cost an X; a grace month's empty day is not crossed.
+ * kit's pencil ✕, whole and still, when the day cost an X; a grace month's
+ * empty day is not crossed.
  */
 @Composable
 private fun DayTitle(day: CalendarDay, special: String?) {
@@ -547,6 +576,8 @@ private fun DayTitle(day: CalendarDay, special: String?) {
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val pencil = colors.primary
+    val paths = rememberPencilPaths(PencilAsset.GRID_X)
+    val pen = remember { PencilPen() }
     Text(
         text = text,
         style = MaterialTheme.typography.headlineSmall,
@@ -560,13 +591,16 @@ private fun DayTitle(day: CalendarDay, special: String?) {
                 if (day.costAnX && drawn != null) {
                     val first = drawn.getBoundingBox(prefix.length)
                     val last = drawn.getBoundingBox(prefix.length + number.length - 1)
+                    // The board's box: the number's, 5 dp wider on each side (it may pass the text's edge).
                     val reach = 5.dp.toPx()
-                    drawPencilX(
-                        color = pencil,
-                        strokeWidth = 2.dp.toPx(),
-                        topLeft = Offset(first.left - reach, first.top),
-                        size = Size(last.right - first.left + 2 * reach, first.height),
-                    )
+                    inset(
+                        left = first.left - reach,
+                        top = first.top,
+                        right = size.width - last.right - reach,
+                        bottom = size.height - first.bottom,
+                    ) {
+                        pen.draw(this, paths, pencil) { 1f }
+                    }
                 }
             },
     )

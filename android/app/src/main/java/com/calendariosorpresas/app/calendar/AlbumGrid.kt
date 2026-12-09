@@ -1,33 +1,40 @@
 package com.calendariosorpresas.app.calendar
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.surprises.SurpriseType
+import com.calendariosorpresas.app.surprises.glyph
+import com.calendariosorpresas.app.ui.almanac.PencilAsset
+import com.calendariosorpresas.app.ui.almanac.PencilPen
+import com.calendariosorpresas.app.ui.almanac.rememberPencilPaths
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import java.time.Instant
 import java.time.format.DateTimeFormatter
@@ -50,19 +57,26 @@ private val weekdays = listOf(
 
 /**
  * What a screen reader hears for a day of the album's grid, in the board's
- * words ("7 de diciembre: quedó vacío"): its date, its occasion ([special]),
- * whether it is still closed ([locked]), and whether it was left empty.
+ * words ("1 de diciembre, abierto: un mensaje", "7 de diciembre: quedó vacío"):
+ * its date, its occasion ([special]), whether it is still closed ([locked]), and
+ * whether it was left empty or, once its [type] is known, what it held.
  */
-internal fun albumDayDescription(day: CalendarDay, special: String?, locked: Boolean): String {
+internal fun albumDayDescription(day: CalendarDay, special: String?, locked: Boolean, type: SurpriseType? = null): String {
     val name = listOfNotNull(dayFormat.format(day.date), special, if (locked) "cerrado" else null).joinToString(", ")
-    return if (day.emptyAt != null) "$name: quedó vacío" else name
+    return when {
+        day.emptyAt != null -> "$name: quedó vacío"
+        type != null && !locked -> "$name, abierto: ${spokenType(type)}"
+        else -> name
+    }
 }
 
 /**
  * One ended month's grid (board Album-Mes): ruled weeks, every day open, a
- * special day's number in the accent, and the days left empty in the muted
- * tone, crossed with the pencil ✕ when they cost an X ([CalendarDay.costAnX]):
- * a grace month's empty day shows no ✕ (front A's S25, «Sí, sin la ✕ en los dos»).
+ * special day's number in the accent, each day's type glyph under its number
+ * once [types] holds it (they load after the grid, which never waits for them),
+ * and the days left empty in the muted tone, crossed with the pencil ✕ when they
+ * cost an X ([CalendarDay.costAnX]): a grace month's empty day shows no ✕
+ * (front A's S25, «Sí, sin la ✕ en los dos»).
  */
 @Composable
 internal fun AlbumGrid(
@@ -72,6 +86,7 @@ internal fun AlbumGrid(
     now: Instant,
     onDayClick: (CalendarDay) -> Unit,
     modifier: Modifier = Modifier,
+    types: Map<String, SurpriseType> = emptyMap(),
 ) {
     val colors = MaterialTheme.colorScheme
     val rule = colors.onSurfaceVariant.copy(alpha = 0.28f)
@@ -117,7 +132,14 @@ internal fun AlbumGrid(
                                 .fillMaxHeight(),
                         ) {
                             // This check only drives the UI; the real lock lives in firestore.rules.
-                            day?.let { AlbumDayCell(it, locked = !isBuilder && it.unlockAt.isAfter(now), onClick = { onDayClick(it) }) }
+                            day?.let {
+                                AlbumDayCell(
+                                    day = it,
+                                    type = types[it.id],
+                                    locked = !isBuilder && it.unlockAt.isAfter(now),
+                                    onClick = { onDayClick(it) },
+                                )
+                            }
                         }
                     }
                 }
@@ -126,17 +148,25 @@ internal fun AlbumGrid(
     }
 }
 
+/**
+ * A day of the grid: its number and, once known, its [type]'s glyph under it
+ * (the glyph's room is kept while the type loads, so the number does not move);
+ * an empty day only its number, with the kit's pencil ✕ when it cost an X, drawn
+ * whole and still: the album shows past marks.
+ */
 @Composable
-private fun AlbumDayCell(day: CalendarDay, locked: Boolean, onClick: () -> Unit) {
+private fun AlbumDayCell(day: CalendarDay, type: SurpriseType?, locked: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val special = specialDayOn(day.date)
-    val description = albumDayDescription(day, special?.occasion?.title, locked)
+    val description = albumDayDescription(day, special?.occasion?.title, locked, type)
     val number = when {
         day.emptyAt != null || locked -> colors.onSurfaceVariant
         special != null -> colors.tertiary
         else -> colors.onBackground
     }
     val pencil = colors.primary
+    val paths = rememberPencilPaths(PencilAsset.GRID_X)
+    val pen = remember { PencilPen() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -146,39 +176,32 @@ private fun AlbumDayCell(day: CalendarDay, locked: Boolean, onClick: () -> Unit)
             .drawWithContent {
                 drawContent()
                 if (day.costAnX) {
-                    val inset = Offset(11.dp.toPx(), 9.dp.toPx())
-                    drawPencilX(
-                        color = pencil.copy(alpha = 0.9f),
-                        strokeWidth = 2.5.dp.toPx(),
-                        topLeft = inset,
-                        size = Size(size.width - 2 * inset.x, size.height - 2 * inset.y),
-                    )
+                    // The board's box: 11 dp in from the sides, 9 dp from the rules.
+                    inset(horizontal = 11.dp.toPx(), vertical = 9.dp.toPx()) {
+                        pen.draw(this, paths, pencil, alpha = 0.9f) { 1f }
+                    }
                 }
             },
     ) {
-        Text(
-            text = "${day.number}",
-            style = AlmanacType.dayNumber,
-            color = number,
-            maxLines = 1,
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.clearAndSetSemantics {},
-        )
+        ) {
+            Text(
+                text = "${day.number}",
+                style = AlmanacType.dayNumber,
+                color = number,
+                maxLines = 1,
+            )
+            if (day.emptyAt == null) {
+                val glyph = Modifier.size(12.dp)
+                if (type != null) {
+                    Icon(painter = painterResource(type.glyph), contentDescription = null, tint = pencil, modifier = glyph)
+                } else {
+                    Spacer(glyph)
+                }
+            }
+        }
     }
-}
-
-/**
- * The boards' ✕ ("M14 16 C30 32 52 58 86 84 M84 14 C62 36 40 58 16 86" on a
- * 100 by 100 box), stretched over [size] at [topLeft] as the boards stretch it.
- * A plain stroke: the pencil's grain and its drawing are the pencil kit's (T2).
- */
-internal fun DrawScope.drawPencilX(color: Color, strokeWidth: Float, topLeft: Offset, size: Size) {
-    fun x(at: Float) = topLeft.x + size.width * at / 100f
-    fun y(at: Float) = topLeft.y + size.height * at / 100f
-    val path = Path().apply {
-        moveTo(x(14f), y(16f))
-        cubicTo(x(30f), y(32f), x(52f), y(58f), x(86f), y(84f))
-        moveTo(x(84f), y(14f))
-        cubicTo(x(62f), y(36f), x(40f), y(58f), x(16f), y(86f))
-    }
-    drawPath(path, color, style = Stroke(width = strokeWidth, cap = StrokeCap.Round))
 }

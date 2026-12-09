@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.calendar
 
+import com.calendariosorpresas.app.surprises.SurpriseType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -88,6 +89,47 @@ class AlbumTest {
             albumDayDescription(day.copy(emptyAt = at(2026, 12, 8)), special = null, locked = false),
         )
         assertEquals("7 de diciembre, Navidad, cerrado", albumDayDescription(day, special = "Navidad", locked = true))
+    }
+
+    @Test
+    fun aDayWithATypeSaysItWasOpenAndWhatItHeldInTheBoardsWords() {
+        val day = CalendarDay(id = "01", number = 1, date = LocalDate.of(2026, 12, 1), unlockAt = at(2026, 12, 1))
+        assertEquals(
+            listOf(
+                "1 de diciembre, abierto: un mensaje",
+                "1 de diciembre, abierto: una foto",
+                "1 de diciembre, abierto: un vídeo",
+                "1 de diciembre, abierto: un vale",
+                "1 de diciembre, abierto: un audio",
+                "1 de diciembre, abierto: un reto",
+            ),
+            SurpriseType.entries.map { albumDayDescription(day, special = null, locked = false, type = it) },
+        )
+        val christmasEve = day.copy(id = "24", number = 24, date = LocalDate.of(2026, 12, 24))
+        assertEquals(
+            "24 de diciembre, Nochebuena, abierto: un audio",
+            albumDayDescription(christmasEve, special = "Nochebuena", locked = false, type = SurpriseType.AUDIO),
+        )
+    }
+
+    @Test
+    fun aDayWithoutATypeAnEmptyOneAndAClosedOneAreSpokenAsBefore() {
+        val day = CalendarDay(id = "07", number = 7, date = LocalDate.of(2026, 12, 7), unlockAt = at(2026, 12, 7))
+        val empty = day.copy(emptyAt = at(2026, 12, 8))
+        assertEquals("7 de diciembre", albumDayDescription(day, special = null, locked = false, type = null))
+        // An empty day held nothing, whatever type was drawn for it, in a grace month too.
+        assertEquals(
+            "7 de diciembre: quedó vacío",
+            albumDayDescription(empty, special = null, locked = false, type = SurpriseType.MESSAGE),
+        )
+        assertEquals(
+            "7 de diciembre: quedó vacío",
+            albumDayDescription(empty.copy(grace = true), special = null, locked = false, type = null),
+        )
+        assertEquals(
+            "7 de diciembre, Navidad, cerrado",
+            albumDayDescription(day, special = "Navidad", locked = true, type = SurpriseType.PHOTO),
+        )
     }
 
     @Test
