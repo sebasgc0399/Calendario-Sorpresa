@@ -74,13 +74,16 @@ keystore that signed the build is registered in the Firebase project.
 
 ```sh
 npm install
-npm run seed         # two test Christmas calendars for December 2026, one per direction
-npm run check:lock   # the date lock, checked against the cloud
+npm run seed         # pairs the test accounts; two test Christmas calendars, one per direction
+npm run check:lock   # the date lock, pairing and calendar creation, checked against the cloud
 npm run lint         # lints the scripts
 ```
 
-`npm run seed` writes two calendars for the whole December 2026 (31 days each),
-in the time zone of the machine that runs it:
+`npm run seed` first pairs the two test accounts in `couples/test-couple`, as
+the app does: the test builder invites the test recipient's email (and takes
+the 3 November birthday), and the test recipient joins. Then it writes two
+calendars of that couple for the whole December 2026 (31 days each), in the time
+zone of the machine that runs it, counting down to the 24th:
 
 - `calendars/christmas-2026-test`: the test builder builds it for the test
   recipient. Days 1 to 24 hold a test surprise; days 25 to 31 are empty, for the
@@ -91,30 +94,44 @@ in the time zone of the machine that runs it:
   swapped (the test recipient builds it for the test builder), with a few
   surprises (days 1, 4, 8, 15 and 24).
 
-`npm run check:lock` signs in with the test accounts and checks that a signed-out
-user is denied, that the recipient reads an unlocked day but not a locked one,
-and that the builder reads every day. It only picks days of
-`christmas-2026-test` that hold a surprise. It also checks the "seen" mark and
-the reactions:
+`npm run check:lock` signs in with the test accounts and checks:
 
-- A locked day has no mark, and the recipient cannot create one.
-- The recipient marks an unlocked day seen. The mark is written once and never
+- The lock: a signed-out user is denied, the recipient reads an unlocked day but
+  not a locked one, and the builder reads every day. It only picks days of
+  `christmas-2026-test` that hold a surprise.
+- The "seen" mark and the reactions:
+  - A locked day has no mark, and the recipient cannot create one.
+  - The recipient marks an unlocked day seen. The mark is written once and never
   deleted, so each run marks the next unlocked day without one (SKIP once
   every unlocked day has a mark).
-- On the first unlocked day, a text reaction of 99 or 201 characters is denied,
+  - On the first unlocked day, a text reaction of 99 or 201 characters is denied,
   and texts of 100 and 200 characters, 200 `ñ`, 100 emoji and the family
   emoji are allowed: their code points, UTF-16 units and UTF-8 bytes differ, so
   they show which unit the rules' `size()` counts. Every run ends that reaction
   with the same 200-character text.
-- The builder cannot send the reaction the recipient was just allowed, and
+  - The builder cannot send the reaction the recipient was just allowed, and
   cannot mark seen an unlocked day the recipient could mark.
-- The builder can write a surprise's stored type again but cannot change it.
+- The surprise type: the builder can write a surprise's stored type again but
+  cannot change it.
+- Pairing: a member reads their couple but cannot add a third member; the
+  invitee finds the invitations to their email with the app's query; an
+  invitation cannot claim another email as its sender; nobody else reads or
+  joins an invitation to another email.
+- Creation: a calendar needs a complete couple of its builder and its
+  recipient (not without a couple, not for someone else, not for themself, not
+  through an invitation still waiting).
 
 A last section checks Storage on the test photos (it only reads): the recipient
 downloads the photo of day 1, but cannot download the photo of day 24 nor get
 a download link to it before its date, and the builder downloads it. After
 December 24 no test photo is locked, and that part prints SKIP.
 
+The seen mark, reaction and type checks leave their writes on the test calendar,
+as described above. The pairing and creation checks write a few documents and
+delete them at the end.
+
+Deploy the rules before seeding: the seed and the app need the `couples` rules,
+and the seed's test photos need the Storage rules.
 Right after the first deploy on a new Firestore database, the rules can take
 several minutes to apply everywhere: the seed may fail with `permission-denied`
 or stop halfway. Wait and run it again; it overwrites what it wrote.
@@ -122,8 +139,9 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 ## Data model
 
 | Path                               | Fields                                                                                        | Who reads                                 |
-| ---------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids; optional timeZone, palette | both members                              |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `couples/{id}`                     | memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt                              | both members; the invitee                 |
+| `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette    | both members                              |
 | `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                              | both members, always (the grid)           |
 | `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body; optional media, redeemedAt                                       | builder always; recipient from `unlockAt` |
 | `calendars/{id}/opens/{dayId}`     | seenAt, reaction (`emoji` or `text`, with `at`)                                               | both members                              |
@@ -131,11 +149,30 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 Days and surprises are separate because Firestore rules are not filters: the grid
 must read every day, while the surprise content stays locked.
 
+- Pairing (`couples`): a user types the partner's Google email; the app stores
+  it in lowercase in `invitedEmail`, with `memberUids` holding only the
+  creator. When the partner signs in, the app shows the invitation and they
+  join with one tap, adding their own uid. Only a verified email can invite or
+  join (the `@example.com` test accounts are the one exception), and two members
+  at most.
+  `inviterBirthday` is the creator's birthday, `--11-03` or `--04-07`
+  (`java.time.MonthDay`); the one who joins has the other one.
+- Creating calendars: once paired, each phone creates the calendars its user
+  builds, for the next time each occasion month comes: Christmas (December, with
+  the 4 December anniversary inside), Valentine's Day (February) and the July
+  anniversary for both, and the partner's birthday month only for the one who is
+  not having the birthday. Each gets all its day documents. The rules accept a
+  calendar only when `coupleId` names a complete couple of its builder and its
+  recipient, and an update cannot change it. If one occasion fails, the others
+  are still created.
+
 - `occasion`: `christmas`, `valentines`, `anniversary` or `birthday`
   (`calendar/Occasions.kt`). A calendar covers the whole month of its
-  `targetDate`, and the app counts down to that date.
-- `timeZone`: an IANA id such as `Europe/Madrid`. Days open at midnight in that
-  zone; the app falls back to the phone's zone when it is missing.
+  `targetDate`, and the app counts down to that date. Christmas counts down to
+  the 24th (`CHRISTMAS_DATE`).
+- `timeZone`: an IANA id such as `Europe/Madrid`, the builder's zone when the
+  calendar was created. Each day's `unlockAt` is local midnight of its date in
+  that zone; the app falls back to the phone's zone when the field is missing.
 - `palette`: the id of the colors the builder picked (front C).
 - `dayId`: the two-digit day number, `01` to `31`. The grid shows every day of the
   month, even one without a day document.
@@ -172,12 +209,6 @@ Files in Storage (`storage.rules`), behind the same lock as the surprise:
 Limits: photos up to 10 MB (JPEG, PNG or WebP), videos up to 200 MB (MP4),
 audio up to 50 MB. The surprise's `media.path` names the current file, so a
 file uploaded outside the app never replaces what the recipient sees.
-- `opens/{dayId}` is written only by the recipient, and only from the
-  surprise's `unlockAt`: `seenAt` (server time) once, when the recipient first
-  opens a filled surprise, then `reaction`, an `emoji` or a `text` of 100 to
-  200 characters, with `at` (server time). The reaction can be changed later;
-  `seenAt` cannot, and nothing deletes the document. Its create ("seen") and
-  its updates (reaction) are what notify the builder.
 
 ## Deploy
 

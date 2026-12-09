@@ -1,30 +1,48 @@
-// Checks the date lock against the cloud Firestore with the test accounts.
-// Run `npm run seed` first. Exits with 1 if any check fails.
-// Its writes stay on the test calendar: each run marks one more unlocked day
-// seen (until every unlocked day has a mark), rewrites the reaction of the
-// first unlocked day and always ends it with the same 200-character text, and
-// rewrites the type of the first surprise with the type it already has. The
-// Storage section at the end only reads.
+// Checks the security rules against the cloud Firestore with the test accounts:
+// the date lock, the "seen" mark and the reactions, the surprise type, pairing,
+// and that a builder can create a calendar only for their partner. Run
+// `npm run seed` first. Exits with 1 if any check fails.
+// The lock, mark, reaction and type writes stay on the test calendar: each run
+// marks one more unlocked day seen (until every unlocked day has a mark),
+// rewrites the reaction of the first unlocked day and always ends it with the
+// same 200-character text, and rewrites the type of the first surprise with the
+// type it already has. The pairing and creation checks write a few documents
+// and delete them at the end. The Storage section at the end only reads: the
+// test photos the seed put in Storage follow the same lock.
 import { deleteApp, initializeApp } from 'firebase/app'
-import { getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth'
+import { getAuth } from 'firebase/auth'
 import {
+  Timestamp,
+  arrayUnion,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
   getFirestore,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore'
-import { TEST_CALENDAR_ID, TEST_LAST_SURPRISE_DAY, firebaseConfig, requireEnv } from './cloud.mjs'
 import { getBytes, getDownloadURL, getStorage, ref as storageRef } from 'firebase/storage'
-import { TEST_PHOTO_DAYS, storageBucket, testPhotoPath } from './cloud.mjs'
+import {
+  TEST_CALENDAR_ID,
+  TEST_COUPLE_ID,
+  TEST_LAST_SURPRISE_DAY,
+  TEST_PHOTO_DAYS,
+  firebaseConfig,
+  signInAs,
+  storageBucket,
+  testPhotoPath,
+} from './cloud.mjs'
 
 const app = initializeApp(firebaseConfig())
 const auth = getAuth(app)
 const db = getFirestore(app)
 const calendarPath = `calendars/${TEST_CALENDAR_ID}`
+const couplePath = `couples/${TEST_COUPLE_ID}`
 const results = []
 const skipped = []
 
@@ -49,6 +67,18 @@ async function expectWrite(label, write, expected) {
   }
 }
 
+// A query is judged like a write: only a rules denial counts as denied.
+const expectQuery = (label, q, expected) => expectWrite(label, () => getDocs(q), expected)
+
+// Cleanup only: a document a check should not have created may be left behind.
+async function deleteIfAllowed(ref) {
+  try {
+    await deleteDoc(ref)
+  } catch (error) {
+    if (error.code !== 'permission-denied' && error.code !== 'not-found') throw error
+  }
+}
+
 const opensRef = (day) => doc(db, calendarPath, 'opens', day.id)
 const surpriseRef = (day) => doc(db, calendarPath, 'surprises', day.id)
 const hasMark = async (day) => (await getDoc(opensRef(day))).exists()
@@ -66,9 +96,12 @@ const ENYE_TEXT = 'ñ'.repeat(200)
 const EMOJI_TEXT = '\u{1F600}'.repeat(100)
 const FAMILY_EMOJI = '\u{1F468}‍\u{1F469}‍\u{1F467}‍\u{1F466}'
 
+// Signed out.
 await expectRead('without signing in, the calendar is denied', calendarPath, 'denied')
+await expectRead('without signing in, the test couple is denied', couplePath, 'denied')
 
-await signInWithEmailAndPassword(auth, requireEnv('TEST_RECIPIENT_EMAIL'), requireEnv('TEST_RECIPIENT_PASSWORD'))
+// As the test recipient: the lock, the seen mark, the reactions, their couple.
+const recipientUid = await signInAs(auth, 'TEST_RECIPIENT')
 const days = await getDocs(collection(db, calendarPath, 'days'))
 const now = Date.now()
 // Only the days that hold a surprise prove the lock: reading a missing surprise
@@ -113,10 +146,23 @@ if (openDay) {
   await react('sends a 200-character text to', textReaction('a'.repeat(200)), 'allowed')
 }
 
-if (lockedDay || openDay) {
-  await signOut(auth)
-  await signInWithEmailAndPassword(auth, requireEnv('TEST_BUILDER_EMAIL'), requireEnv('TEST_BUILDER_PASSWORD'))
-}
+// Pairing: the test recipient joined the test couple in the seed.
+await expectRead('the recipient reads their couple', couplePath, 'allowed')
+// The query the app runs to find an invitation (CoupleRepository.invitesFor).
+// The app reads a denial as "no invitation", so a denial would stall pairing.
+await expectQuery(
+  'the recipient finds the invitations to their email with the app\'s query',
+  query(collection(db, 'couples'), where('invitedEmail', '==', auth.currentUser.email.toLowerCase())),
+  'allowed',
+)
+await expectWrite(
+  'the recipient cannot add a third member to their couple',
+  () => updateDoc(doc(db, couplePath), { memberUids: arrayUnion('someone-else') }),
+  'denied',
+)
+
+// As the test builder: the lock, who may write the mark, the type, invitations.
+const builderUid = await signInAs(auth, 'TEST_BUILDER')
 if (lockedDay) {
   await expectRead(`the builder opens day ${lockedDay.data().number} before its date`, `${calendarPath}/surprises/${lockedDay.id}`, 'allowed')
 }
@@ -145,6 +191,82 @@ if (typedDay) {
   await expectWrite(`the builder cannot change the type of day ${number} to ${other}`, () => updateDoc(surpriseRef(typedDay), { type: other }), 'denied')
 }
 
+// Pairing: an invitation to an address no account can prove, so nobody can
+// claim it during a run (.invalid, reserved by RFC 2606, gets no mail to verify,
+// and it is not one of the example.com test addresses), and one in someone
+// else's name.
+const NOBODY_EMAIL = 'nadie@example.invalid'
+const pending = doc(collection(db, 'couples'))
+const forged = doc(collection(db, 'couples'))
+// The calendars the creation checks may write, deleted at the end.
+const created = []
+try {
+  await expectWrite(
+    'the builder invites an email',
+    () => setDoc(pending, {
+      memberUids: [builderUid],
+      createdBy: builderUid,
+      inviterEmail: auth.currentUser.email,
+      invitedEmail: NOBODY_EMAIL,
+      createdAt: serverTimestamp(),
+    }),
+    'allowed',
+  )
+  await expectWrite(
+    'the builder cannot invite in the name of another email',
+    () => setDoc(forged, {
+      memberUids: [builderUid],
+      createdBy: builderUid,
+      inviterEmail: 'otra@example.com',
+      invitedEmail: NOBODY_EMAIL,
+    }),
+    'denied',
+  )
+
+  // As the test recipient again: someone else's invitation, and creating calendars.
+  await signInAs(auth, 'TEST_RECIPIENT')
+  await expectRead('the recipient cannot read an invitation to another email', `couples/${pending.id}`, 'denied')
+  await expectWrite(
+    'the recipient cannot join an invitation to another email',
+    () => updateDoc(pending, { memberUids: arrayUnion(recipientUid) }),
+    'denied',
+  )
+
+  // Creation: the test recipient builds calendars for the test builder.
+  const calendarFor = (recipient, coupleId) => ({
+    occasion: 'christmas',
+    title: 'check:lock',
+    targetDate: Timestamp.now(),
+    builderUid: recipientUid,
+    recipientUid: recipient,
+    memberUids: [recipientUid, recipient],
+    ...(coupleId ? { coupleId } : {}),
+  })
+  async function expectCreate(label, data, expected) {
+    const ref = doc(collection(db, 'calendars'))
+    created.push(ref)
+    await expectWrite(label, () => setDoc(ref, data), expected)
+  }
+  await expectCreate('the recipient cannot create a calendar without a couple', calendarFor(builderUid), 'denied')
+  await expectCreate('the recipient cannot create a calendar for someone else', calendarFor('not-a-partner', TEST_COUPLE_ID), 'denied')
+  await expectCreate('the recipient cannot create a calendar for themself', calendarFor(recipientUid, TEST_COUPLE_ID), 'denied')
+  await expectCreate(
+    'the recipient cannot create a calendar through a couple their partner has not joined',
+    calendarFor(builderUid, pending.id),
+    'denied',
+  )
+  await expectCreate('the recipient creates a calendar for their partner', calendarFor(builderUid, TEST_COUPLE_ID), 'allowed')
+} finally {
+  // Cleanup, even when a check above throws: a calendar left behind would show
+  // in the test accounts' month. Each temporary document is deleted by the
+  // account that may delete it.
+  if (auth.currentUser?.uid !== recipientUid) await signInAs(auth, 'TEST_RECIPIENT')
+  for (const ref of created) await deleteIfAllowed(ref)
+  await signInAs(auth, 'TEST_BUILDER')
+  await deleteIfAllowed(pending)
+  await deleteIfAllowed(forged)
+}
+
 // Storage: a day's files follow the same lock (storage.rules). The seed puts a
 // test photo behind TEST_PHOTO_DAYS; this section only reads.
 const storage = getStorage(app, storageBucket())
@@ -159,12 +281,8 @@ async function expectDownload(label, download, expected) {
   }
 }
 
-async function signInAs(account) {
-  await signOut(auth)
-  await signInWithEmailAndPassword(auth, requireEnv(`${account}_EMAIL`), requireEnv(`${account}_PASSWORD`))
-}
-
-await signInAs('TEST_RECIPIENT')
+// As the test recipient: the open photo, and the locked one with both ways the app reads a file.
+await signInAs(auth, 'TEST_RECIPIENT')
 const photoDays = []
 for (const number of TEST_PHOTO_DAYS) {
   const day = await getDoc(doc(db, calendarPath, 'days', String(number).padStart(2, '0')))
@@ -180,7 +298,8 @@ if (lockedPhoto) {
   await expectDownload(`the recipient cannot download the photo of day ${number} before its date`, () => getBytes(lockedPhoto.photo), 'denied')
   // The app streams video and audio from a download link, so the link is locked too.
   await expectDownload(`the recipient cannot get a link to the photo of day ${number} before its date`, () => getDownloadURL(lockedPhoto.photo), 'denied')
-  await signInAs('TEST_BUILDER')
+  // As the test builder: their own file, before its date.
+  await signInAs(auth, 'TEST_BUILDER')
   await expectDownload(`the builder downloads the photo of day ${number} before its date`, () => getBytes(lockedPhoto.photo), 'allowed')
 } else {
   skipped.push('the Storage lock before a date: no test photo day is still locked')
