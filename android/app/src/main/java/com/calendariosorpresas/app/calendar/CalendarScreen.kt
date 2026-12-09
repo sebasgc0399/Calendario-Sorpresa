@@ -44,6 +44,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.SignOutButton
 import com.calendariosorpresas.app.couple.CoupleSetup
+import com.calendariosorpresas.app.couple.LedgerPanel
+import com.calendariosorpresas.app.couple.rememberLedger
 import com.calendariosorpresas.app.surprises.SurpriseDialog
 import com.calendariosorpresas.app.ui.PaletteAction
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
@@ -113,6 +115,22 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val current = role?.let { shown[it] }
     val paletteId = current?.calendar?.let { chosenPalettes[it.id] ?: it.palette }
 
+    // The third X (answers 27-28): a member who owes cannot open a day they have
+    // not seen yet. firestore.rules enforce it; this only explains a tap.
+    val ledger = rememberLedger(user.uid, reloads)
+    val owesDebt = ledger?.owes(user.uid) == true
+    val openingCalendarId = current?.calendar?.id?.takeIf { role == Role.RECIPIENT && owesDebt }
+    val seenDayIds by produceState<Set<String>?>(null, openingCalendarId) {
+        value = openingCalendarId?.let { id ->
+            try {
+                loadSeenDayIds(id)
+            } catch (e: FirebaseFirestoreException) {
+                Log.w("CalendarScreen", "Could not load the seen days", e)
+                emptySet()
+            }
+        }
+    }
+
     // The shown calendar's colors, chosen by its builder, for both members
     // (requirement 8); the Surface paints its background and text color.
     CalendarioTheme(paletteId = paletteId) {
@@ -157,6 +175,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                 onPaletteChange = { chosenPalettes = chosenPalettes + (current.calendar.id to it) },
                             )
                         }
+                ledger?.let { LedgerPanel(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 8.dp)) }
                 MonthGrid(
                     loaded = current,
                     isBuilder = isBuilder,
@@ -165,6 +184,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                         if (locked) {
                             val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
                             notice = "El día ${day.number} se abre el $opens."
+                        } else if (openingCalendarId != null && seenDayIds?.contains(day.id) != true) {
+                            notice = "El día ${day.number} está bloqueado por la deuda: se abre cuando tu pareja toque «Ya me pagó»."
                         } else {
                             notice = null
                             openDay = OpenDay(current.calendar.id, day, isBuilder)

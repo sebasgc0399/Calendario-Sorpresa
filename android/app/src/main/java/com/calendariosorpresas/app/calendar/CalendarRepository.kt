@@ -106,6 +106,22 @@ suspend fun loadStoredDays(calendar: Calendar): Map<Int, StoredDay> =
 suspend fun loadMonth(calendar: Calendar): List<CalendarDay> = monthDays(calendar, loadStoredDays(calendar))
 
 /**
+ * The ids of the days of [calendarId] the recipient has seen: those with a seen
+ * mark in `opens`. A member who owes their partner can still open only these.
+ *
+ * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when
+ * Firestore fails.
+ */
+suspend fun loadSeenDayIds(calendarId: String): Set<String> =
+    FirebaseFirestore.getInstance()
+        .collection("calendars").document(calendarId).collection("opens")
+        .get()
+        .await()
+        .documents
+        .map { it.id }
+        .toSet()
+
+/**
  * For each role the user has, the calendar to show now (see [currentAt]) with
  * its whole month. A role without calendars is absent from the map.
  *
