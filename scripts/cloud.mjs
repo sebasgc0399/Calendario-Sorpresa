@@ -1,5 +1,5 @@
-// Shared by the scripts that talk to the cloud project. They read the same
-// .env.local the app uses, plus the test accounts (see the README).
+// Shared by the scripts that talk to the cloud project. They read the Firebase
+// web app config and the test accounts from .env.local (see the README).
 try {
   process.loadEnvFile(new URL('../.env.local', import.meta.url))
 } catch (error) {
@@ -19,10 +19,10 @@ export function requireEnv(name) {
 
 export function firebaseConfig() {
   return {
-    apiKey: requireEnv('VITE_FIREBASE_API_KEY'),
-    authDomain: requireEnv('VITE_FIREBASE_AUTH_DOMAIN'),
-    projectId: requireEnv('VITE_FIREBASE_PROJECT_ID'),
-    appId: requireEnv('VITE_FIREBASE_APP_ID'),
+    apiKey: requireEnv('FIREBASE_API_KEY'),
+    authDomain: requireEnv('FIREBASE_AUTH_DOMAIN'),
+    projectId: requireEnv('FIREBASE_PROJECT_ID'),
+    appId: requireEnv('FIREBASE_APP_ID'),
   }
 }
 

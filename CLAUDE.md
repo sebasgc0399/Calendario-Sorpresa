@@ -92,7 +92,8 @@ The user chooses the stack: propose changes, never make them on your own.
 
 - Frontend: a native Android app in Kotlin with Jetpack Compose, in `android/`
   (decided 2026-12-08: "si, pasemos el frontend a Kotlin"). The web frontend
-  (`src/`, Vite, PWA) is being replaced; see `odd/tasks/kotlin-frontend.md`.
+  (Vite, React, PWA) was removed in T5 of `odd/tasks/kotlin-frontend.md`; it
+  stays in git history.
 - Backend: Firebase. Auth and Firestore; Storage and Cloud Functions when a
   feature needs them (the project is on the Blaze plan).
 - Notifications (requirements 1, 4 and 7), decided 2026-12-08 ("vale hagamoslo
@@ -145,8 +146,8 @@ The user chooses the stack: propose changes, never make them on your own.
   accounts, whose form shows only in debug builds.
 - `npm run seed` loads `calendars/christmas-2026-test` (24 days; requirement 3
   asks for the whole month) and `npm run check:lock` proves the lock. Both use
-  the Firebase JS SDK through the rules, with the `TEST_*` accounts in
-  `.env.local`, so a Firebase web app config stays in `.env.local` for them.
+  the Firebase JS SDK through the rules, with a web app config (`FIREBASE_*`)
+  and the `TEST_*` accounts in `.env.local`.
 
 ## Working agreement
 
@@ -194,5 +195,6 @@ The user chooses the stack: propose changes, never make them on your own.
 - Firebase project `calendario-sorpresa`: the Android app is registered with
   the debug SHA-1, and Google and Email/Password are enabled. Still pending:
   `.env.local`, the test accounts, the rules deploy, the seed, the first
-  `check:lock` run and running the app on a phone; then T5 (remove the web).
+  `check:lock` run and running the app on a phone. The web frontend is gone
+  (T5).
 - The partner answered questions 1-26; two points remain open (see above).

@@ -4,30 +4,39 @@ A private gift calendar for two people: one builds it, the other opens one
 surprise per day. Each day stays locked until its date, enforced by Firestore
 security rules with the server clock.
 
-Stack: Vite + React + TypeScript as a PWA, Firebase (Auth, Firestore; Storage
-and Cloud Functions when a feature needs them), Firebase Hosting, Vitest.
+Stack: a native Android app in Kotlin with Jetpack Compose (`android/`), and
+Firebase as the backend (Auth, Firestore; Storage and Cloud Functions when a
+feature needs them). Node scripts in `scripts/` seed test data and prove the
+lock.
 
 There are no emulators: development, the seed and the lock check all run
 against the cloud project.
 
 ## Set up the Firebase project
 
-1. Create the Firebase project and a web app in it, and enable two sign-in
-   providers in Authentication: Google, for the two real users, and
-   Email/Password, only for the test accounts.
-2. Create two Email/Password test accounts by hand in Authentication (one
-   builds, one opens). The seed and the lock check run in Node and cannot use
-   Google sign-in. The app shows their email form only in development; a
-   production build shows only "Entrar con Google".
-3. Create `.env.local` in the repo root (ignored by git). The `VITE_*` values are
-   the web app config from Project settings > Your apps; the `TEST_*` values are
-   only read by the scripts and never reach the app bundle:
+1. In Authentication, enable two sign-in providers: Google, for the two real
+   users, and Email/Password, only for the test accounts.
+2. Register the Android app (Project settings > Your apps) with the package
+   name `com.calendariosorpresas.app` and the SHA-1 of the debug keystore:
 
    ```sh
-   VITE_FIREBASE_API_KEY=...
-   VITE_FIREBASE_AUTH_DOMAIN=...
-   VITE_FIREBASE_PROJECT_ID=...
-   VITE_FIREBASE_APP_ID=...
+   keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android
+   ```
+
+   Download `google-services.json` after adding the SHA-1 and enabling Google,
+   so it includes the Android OAuth client, and save it as
+   `android/app/google-services.json` (ignored by git).
+3. Create two Email/Password test accounts by hand in Authentication (one
+   builds, one opens). The debug build shows their sign-in form; a release
+   build shows only "Entrar con Google".
+4. Register a web app in the same project: the scripts use the Firebase JS SDK
+   and read its config. Create `.env.local` in the repo root (ignored by git):
+
+   ```sh
+   FIREBASE_API_KEY=...
+   FIREBASE_AUTH_DOMAIN=...
+   FIREBASE_PROJECT_ID=...
+   FIREBASE_APP_ID=...
 
    TEST_BUILDER_EMAIL=...
    TEST_BUILDER_PASSWORD=...
@@ -35,30 +44,39 @@ against the cloud project.
    TEST_RECIPIENT_PASSWORD=...
    ```
 
-4. Point the Firebase CLI at the project with `firebase use --add`, then deploy
+5. Point the Firebase CLI at the project with `firebase use --add`, then deploy
    the rules: `firebase deploy --only firestore:rules`.
 
-## Run
+Never put a Firebase Admin SDK service account key (`*-firebase-adminsdk-*.json`)
+in the repo: the app does not need one, and the scripts go through the rules on
+purpose.
+
+## Build and run the app
+
+Open `android/` in Android Studio, or build from the command line with the JDK
+that ships with Android Studio:
+
+```sh
+cd android
+./gradlew :app:assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:installDebug    # with a phone connected and USB debugging on
+```
+
+Google sign-in uses Credential Manager and works only when the SHA-1 of the
+keystore that signed the build is registered in the Firebase project.
+
+## Seed and lock check
 
 ```sh
 npm install
 npm run seed         # a 24-day test Christmas calendar (calendars/christmas-2026-test)
 npm run check:lock   # the date lock, checked against the cloud
-npm run dev          # the app on http://localhost:5173
+npm run lint         # lints the scripts
 ```
 
 `npm run check:lock` signs in with the test accounts and checks that a signed-out
 user is denied, that the recipient reads an unlocked day but not a locked one,
 and that the builder reads every day.
-
-## Google sign-in
-
-The app uses `signInWithPopup`. It works on `localhost` and on the Firebase
-Hosting domains, which Authentication allows by default (see Authentication >
-Settings > Authorized domains). If the popup fails on the installed phone app,
-switch to `signInWithRedirect` following Firebase's "Best practices for using
-redirect sign-ins": on a `*.web.app` or custom domain, `authDomain` must be the
-domain that serves the app.
 
 ## Data model
 
@@ -74,6 +92,5 @@ must read every day, while the surprise content stays locked.
 ## Deploy
 
 ```sh
-npm run build
-firebase deploy --only firestore:rules,hosting
+firebase deploy --only firestore:rules
 ```
