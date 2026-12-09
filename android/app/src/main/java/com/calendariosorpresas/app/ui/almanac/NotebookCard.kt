@@ -11,10 +11,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
@@ -85,9 +87,17 @@ fun XCard(mine: Long, theirs: Long, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * One member's X. A count above zero is in primary; on the dark palettes,
+ * whose primary is nearly as light as their ink (1.1 to 1.7:1), it is also
+ * circled in pencil, so it does not rest on color alone.
+ */
 @Composable
 private fun XCount(who: String, count: Long, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
+    val circled = count > 0 && LocalPalette.current.isDark
+    val circle = rememberPencilPaths(PencilAsset.TODAY_CIRCLE)
+    val pen = remember { PencilPen() }
     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = modifier) {
         Text(
             text = who,
@@ -99,7 +109,15 @@ private fun XCount(who: String, count: Long, modifier: Modifier) {
             text = "$count",
             style = AlmanacType.xCount,
             color = if (count > 0) colors.primary else colors.onSurface,
-            modifier = Modifier.alignByBaseline(),
+            modifier = Modifier
+                .alignByBaseline()
+                .drawBehind {
+                    if (!circled) return@drawBehind
+                    // Around the number, past its 24-high line, without moving the notebook's rules.
+                    val side = 7.dp.toPx()
+                    val edge = 1.dp.toPx()
+                    inset(-side, -edge, -side, -edge) { pen.draw(this, circle, colors.primary, 0.92f) { 1f } }
+                },
         )
     }
 }

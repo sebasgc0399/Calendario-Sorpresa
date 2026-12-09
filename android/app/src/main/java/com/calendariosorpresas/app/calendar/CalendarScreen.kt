@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.SignOutButton
 import com.calendariosorpresas.app.couple.CoupleSetup
+import com.calendariosorpresas.app.couple.DebtCard
 import com.calendariosorpresas.app.couple.LedgerPanel
 import com.calendariosorpresas.app.couple.buildBlockedNotice
 import com.calendariosorpresas.app.couple.rememberLedger
@@ -225,6 +226,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                 onPaletteChange = { chosenPalettes = chosenPalettes + (current.calendar.id to it) },
                             )
                         }
+                ledger?.let { DebtCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 8.dp)) }
                 ledger?.let { LedgerPanel(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 8.dp)) }
                 MonthGrid(
                     loaded = current,
