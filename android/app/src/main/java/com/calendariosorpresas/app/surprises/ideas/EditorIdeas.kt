@@ -140,8 +140,13 @@ class EditorIdeasState internal constructor(
                 val count = requestOtherIdeas(calendarId, dayId, type)
                 update { it.onCallReturned(count, nowMs()) }
             } catch (e: IdeasCallFailed) {
+                if (e.failure == IdeasFailure.MISSING) {
+                    // No AI here: the list goes, with no line blaming the connection.
+                    available = false
+                    request = null
+                    return@launch
+                }
                 if (e.failure == IdeasFailure.CAP) OtherIdeasCap.reached(today)
-                if (e.failure == IdeasFailure.MISSING) available = false
                 update { it.onCallFailed(e.failure) }
             }
         }
