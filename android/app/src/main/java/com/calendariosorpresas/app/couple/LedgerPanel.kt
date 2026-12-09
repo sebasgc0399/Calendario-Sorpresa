@@ -44,6 +44,25 @@ private val pesos = NumberFormat.getIntegerInstance(Locale.forLanguageTag("es-CO
 /** "$50.000", the way the couple writes pesos. */
 fun formatPesos(amount: Long): String = "$" + pesos.format(amount)
 
+private fun owedText(amount: Long?): String =
+    amount?.let { "Le debes ${formatPesos(it)} a tu pareja" } ?: "Le debes a tu pareja"
+
+private const val NO_PARTNER_ACCOUNT = "Tu pareja aún no anotó su cuenta para recibir el pago."
+
+/**
+ * Why a member who owes cannot build ("no puede armar ni abrir, hasta pagar",
+ * answer 45), for the calendar screen to show when they tap a day of the
+ * calendar they build: what they owe and where to pay it.
+ */
+fun buildBlockedNotice(ledger: Ledger, uid: String): String {
+    val account = ledger.partnerOf(uid)?.let { ledger.payAccounts[it] }
+    return listOf(
+        owedText(ledger.amountOwedBy(uid)) + (account?.let { " (págale a: $it)." } ?: "."),
+        if (account == null) NO_PARTNER_ACCOUNT else null,
+        "Hasta que toque «Ya me pagó», no puedes armar días.",
+    ).filterNotNull().joinToString(" ")
+}
+
 /**
  * The ledger of the user's complete couple, kept up to date while shown; null
  * while it loads or when the user is not paired. [reloadKey] looks for the
@@ -109,7 +128,7 @@ fun LedgerPanel(uid: String, ledger: Ledger, modifier: Modifier = Modifier) {
                     .weight(1f)
                     .semantics {
                         contentDescription =
-                            "Tienes $mine X y tu pareja $theirs. A la tercera X se debe el monto a la pareja."
+                            "Tienes $mine X y tu pareja $theirs. Cada tres X se debe el monto a la pareja."
                     },
             )
             TextButton(onClick = { editing = true }) { Text("Cuenta y monto") }
@@ -128,7 +147,7 @@ fun LedgerPanel(uid: String, ledger: Ledger, modifier: Modifier = Modifier) {
         AlertDialog(
             onDismissRequest = { confirming = false },
             title = { Text("¿Tu pareja ya te pagó?") },
-            text = { Text("Confirma solo si ya recibiste $amount. Sus X vuelven a cero y puede abrir días otra vez.") },
+            text = { Text("Confirma solo si ya recibiste $amount. Sus X vuelven a cero y puede volver a armar y abrir días.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirming = false
@@ -164,16 +183,11 @@ private fun DebtBanner(amount: Long?, partnerAccount: String?) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = amount?.let { "Le debes ${formatPesos(it)} a tu pareja" } ?: "Le debes a tu pareja",
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                text = partnerAccount?.let { "Págale a: $it" }
-                    ?: "Tu pareja aún no anotó su cuenta para recibir el pago.",
-            )
+            Text(text = owedText(amount), style = MaterialTheme.typography.titleMedium)
+            Text(text = partnerAccount?.let { "Págale a: $it" } ?: NO_PARTNER_ACCOUNT)
             if (amount == null) Text("Todavía no anotan el monto: pónganlo en «Cuenta y monto».")
-            Text("No puedes abrir días nuevos hasta que tu pareja toque «Ya me pagó».")
+            Text("No puedes armar ni abrir días hasta que tu pareja toque «Ya me pagó».")
+            Text("Mientras tanto, cada día que quede vacío te suma otra X, y cada tres X la deuda crece.")
         }
     }
 }
@@ -219,7 +233,10 @@ private fun LedgerSettingsDialog(uid: String, ledger: Ledger, onDone: () -> Unit
         title = { Text("Cuenta y monto") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Cada día que queda vacío suma una X a quien arma. A la tercera X, debe este monto a su pareja.")
+                Text(
+                    "Cada día que queda vacío suma una X a quien arma. A la tercera X debe este monto a su pareja, " +
+                        "y cada tres X más se le suma otra vez, hasta que pague.",
+                )
                 OutlinedTextField(
                     value = account,
                     onValueChange = { account = it.take(MAX_ACCOUNT_LENGTH) },
@@ -232,7 +249,7 @@ private fun LedgerSettingsDialog(uid: String, ledger: Ledger, onDone: () -> Unit
                     value = amount,
                     onValueChange = { typed -> amount = typed.filter(Char::isDigit).take(9) },
                     label = { Text("Monto, en pesos") },
-                    supportingText = { Text("Lo pueden cambiar los dos; una deuda ya abierta guarda el suyo") },
+                    supportingText = { Text("Lo pueden cambiar los dos; cuenta desde la próxima tercera X") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     enabled = !saving,

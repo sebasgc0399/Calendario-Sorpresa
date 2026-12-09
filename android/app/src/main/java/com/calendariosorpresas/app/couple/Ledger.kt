@@ -20,7 +20,11 @@ const val MAX_ACCOUNT_LENGTH = 100
 /** The largest amount the rules accept, in pesos. */
 const val MAX_DEBT_AMOUNT = 100_000_000L
 
-/** One member's open debt, opened by the server at their third X (answers 27-28). */
+/**
+ * One member's open debt, opened by the server at their third X (answers 27-28).
+ * The X keep adding while it is open, and every three more add the amount
+ * again to [amount] ("se van sumando", answer 44).
+ */
 data class Debt(val amount: Long?, val since: Instant?)
 
 /**
@@ -29,7 +33,7 @@ data class Debt(val amount: Long?, val since: Instant?)
  * as a builder, and each member's open debt. Only the server writes [xCounts]
  * and [debts]; the one client write to them is the creditor's "Ya me pagó"
  * ([clearPartnerDebt]). The rules also keep a debtor from opening a day they
- * have not seen yet.
+ * have not seen yet and from building (answer 45).
  */
 data class Ledger(
     val coupleId: String,
@@ -45,8 +49,13 @@ data class Ledger(
 
     fun xCount(uid: String): Long = xCounts[uid] ?: 0
 
-    /** What [uid] owes: the amount stored with the debt, else the current one. */
-    fun amountOwedBy(uid: String): Long? = debts[uid]?.let { it.amount ?: debtAmount }
+    /**
+     * What [uid] owes: the amount stored with the debt; when no amount was set
+     * as it grew, the current one for every three X, as the server counts it.
+     */
+    fun amountOwedBy(uid: String): Long? = debts[uid]?.let { debt ->
+        debt.amount ?: debtAmount?.let { it * maxOf(1L, xCount(uid) / X_FOR_DEBT) }
+    }
 }
 
 private fun coupleRef(coupleId: String) = FirebaseFirestore.getInstance().collection("couples").document(coupleId)

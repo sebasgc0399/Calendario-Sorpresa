@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.SignOutButton
 import com.calendariosorpresas.app.couple.CoupleSetup
 import com.calendariosorpresas.app.couple.LedgerPanel
+import com.calendariosorpresas.app.couple.buildBlockedNotice
 import com.calendariosorpresas.app.couple.rememberLedger
 import com.calendariosorpresas.app.notifications.WaitingSurpriseWindow
 import com.calendariosorpresas.app.surprises.SurpriseDialog
@@ -116,8 +117,9 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val current = role?.let { shown[it] }
     val paletteId = current?.calendar?.let { chosenPalettes[it.id] ?: it.palette }
 
-    // The third X (answers 27-28): a member who owes cannot open a day they have
-    // not seen yet. firestore.rules enforce it; this only explains a tap.
+    // The third X (answers 27-28 and 45): a member who owes cannot open a day
+    // they have not seen yet, nor build. firestore.rules enforce it; this only
+    // explains a tap.
     val ledger = rememberLedger(user.uid, reloads)
     val owesDebt = ledger?.owes(user.uid) == true
     val openingCalendarId = current?.calendar?.id?.takeIf { role == Role.RECIPIENT && owesDebt }
@@ -185,6 +187,9 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                         if (locked) {
                             val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
                             notice = "El día ${day.number} se abre el $opens."
+                        } else if (isBuilder && owesDebt) {
+                            // "No puede armar ni abrir, hasta pagar": the why, instead of the builder's screen.
+                            notice = buildBlockedNotice(ledger, user.uid)
                         } else if (openingCalendarId != null && seenDayIds?.contains(day.id) != true) {
                             notice = "El día ${day.number} está bloqueado por la deuda: se abre cuando tu pareja toque «Ya me pagó»."
                         } else {
