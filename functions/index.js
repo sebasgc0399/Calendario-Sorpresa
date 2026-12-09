@@ -18,6 +18,9 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore'
 
 // The midnight judge of empty days (answer 29), every hour: see emptyDays.js.
 export { judgeEmptyDays } from './emptyDays.js'
+// The AI, points 1, 3 and 4 of CLAUDE.md (callables, with the key in Secret
+// Manager): see ai.js.
+export { otherIdeas, prepareIdeas, quickReplies } from './ai.js'
 
 initializeApp()
 // Two people use the app: a few instances are plenty and bound the cost.
