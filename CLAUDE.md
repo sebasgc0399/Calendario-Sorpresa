@@ -80,11 +80,54 @@ Quotes are hers, verbatim; the number in parentheses is the question.
 11. **The calendar stays as an album** after its month: "Queda como álbum de
     recuerdos" (25).
 
-Still open (ask her, in the playful format):
-- Which amount the third X costs, and whether the app only keeps the count
-  and announces the debt (interpretation: no real payments in the app).
-- Answer 23 sets a minimum of 100 characters for a text reply; confirm it is
-  a minimum and not a typo, since emoji replies stay free (16).
+### Ticket #4 answers (2026-12-08)
+
+Her answers to questions 27-42, verbatim, with the question in brackets.
+
+- **27** [what the third X costs, and whether the app only counts]: "no lo sé
+  La app se bloquea hasta que pague la deuda a una cuenta vinculada con el
+  banco, si tarda en pagar tendrá que pagar el mes siguiente." The amount is
+  still open. How "blocks" and "a bank-linked account" are built is the
+  developer's decision (see Still open).
+- **28** [X back to zero after paying; per month or carried over]: "sí,
+  vuelven a cero una vez se pague." Interpretation: the X reset to zero on
+  payment, and an unpaid debt carries over to the next month (27).
+- **29** [an empty day at midnight]: "ese día queda vacío para siempre y se le
+  envía una notificación al receptor que el creador tiene una X entonces así
+  el creador no esperará el "regalo" de ese día." Interpretation: the day
+  stays empty for good, the builder gets an X, and the recipient is notified
+  so they don't wait for that day's gift ("creador" there reads as the
+  recipient).
+- **30** [the 100-character minimum]: "no se puede responder solo con emoji,
+  debe tener más del 60% de texto." Interpretation: a reply cannot be emoji
+  only; more than 60% of it is text. The 100-200 limits (23) stand.
+- **31** [one reaction or a conversation]: "una conversación con varios
+  mensajes". Interpretation: each opened day holds a thread of messages
+  between the two.
+- **32** [is the media minimum real]: "no, no vale un audio de 30 segundos".
+  The minimums stand: video 1-10 min, audio 5-15 min (24).
+- **33** [photos per day]: "varias" (a mini album per day).
+- **34** [challenge proof]: "basta con subirla" (no approval).
+- **35** [vouchers]: "Tiene fecha de vencimiento, depende del creador"
+  (the builder sets the expiry date).
+- **36** [changing a seen surprise]: "A" (no, once seen it is final).
+- **37** [the type picked by hand on a special day]: "A" (it cannot change).
+- **38** [a countdown to the anniversary on the 4th too]: "en este caso se
+  puede empezar desde que funcione la app". Interpretation: yes, special
+  days get a countdown too, starting now.
+- **39** [the 6 palettes]: "quitar ambos rosa / Agregar colores oscuros negro,
+  verde, gris, rojo". Rosa and Rosa palo go; black, green, gray and red come
+  in as dark palettes.
+- **40** [the fill reminder]: "todos los días entre 6 y 7 pm / Un aviso cada
+  dos semanas". Interpretation: the daily reminder fires between 18:00 and
+  19:00; the early heads-up before an occasion month (4) is every two weeks.
+- **41** [midnight notice: sound or silent]: "ambas opciones a elegir por el
+  creador" (the builder chooses).
+- **42** [the half-screen window]: "B" ("¡Tienes una sorpresa!" with a button).
+
+Still open:
+- The amount of the third X (27), and how the debt and the block work in the
+  app (the developer decides; proposal pending).
 
 ## Stack
 
