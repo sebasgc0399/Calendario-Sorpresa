@@ -107,7 +107,7 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
 
 @Composable
 private fun SurpriseContent(surprise: Surprise) {
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         surprise.type?.let {
             Text(
                 text = it.label,
@@ -122,7 +122,10 @@ private fun SurpriseContent(surprise: Surprise) {
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        Text(text = surprise.body, modifier = Modifier.padding(top = 8.dp))
+        surprise.media?.let { RemoteMedia(it, description = "La foto de tu sorpresa") }
+        if (surprise.body.isNotBlank()) {
+            Text(text = surprise.body, modifier = Modifier.padding(top = 4.dp))
+        }
     }
 }
 

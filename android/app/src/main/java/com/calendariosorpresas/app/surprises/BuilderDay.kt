@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -149,13 +150,17 @@ private fun TypePicker(
     }
 }
 
-/** The builder fills the surprise. Photo, video and audio get their editors later. */
+/**
+ * The builder fills the surprise: the file of a photo, video or audio, and the
+ * text, which is optional beside a file.
+ */
 @Composable
 private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise) {
     val type = surprise.type ?: return
     val scope = rememberCoroutineScope()
     var title by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.title) }
     var body by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.body) }
+    var media by remember(calendarId, dayId) { mutableStateOf(surprise.media) }
     var status by remember { mutableStateOf(SaveStatus.Idle) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,9 +170,8 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        if (type.hasMedia) {
-            Text("Muy pronto podrás subir el archivo desde aquí. El tipo ya quedó guardado.")
-            return@Column
+        type.mediaKind?.let { kind ->
+            SurpriseMediaEditor(calendarId, dayId, kind, media, onUploaded = { media = it })
         }
         OutlinedTextField(
             value = title,
@@ -187,9 +191,10 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
             },
             label = {
                 Text(
-                    when (type) {
-                        SurpriseType.VOUCHER -> "¿Para qué es el vale?"
-                        SurpriseType.CHALLENGE -> "¿Cuál es el reto?"
+                    when {
+                        type == SurpriseType.VOUCHER -> "¿Para qué es el vale?"
+                        type == SurpriseType.CHALLENGE -> "¿Cuál es el reto?"
+                        type.hasMedia -> "Unas palabras (opcional)"
                         else -> "Tu mensaje"
                     },
                 )
@@ -210,7 +215,7 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
             SaveStatus.Idle, SaveStatus.Saving -> Unit
         }
         Button(
-            enabled = body.isNotBlank() && status != SaveStatus.Saving,
+            enabled = (type.hasMedia || body.isNotBlank()) && status != SaveStatus.Saving,
             onClick = {
                 status = SaveStatus.Saving
                 scope.launch {
@@ -224,6 +229,62 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
                 }
             },
         ) { Text("Guardar") }
+    }
+}
+
+/**
+ * The file of a photo, video or audio surprise: the one stored, and the
+ * buttons to put another in its place (one file per day).
+ */
+@Composable
+private fun SurpriseMediaEditor(
+    calendarId: String,
+    dayId: String,
+    kind: MediaKind,
+    current: SurpriseMedia?,
+    onUploaded: (SurpriseMedia) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var work by remember(calendarId, dayId) { mutableStateOf<MediaWork>(MediaWork.Idle) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(mediaHint(kind, hasFile = current != null))
+        current?.let { RemoteMedia(it, description = "La foto de tu sorpresa") }
+        MediaWorkStatus(work, doneText = "Archivo guardado.")
+        MediaSources(kinds = setOf(kind), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX) { uri ->
+            scope.launch {
+                prepareAndUpload(
+                    context,
+                    report = { work = it },
+                    prepare = { onProgress -> prepareSurpriseMedia(context, kind, uri, onProgress) },
+                    upload = { file, onProgress ->
+                        onUploaded(uploadSurpriseMedia(calendarId, dayId, file, current, onProgress))
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun mediaHint(kind: MediaKind, hasFile: Boolean): String = when (kind) {
+    MediaKind.PHOTO ->
+        if (hasFile) "Esta es la foto de la sorpresa. Puedes cambiarla por otra." else "Sube una foto: de tu galería o tomada ahora."
+    MediaKind.VIDEO -> {
+        val length = "de ${MediaLimits.VIDEO_MIN.toMinutes()} a ${MediaLimits.VIDEO_MAX.minutesLabel()}"
+        if (hasFile) {
+            "Este es el vídeo de la sorpresa. Puedes cambiarlo por otro $length."
+        } else {
+            "Sube un vídeo $length. Se comprime antes de subirlo."
+        }
+    }
+    MediaKind.AUDIO -> {
+        val length = "de ${MediaLimits.AUDIO_MIN.toMinutes()} a ${MediaLimits.AUDIO_MAX.minutesLabel()}"
+        if (hasFile) {
+            "Este es el audio de la sorpresa. Puedes cambiarlo por otro $length."
+        } else {
+            "Sube un audio $length: grábalo aquí o elige un archivo."
+        }
     }
 }
 

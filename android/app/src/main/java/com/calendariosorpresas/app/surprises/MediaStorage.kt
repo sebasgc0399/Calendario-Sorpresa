@@ -1,0 +1,81 @@
+package com.calendariosorpresas.app.surprises
+
+import android.net.Uri
+import android.util.Log
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageException
+import com.google.firebase.storage.StorageMetadata
+import com.google.firebase.storage.StorageReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
+import java.util.UUID
+
+// Files live in the project's default bucket (storage_bucket in google-services.json).
+// `storage.rules` applies the same lock as Firestore: the recipient reads a file
+// only from its day's unlockAt, read from the surprise document.
+
+private fun storageRef(path: String): StorageReference = FirebaseStorage.getInstance().reference.child(path)
+
+/**
+ * Uploads [file] to [path], reporting progress from 0 to 1. Cancelling the
+ * coroutine cancels the upload. Throws [StorageException].
+ */
+internal suspend fun uploadFile(path: String, file: PreparedMedia, onProgress: (Float) -> Unit) {
+    val metadata = StorageMetadata.Builder().setContentType(file.contentType).build()
+    val task = storageRef(path).putFile(file.uri, metadata)
+    task.addOnProgressListener { snapshot ->
+        if (snapshot.totalByteCount > 0) onProgress(snapshot.bytesTransferred.toFloat() / snapshot.totalByteCount)
+    }
+    try {
+        task.await()
+    } catch (e: CancellationException) {
+        task.cancel()
+        throw e
+    }
+}
+
+/**
+ * Uploads the surprise's file under a new name, points the surprise at it and
+ * then removes [previous]. A new name each time means the file a seen surprise
+ * points to is never overwritten: the rules freeze the pointer once it is seen.
+ *
+ * Throws [StorageException] or [FirebaseFirestoreException].
+ */
+suspend fun uploadSurpriseMedia(
+    calendarId: String,
+    dayId: String,
+    file: PreparedMedia,
+    previous: SurpriseMedia?,
+    onProgress: (Float) -> Unit,
+): SurpriseMedia {
+    val path = "calendars/$calendarId/surprises/$dayId/${UUID.randomUUID()}.${file.extension}"
+    uploadFile(path, file, onProgress)
+    val media = SurpriseMedia(path, file.contentType)
+    try {
+        saveSurpriseMedia(calendarId, dayId, media)
+    } catch (e: FirebaseFirestoreException) {
+        deleteQuietly(path)
+        throw e
+    }
+    if (previous != null) deleteQuietly(previous.path)
+    return media
+}
+
+/** Removes a file nobody points to any more; a failure only leaves it behind. */
+private suspend fun deleteQuietly(path: String) {
+    try {
+        storageRef(path).delete().await()
+    } catch (e: StorageException) {
+        Log.w("MediaStorage", "Could not remove $path", e)
+    }
+}
+
+/** The bytes of a photo. The rules refuse it to the recipient before the day opens. */
+suspend fun downloadPhoto(path: String): ByteArray = storageRef(path).getBytes(MediaLimits.PHOTO_MAX_BYTES).await()
+
+/**
+ * A URL the player streams a video or audio from. The rules decide whether it
+ * is handed out, so the recipient only gets one once the day has opened.
+ */
+suspend fun streamUrl(path: String): Uri = storageRef(path).downloadUrl.await()

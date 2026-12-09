@@ -8,14 +8,27 @@ import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
 import java.time.Instant
 
+/**
+ * The file behind a photo, video or audio surprise. [path] names the file in
+ * Storage; it changes with every upload, and `firestore.rules` freezes it once
+ * the recipient has seen the day.
+ */
+data class SurpriseMedia(val path: String, val contentType: String)
+
 data class Surprise(
     /** Null only for a document whose type the app does not know. */
     val type: SurpriseType?,
     val title: String,
     val body: String,
+    val media: SurpriseMedia? = null,
 ) {
-    /** Whether there is something to show yet: the written types need a body; media comes later. */
-    val isFilled: Boolean get() = type != null && !type.hasMedia && body.isNotBlank()
+    /** Whether there is something to show yet: a file for photo, video and audio; a body for the rest. */
+    val isFilled: Boolean
+        get() = when {
+            type == null -> false
+            type.hasMedia -> media != null
+            else -> body.isNotBlank()
+        }
 }
 
 sealed interface SurpriseResult {
@@ -54,6 +67,11 @@ suspend fun fetchSurprise(calendarId: String, dayId: String): SurpriseResult {
             type = SurpriseType.fromId(snapshot.getString("type")),
             title = snapshot.getString("title").orEmpty(),
             body = snapshot.getString("body").orEmpty(),
+            media = (snapshot.get("media") as? Map<*, *>)?.let { media ->
+                val path = media["path"] as? String
+                val contentType = media["contentType"] as? String
+                if (path != null && contentType != null) SurpriseMedia(path, contentType) else null
+            },
         ),
     )
 }
@@ -95,4 +113,11 @@ suspend fun saveSurpriseType(
 /** Saves the written part of a surprise whose type is already stored. */
 suspend fun saveSurpriseText(calendarId: String, dayId: String, title: String, body: String) {
     surpriseRef(calendarId, dayId).update(mapOf("title" to title, "body" to body)).await()
+}
+
+/** Points the surprise at its file, already uploaded to Storage. */
+internal suspend fun saveSurpriseMedia(calendarId: String, dayId: String, media: SurpriseMedia) {
+    surpriseRef(calendarId, dayId)
+        .update("media", mapOf("path" to media.path, "contentType" to media.contentType))
+        .await()
 }

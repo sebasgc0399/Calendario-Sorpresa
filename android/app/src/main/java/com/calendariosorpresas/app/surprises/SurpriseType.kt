@@ -13,8 +13,17 @@ enum class SurpriseType(val id: String, val label: String) {
     CHALLENGE("challenge", "Reto"),
     ;
 
+    /** The kind of file a photo, video or audio surprise holds in Storage; null for the written types. */
+    val mediaKind: MediaKind?
+        get() = when (this) {
+            PHOTO -> MediaKind.PHOTO
+            VIDEO -> MediaKind.VIDEO
+            AUDIO -> MediaKind.AUDIO
+            MESSAGE, VOUCHER, CHALLENGE -> null
+        }
+
     /** Photo, video and audio need a file in Storage. */
-    val hasMedia: Boolean get() = this == PHOTO || this == VIDEO || this == AUDIO
+    val hasMedia: Boolean get() = mediaKind != null
 
     companion object {
         fun fromId(id: String?): SurpriseType? = entries.firstOrNull { it.id == id }
