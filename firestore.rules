@@ -109,5 +109,21 @@ service cloud.firestore {
           && validReaction(request.resource.data.reaction);
       }
     }
+
+    // users/{uid}   fcmTokens   (the phones where this person's push notices go)
+    // Only its owner reads or writes it; the Cloud Functions read it with the
+    // Admin SDK, which skips these rules. The cap bounds what one notice fans out to.
+    match /users/{uid} {
+      function isOwner() {
+        return signedIn() && request.auth.uid == uid;
+      }
+
+      allow read, delete: if isOwner();
+
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['fcmTokens'])
+        && request.resource.data.fcmTokens is list
+        && request.resource.data.fcmTokens.size() <= 10;
+    }
   }
 }
