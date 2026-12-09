@@ -1,9 +1,12 @@
 rules_version = '2';
 
 // Data model:
-//   calendars/{calendarId}                  occasion, title, targetDate, builderUid, recipientUid, memberUids
+//   couples/{coupleId}                       memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt
+//   calendars/{calendarId}                   occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId,
+//                                            optional timeZone, palette
 //   calendars/{calendarId}/days/{dayId}     number, unlockAt   (what the grid needs)
 //   calendars/{calendarId}/surprises/{dayId} unlockAt, type, title, body   (what is behind each day)
+//   calendars/{calendarId}/opens/{dayId}     seenAt, reaction { emoji | text, at }   (the "seen" mark and the reaction)
 //
 // Days and surprises are separate collections on purpose: rules are not filters,
 // so the grid must be able to read every day, locked or not, while the surprise
@@ -27,19 +30,85 @@ service cloud.firestore {
       return signedIn() && calendarData(calendarId).builderUid == request.auth.uid;
     }
 
+    // Pairing: couples/{coupleId}  memberUids, createdBy, inviterEmail, invitedEmail,
+    // inviterBirthday, createdAt. One user creates the couple with only their uid
+    // and the partner's Google email; the partner joins by adding their own uid.
+    // Each calendar names its couple (coupleId), and a builder can create a
+    // calendar only for the other member of a complete couple.
+    match /couples/{coupleId} {
+      // The signed-in user owns their token email: a verified email, or one of the
+      // Email/Password test accounts. Those use example.com addresses (reserved by
+      // RFC 2606: nobody can receive mail there, so they can never verify), so
+      // they can only speak for their own example.com address. Anyone may be able
+      // to sign up with Email/Password, so an unverified address proves nothing.
+      function provesEmail() {
+        return request.auth.token.email_verified == true
+          || (request.auth.token.firebase.sign_in_provider == 'password'
+            && request.auth.token.email.lower().matches('[^@]+@example[.]com'));
+      }
+
+      // The invitee: the owner of the invited address.
+      function isInvitee(couple) {
+        return signedIn()
+          && couple.invitedEmail == request.auth.token.email.lower()
+          && provesEmail();
+      }
+
+      allow read: if signedIn()
+        && (request.auth.uid in resource.data.memberUids || isInvitee(resource.data));
+
+      // The inviter proves the sender address too: the invitee sees it before
+      // joining, and a complete couple can be neither changed nor deleted.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(
+          ['memberUids', 'createdBy', 'inviterEmail', 'invitedEmail', 'inviterBirthday', 'createdAt'])
+        && request.resource.data.memberUids == [request.auth.uid]
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.inviterEmail == request.auth.token.email
+        && provesEmail()
+        && request.resource.data.invitedEmail is string
+        && request.resource.data.invitedEmail == request.resource.data.invitedEmail.lower()
+        && request.resource.data.invitedEmail != request.auth.token.email.lower();
+
+      // Joining: the invitee adds only their own uid to a couple that has only its
+      // creator, and nothing else changes. Two members at most, for now.
+      allow update: if isInvitee(resource.data)
+        && resource.data.memberUids.size() == 1
+        && !(request.auth.uid in resource.data.memberUids)
+        && request.resource.data.memberUids == resource.data.memberUids.concat([request.auth.uid])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids']);
+
+      // The creator withdraws an invitation nobody accepted. A complete couple stays.
+      allow delete: if signedIn()
+        && resource.data.createdBy == request.auth.uid
+        && resource.data.memberUids.size() == 1;
+    }
+
     match /calendars/{calendarId} {
       allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
 
+      // The members of a complete couple: exactly the two users given.
+      function isCoupleOf(coupleId, uid, otherUid) {
+        let members = get(/databases/$(database)/documents/couples/$(coupleId)).data.memberUids;
+        return uid != otherUid && members.size() == 2 && members.hasAll([uid, otherUid]);
+      }
+
+      // A builder creates a calendar only for their partner: coupleId must name
+      // their complete couple with the recipient.
       allow create: if signedIn()
         && request.resource.data.builderUid == request.auth.uid
-        && request.resource.data.memberUids == [request.auth.uid, request.resource.data.recipientUid];
+        && request.resource.data.memberUids == [request.auth.uid, request.resource.data.recipientUid]
+        && isCoupleOf(request.resource.data.coupleId, request.auth.uid, request.resource.data.recipientUid);
 
-      // The builder edits the calendar but can never change who belongs to it.
+      // The builder edits the calendar but can never change who belongs to it,
+      // nor its couple. A calendar written before couples existed has no coupleId
+      // yet; the seed adds it when it writes that calendar again.
       allow update: if signedIn()
         && resource.data.builderUid == request.auth.uid
         && request.resource.data.builderUid == resource.data.builderUid
         && request.resource.data.recipientUid == resource.data.recipientUid
-        && request.resource.data.memberUids == resource.data.memberUids;
+        && request.resource.data.memberUids == resource.data.memberUids
+        && (!('coupleId' in resource.data) || request.resource.data.coupleId == resource.data.coupleId);
 
       allow delete: if signedIn() && resource.data.builderUid == request.auth.uid;
 

@@ -1,5 +1,7 @@
 // Shared by the scripts that talk to the cloud project. They read the Firebase
 // web app config and the test accounts from .env.local (see the README).
+import { signInWithEmailAndPassword, signOut } from 'firebase/auth'
+
 try {
   process.loadEnvFile(new URL('../.env.local', import.meta.url))
 } catch (error) {
@@ -33,3 +35,21 @@ export const TEST_CALENDAR_ID = 'christmas-2026-test'
 export const TEST_LAST_SURPRISE_DAY = 24
 // The same month with the roles swapped: the test recipient builds it for the test builder.
 export const TEST_SWAPPED_CALENDAR_ID = 'christmas-2026-test-swapped'
+// The two test accounts as a couple: the test builder invites, the test recipient joins.
+export const TEST_COUPLE_ID = 'test-couple'
+// The test builder plays the developer, born on 3 November (java.time.MonthDay text).
+export const TEST_INVITER_BIRTHDAY = '--11-03'
+// Christmas counts down to the 24th, like CHRISTMAS_DATE in the app (confirmed
+// by the user: "El 24").
+export const CHRISTMAS_DAY = 24
+
+// Signs in as a test account, 'TEST_BUILDER' or 'TEST_RECIPIENT', and returns its uid.
+export async function signInAs(auth, account) {
+  await signOut(auth)
+  const { user } = await signInWithEmailAndPassword(
+    auth,
+    requireEnv(`${account}_EMAIL`),
+    requireEnv(`${account}_PASSWORD`),
+  )
+  return user.uid
+}

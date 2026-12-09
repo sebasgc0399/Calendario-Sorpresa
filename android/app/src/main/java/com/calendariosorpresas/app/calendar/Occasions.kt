@@ -26,6 +26,15 @@ enum class Occasion(val id: String, val title: String, val countdownName: String
 /** A day that is special to the couple; its builder picks the surprise type by hand. */
 data class SpecialDay(val date: MonthDay, val occasion: Occasion)
 
+private val VALENTINES_DAY = MonthDay.of(Month.FEBRUARY, 14)
+private val JULY_ANNIVERSARY = MonthDay.of(Month.JULY, 9)
+
+/**
+ * The date the Christmas calendar counts down to: the 24th, the day the
+ * partner named ("24 diciembre navidad"), confirmed by the user ("El 24").
+ */
+val CHRISTMAS_DATE: MonthDay = MonthDay.of(Month.DECEMBER, 24)
+
 /**
  * The six special days, from the partner's answer 20. December holds two of
  * them (the 4th and the 24th) in one calendar.
@@ -36,18 +45,49 @@ val SPECIAL_DAYS = listOf(
     // "7 abril mi cumpleaños": the partner's birthday.
     SpecialDay(MonthDay.of(Month.APRIL, 7), Occasion.BIRTHDAY),
     // "14 febrero san valentin".
-    SpecialDay(MonthDay.of(Month.FEBRUARY, 14), Occasion.VALENTINES),
+    SpecialDay(VALENTINES_DAY, Occasion.VALENTINES),
     // "24 diciembre navidad".
     SpecialDay(MonthDay.of(Month.DECEMBER, 24), Occasion.CHRISTMAS),
     // "4 diciembre aniversario".
     SpecialDay(MonthDay.of(Month.DECEMBER, 4), Occasion.ANNIVERSARY),
     // "9 julio aniversario".
-    SpecialDay(MonthDay.of(Month.JULY, 9), Occasion.ANNIVERSARY),
+    SpecialDay(JULY_ANNIVERSARY, Occasion.ANNIVERSARY),
 )
+
+/** The two birthdays among the special days: 3 November and 7 April. */
+val BIRTHDAYS: List<MonthDay> = SPECIAL_DAYS.filter { it.occasion == Occasion.BIRTHDAY }.map { it.date }
+
+/** The other one of the two [BIRTHDAYS]. */
+fun otherBirthday(birthday: MonthDay): MonthDay = BIRTHDAYS.first { it != birthday }
 
 fun specialDayOn(date: LocalDate): SpecialDay? {
     val monthDay = MonthDay.from(date)
     return SPECIAL_DAYS.firstOrNull { it.date == monthDay }
+}
+
+/** A calendar a builder makes: its occasion and the date it counts down to. */
+data class PlannedCalendar(val occasion: Occasion, val date: LocalDate)
+
+/**
+ * The calendars a builder makes for their partner, each on the next time its
+ * month comes, the current month included. Both of them build Christmas (which
+ * also holds the 4 December anniversary), Valentine's Day and the July
+ * anniversary; a birthday month has one calendar, built for the person whose
+ * birthday it is (requirement 1, answer 21), so each builds only the partner's.
+ * Without a known [partnerBirthday], the birthday calendar waits.
+ */
+fun plannedCalendars(partnerBirthday: MonthDay?, today: LocalDate): List<PlannedCalendar> =
+    listOfNotNull(
+        Occasion.CHRISTMAS to CHRISTMAS_DATE,
+        Occasion.VALENTINES to VALENTINES_DAY,
+        Occasion.ANNIVERSARY to JULY_ANNIVERSARY,
+        partnerBirthday?.let { Occasion.BIRTHDAY to it },
+    ).map { (occasion, date) -> PlannedCalendar(occasion, nextOccurrence(date, today)) }
+
+/** [date] in the first year whose month of [date] has not ended on [today]. */
+fun nextOccurrence(date: MonthDay, today: LocalDate): LocalDate {
+    val year = if (date.monthValue >= today.monthValue) today.year else today.year + 1
+    return date.atYear(year)
 }
 
 /**

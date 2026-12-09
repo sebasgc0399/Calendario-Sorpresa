@@ -1,28 +1,45 @@
-// Checks the date lock against the cloud Firestore with the test accounts.
-// Run `npm run seed` first. Exits with 1 if any check fails.
-// Its writes stay on the test calendar: each run marks one more unlocked day
-// seen (until every unlocked day has a mark), rewrites the reaction of the
-// first unlocked day and always ends it with the same 200-character text,
-// rewrites the type of the first surprise with the type it already has, and
-// writes back the push IDs it read from the recipient's users/{uid}.
+// Checks the security rules against the cloud Firestore with the test accounts:
+// the date lock, the "seen" mark and the reactions, the surprise type, pairing,
+// that a builder can create a calendar only for their partner, and that only
+// its owner reads and writes users/{uid}. Run `npm run seed` first. Exits with
+// 1 if any check fails.
+// The lock, mark, reaction and type writes stay on the test calendar: each run
+// marks one more unlocked day seen (until every unlocked day has a mark),
+// rewrites the reaction of the first unlocked day and always ends it with the
+// same 200-character text, and rewrites the type of the first surprise with the
+// type it already has. The pairing and creation checks write a few documents
+// and delete them at the end. The push ID checks write back the IDs they read
+// from the recipient's users/{uid}.
 import { deleteApp, initializeApp } from 'firebase/app'
-import { getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth'
+import { getAuth } from 'firebase/auth'
 import {
+  Timestamp,
+  arrayUnion,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
   getFirestore,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore'
-import { TEST_CALENDAR_ID, TEST_LAST_SURPRISE_DAY, firebaseConfig, requireEnv } from './cloud.mjs'
+import {
+  TEST_CALENDAR_ID,
+  TEST_COUPLE_ID,
+  TEST_LAST_SURPRISE_DAY,
+  firebaseConfig,
+  signInAs,
+} from './cloud.mjs'
 
 const app = initializeApp(firebaseConfig())
 const auth = getAuth(app)
 const db = getFirestore(app)
 const calendarPath = `calendars/${TEST_CALENDAR_ID}`
+const couplePath = `couples/${TEST_COUPLE_ID}`
 const results = []
 const skipped = []
 
@@ -44,6 +61,18 @@ async function expectWrite(label, write, expected) {
   } catch (error) {
     const denied = error.code === 'permission-denied'
     results.push({ label: denied ? label : `${label} (${error.code})`, ok: denied && expected === 'denied' })
+  }
+}
+
+// A query is judged like a write: only a rules denial counts as denied.
+const expectQuery = (label, q, expected) => expectWrite(label, () => getDocs(q), expected)
+
+// Cleanup only: a document a check should not have created may be left behind.
+async function deleteIfAllowed(ref) {
+  try {
+    await deleteDoc(ref)
+  } catch (error) {
+    if (error.code !== 'permission-denied' && error.code !== 'not-found') throw error
   }
 }
 
@@ -80,9 +109,12 @@ const ENYE_TEXT = 'ñ'.repeat(200)
 const EMOJI_TEXT = '\u{1F600}'.repeat(100)
 const FAMILY_EMOJI = '\u{1F468}‍\u{1F469}‍\u{1F467}‍\u{1F466}'
 
+// Signed out.
 await expectRead('without signing in, the calendar is denied', calendarPath, 'denied')
+await expectRead('without signing in, the test couple is denied', couplePath, 'denied')
 
-await signInWithEmailAndPassword(auth, requireEnv('TEST_RECIPIENT_EMAIL'), requireEnv('TEST_RECIPIENT_PASSWORD'))
+// As the test recipient: the lock, the seen mark, the reactions, their couple.
+const recipientUid = await signInAs(auth, 'TEST_RECIPIENT')
 const days = await getDocs(collection(db, calendarPath, 'days'))
 const now = Date.now()
 // Only the days that hold a surprise prove the lock: reading a missing surprise
@@ -94,19 +126,6 @@ const lockedDay = withSurprise.find((day) => day.data().unlockAt.toMillis() > no
 const marked = await Promise.all(openDays.map(hasMark))
 const unmarked = openDays.filter((_, index) => !marked[index])
 results.push({ label: `the recipient reads the grid (${days.size} days)`, ok: days.size > 0 })
-
-// The denied writes go first and the allowed one last: if a denial ever let a
-// write through, the last write still restores the IDs the app registered.
-const recipientUid = auth.currentUser.uid
-const recipientPushIds = await readOwnPushIds('the recipient reads its own push IDs')
-const elevenPushIds = Array.from({ length: 11 }, (_, index) => `check-lock-${index}`)
-await expectWrite('the recipient cannot store 11 push IDs', () => setDoc(userRef(recipientUid), { fcmIds: elevenPushIds }), 'denied')
-await expectWrite(
-  'the recipient cannot add another field to its user document',
-  () => setDoc(userRef(recipientUid), { other: true }, { merge: true }),
-  'denied',
-)
-await expectWrite('the recipient writes back its own push IDs', () => setDoc(userRef(recipientUid), { fcmIds: recipientPushIds }), 'allowed')
 
 if (openDay) {
   await expectRead(`the recipient opens day ${openDay.data().number}, already unlocked`, `${calendarPath}/surprises/${openDay.id}`, 'allowed')
@@ -140,8 +159,37 @@ if (openDay) {
   await react('sends a 200-character text to', textReaction('a'.repeat(200)), 'allowed')
 }
 
-await signOut(auth)
-await signInWithEmailAndPassword(auth, requireEnv('TEST_BUILDER_EMAIL'), requireEnv('TEST_BUILDER_PASSWORD'))
+// Pairing: the test recipient joined the test couple in the seed.
+await expectRead('the recipient reads their couple', couplePath, 'allowed')
+// The query the app runs to find an invitation (CoupleRepository.invitesFor).
+// The app reads a denial as "no invitation", so a denial would stall pairing.
+await expectQuery(
+  'the recipient finds the invitations to their email with the app\'s query',
+  query(collection(db, 'couples'), where('invitedEmail', '==', auth.currentUser.email.toLowerCase())),
+  'allowed',
+)
+await expectWrite(
+  'the recipient cannot add a third member to their couple',
+  () => updateDoc(doc(db, couplePath), { memberUids: arrayUnion('someone-else') }),
+  'denied',
+)
+
+// Push IDs: only the owner reads and writes users/{uid}. The denied writes go
+// first and the allowed one last: if a denial ever let a write through, the last
+// write still restores the IDs the app registered.
+const recipientPushIds = await readOwnPushIds('the recipient reads its own push IDs')
+const elevenPushIds = Array.from({ length: 11 }, (_, index) => `check-lock-${index}`)
+await expectWrite('the recipient cannot store 11 push IDs', () => setDoc(userRef(recipientUid), { fcmIds: elevenPushIds }), 'denied')
+await expectWrite(
+  'the recipient cannot add another field to its user document',
+  () => setDoc(userRef(recipientUid), { other: true }, { merge: true }),
+  'denied',
+)
+await expectWrite('the recipient writes back its own push IDs', () => setDoc(userRef(recipientUid), { fcmIds: recipientPushIds }), 'allowed')
+
+// As the test builder: the lock, who may write the mark, the type, invitations,
+// and someone else's push IDs.
+const builderUid = await signInAs(auth, 'TEST_BUILDER')
 // The same document and value the recipient was just allowed: only the identity differs.
 await expectRead("the builder cannot read the recipient's push IDs", `users/${recipientUid}`, 'denied')
 await expectWrite(
@@ -175,6 +223,82 @@ if (typedDay) {
   const other = stored === 'photo' ? 'video' : 'photo'
   await expectWrite(`the builder rewrites day ${number} with its own type (${stored})`, () => updateDoc(surpriseRef(typedDay), { type: stored }), 'allowed')
   await expectWrite(`the builder cannot change the type of day ${number} to ${other}`, () => updateDoc(surpriseRef(typedDay), { type: other }), 'denied')
+}
+
+// Pairing: an invitation to an address no account can prove, so nobody can
+// claim it during a run (.invalid, reserved by RFC 2606, gets no mail to verify,
+// and it is not one of the example.com test addresses), and one in someone
+// else's name.
+const NOBODY_EMAIL = 'nadie@example.invalid'
+const pending = doc(collection(db, 'couples'))
+const forged = doc(collection(db, 'couples'))
+// The calendars the creation checks may write, deleted at the end.
+const created = []
+try {
+  await expectWrite(
+    'the builder invites an email',
+    () => setDoc(pending, {
+      memberUids: [builderUid],
+      createdBy: builderUid,
+      inviterEmail: auth.currentUser.email,
+      invitedEmail: NOBODY_EMAIL,
+      createdAt: serverTimestamp(),
+    }),
+    'allowed',
+  )
+  await expectWrite(
+    'the builder cannot invite in the name of another email',
+    () => setDoc(forged, {
+      memberUids: [builderUid],
+      createdBy: builderUid,
+      inviterEmail: 'otra@example.com',
+      invitedEmail: NOBODY_EMAIL,
+    }),
+    'denied',
+  )
+
+  // As the test recipient again: someone else's invitation, and creating calendars.
+  await signInAs(auth, 'TEST_RECIPIENT')
+  await expectRead('the recipient cannot read an invitation to another email', `couples/${pending.id}`, 'denied')
+  await expectWrite(
+    'the recipient cannot join an invitation to another email',
+    () => updateDoc(pending, { memberUids: arrayUnion(recipientUid) }),
+    'denied',
+  )
+
+  // Creation: the test recipient builds calendars for the test builder.
+  const calendarFor = (recipient, coupleId) => ({
+    occasion: 'christmas',
+    title: 'check:lock',
+    targetDate: Timestamp.now(),
+    builderUid: recipientUid,
+    recipientUid: recipient,
+    memberUids: [recipientUid, recipient],
+    ...(coupleId ? { coupleId } : {}),
+  })
+  async function expectCreate(label, data, expected) {
+    const ref = doc(collection(db, 'calendars'))
+    created.push(ref)
+    await expectWrite(label, () => setDoc(ref, data), expected)
+  }
+  await expectCreate('the recipient cannot create a calendar without a couple', calendarFor(builderUid), 'denied')
+  await expectCreate('the recipient cannot create a calendar for someone else', calendarFor('not-a-partner', TEST_COUPLE_ID), 'denied')
+  await expectCreate('the recipient cannot create a calendar for themself', calendarFor(recipientUid, TEST_COUPLE_ID), 'denied')
+  await expectCreate(
+    'the recipient cannot create a calendar through a couple their partner has not joined',
+    calendarFor(builderUid, pending.id),
+    'denied',
+  )
+  await expectCreate('the recipient creates a calendar for their partner', calendarFor(builderUid, TEST_COUPLE_ID), 'allowed')
+} finally {
+  // Cleanup, even when a check above throws: a calendar left behind would show
+  // in the test accounts' month. Each temporary document is deleted by the
+  // account that may delete it.
+  if (auth.currentUser?.uid !== recipientUid) await signInAs(auth, 'TEST_RECIPIENT')
+  for (const ref of created) await deleteIfAllowed(ref)
+  await signInAs(auth, 'TEST_BUILDER')
+  await deleteIfAllowed(pending)
+  await deleteIfAllowed(forged)
 }
 
 for (const { label, ok } of results) console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`)

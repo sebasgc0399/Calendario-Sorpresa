@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.SignOutButton
+import com.calendariosorpresas.app.couple.CoupleSetup
 import com.calendariosorpresas.app.notifications.WaitingSurpriseWindow
 import com.calendariosorpresas.app.surprises.SurpriseDialog
 import com.calendariosorpresas.app.ui.PaletteAction
@@ -93,8 +95,9 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // The builder's palette choices by calendar id, shown before any reload.
     var chosenPalettes by remember(user.uid) { mutableStateOf(emptyMap<String, String>()) }
     val now by rememberMinuteClock()
+    var reloads by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(user.uid) {
+    LaunchedEffect(user.uid, reloads) {
         state = try {
             ScreenState.Ready(loadShownCalendars(user.uid, Instant.now()))
         } catch (e: FirebaseFirestoreException) {
@@ -124,6 +127,15 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             ScreenState.Error -> Status("No se pudo cargar el calendario.")
             is ScreenState.Ready -> if (role == null || current == null) {
                 Status("Todavía no hay ningún calendario.")
+                // The only call site of pairing: once paired, reload to create and show the calendars.
+                CoupleSetup(
+                    user = user,
+                    birthdays = BIRTHDAYS,
+                    onPaired = {
+                        state = ScreenState.Loading
+                        reloads++
+                    },
+                )
             } else {
                 val isBuilder = role == Role.BUILDER
                 if (shown.size > 1) {
