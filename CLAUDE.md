@@ -72,8 +72,16 @@ The user chooses the stack: propose changes, never make them on your own.
   (`src/`, Vite, PWA) is being replaced; see `odd/tasks/kotlin-frontend.md`.
 - Backend: Firebase. Auth and Firestore; Storage and Cloud Functions when a
   feature needs them (the project is on the Blaze plan).
-- Push notifications and scheduled jobs (requirements 1, 4 and 7): proposed
-  Firebase Cloud Messaging plus scheduled Cloud Functions, pending the user's OK.
+- Notifications (requirements 1, 4 and 7), decided 2026-12-08 ("vale hagamoslo
+  asi"):
+  - The phone itself schedules the time-based notices as local notifications:
+    "a surprise is waiting" at midnight (to the recipient) and the reminder to
+    fill the month (to the builder). Android 12+ may deliver an inexact alarm
+    about 10 minutes late; an exact one needs a permission the user grants by
+    hand. A late notice reveals nothing early: the server clock keeps the lock.
+  - The notices that start on the other phone, "seen" and reactions (to the
+    builder), go through Firebase Cloud Messaging, sent by Cloud Functions
+    triggered by Firestore writes. No scheduled Cloud Functions.
 - No emulators: development, the seed and the lock check run against the cloud
   project.
 - Build: Android Studio 2026.1 is installed with its JDK 21 (`jbr`) and the
@@ -110,7 +118,7 @@ The user chooses the stack: propose changes, never make them on your own.
     proof, reactions and the "seen" mark (Storage for media).
   - C, look and notices: colors chosen by the builder, the "surprise waiting"
     notification, the half-screen window in the app, the "seen" and reaction
-    notices, and the reminder to fill the month. Notices need the stack OK above.
+    notices, and the reminder to fill the month (see Notifications above).
 
   Declare each front's files before launching it, one subagent per front.
   Merge into main as each front works and bring the others up to date.
