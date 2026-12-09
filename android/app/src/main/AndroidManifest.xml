@@ -13,6 +13,12 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.CalendarioSorpresas">
+        <!-- FCM by installation ID: without this flag firebase-messaging 26 fails
+             register() ("API disabled") and never calls onRegistered, so the
+             push notices would have no ID to go to. It also turns off getToken(). -->
+        <meta-data
+            android:name="firebase_messaging_installation_id_enabled"
+            android:value="true" />
         <!-- adjustResize: the window reports the keyboard as IME insets (needed on
              Android 10 and older) instead of panning it; Compose's imePadding()
              in MainActivity then lifts the content above the keyboard. -->
@@ -40,6 +46,16 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- The push notices ("seen" and reactions) and this phone's FCM installation ID.
+             Not exported: FCM delivers through the library's own receiver. -->
+        <service
+            android:name=".notifications.PushNoticeService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>
