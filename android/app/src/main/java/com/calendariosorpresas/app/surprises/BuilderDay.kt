@@ -11,6 +11,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -225,6 +226,7 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
     var title by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.title) }
     var body by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.body) }
     var media by remember(calendarId, dayId) { mutableStateOf(surprise.media) }
+    var photos by remember(calendarId, dayId) { mutableStateOf(surprise.photos) }
     var status by remember { mutableStateOf(SaveStatus.Idle) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -234,8 +236,10 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        type.mediaKind?.let { kind ->
-            SurpriseMediaEditor(calendarId, dayId, kind, media, onUploaded = { media = it })
+        when (val kind = type.mediaKind) {
+            MediaKind.PHOTO -> PhotoAlbumEditor(calendarId, dayId, photos, onChanged = { photos = it })
+            null -> Unit
+            else -> SurpriseMediaEditor(calendarId, dayId, kind, media, onUploaded = { media = it })
         }
         // A written message can be filled in one tap; the builder still saves it.
         if (type == SurpriseType.MESSAGE) {
@@ -304,8 +308,81 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
 }
 
 /**
- * The file of a photo, video or audio surprise: the one stored, and the
- * buttons to put another in its place (one file per day).
+ * The photos of a photo surprise: the album so far, the button to take the
+ * photo on screen out, and the buttons to add more, up to
+ * [MediaLimits.PHOTOS_MAX]. Several picked at once go up one by one; a failure
+ * stops the rest and keeps the ones already added.
+ */
+@Composable
+private fun PhotoAlbumEditor(
+    calendarId: String,
+    dayId: String,
+    photos: List<String>,
+    onChanged: (List<String>) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var work by remember(calendarId, dayId) { mutableStateOf<MediaWork>(MediaWork.Idle) }
+    // Which photo of a batch is going up: (number, total).
+    var batch by remember(calendarId, dayId) { mutableStateOf<Pair<Int, Int>?>(null) }
+    val room = MediaLimits.PHOTOS_MAX - photos.size
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            when {
+                photos.isEmpty() -> "Sube de 1 a ${MediaLimits.PHOTOS_MAX} fotos: de tu galería o tomadas ahora."
+                room > 0 -> "Llevas ${photos.size} de ${MediaLimits.PHOTOS_MAX} fotos. Puedes agregar más o quitar alguna."
+                else -> "Ya tienes las ${MediaLimits.PHOTOS_MAX} fotos. Quita alguna para poner otra."
+            },
+        )
+        PhotoAlbum(photos, description = "Una foto de tu sorpresa") { path ->
+            OutlinedButton(
+                enabled = !work.isBusy,
+                onClick = {
+                    scope.launch {
+                        work = try {
+                            onChanged(removeSurprisePhoto(calendarId, dayId, photos, path))
+                            MediaWork.Idle
+                        } catch (e: FirebaseFirestoreException) {
+                            Log.w("PhotoAlbumEditor", "Could not take a photo out of $dayId", e)
+                            MediaWork.Failed("No se pudo quitar la foto. Inténtalo de nuevo.")
+                        }
+                    }
+                },
+            ) { Text("Quitar esta foto") }
+        }
+        batch?.let { (number, total) -> if (total > 1) Text("Foto $number de $total") }
+        MediaWorkStatus(work, doneText = "Fotos guardadas.")
+        if (room > 0) {
+            MediaSources(kinds = setOf(MediaKind.PHOTO), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX, maxPhotos = room) { uris ->
+                scope.launch {
+                    var current = photos
+                    val picked = uris.take(room)
+                    for ((index, uri) in picked.withIndex()) {
+                        batch = index + 1 to picked.size
+                        prepareAndUpload(
+                            context,
+                            // The rules refuse a file over its size limit or a 16th photo.
+                            storageDenied = "No se aceptó la foto. Prueba con otra.",
+                            report = { work = it },
+                            prepare = { onProgress -> prepareSurpriseMedia(context, MediaKind.PHOTO, uri, onProgress) },
+                            upload = { file, onProgress ->
+                                current = uploadSurprisePhoto(calendarId, dayId, file, current, onProgress)
+                                onChanged(current)
+                            },
+                        )
+                        if (work is MediaWork.Failed) break
+                    }
+                    batch = null
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The file of a video or audio surprise: the one stored, and the buttons to
+ * put another in its place (one file per day).
  */
 @Composable
 private fun SurpriseMediaEditor(
@@ -321,9 +398,10 @@ private fun SurpriseMediaEditor(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(mediaHint(kind, hasFile = current != null))
-        current?.let { RemoteMedia(it, description = "La foto de tu sorpresa") }
+        current?.let { RemoteMedia(it, description = "El archivo de tu sorpresa") }
         MediaWorkStatus(work, doneText = "Archivo guardado.")
-        MediaSources(kinds = setOf(kind), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX) { uri ->
+        MediaSources(kinds = setOf(kind), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX) { uris ->
+            val uri = uris.first()
             scope.launch {
                 prepareAndUpload(
                     context,
@@ -341,8 +419,8 @@ private fun SurpriseMediaEditor(
 }
 
 private fun mediaHint(kind: MediaKind, hasFile: Boolean): String = when (kind) {
-    MediaKind.PHOTO ->
-        if (hasFile) "Esta es la foto de la sorpresa. Puedes cambiarla por otra." else "Sube una foto: de tu galería o tomada ahora."
+    // Photos have their own editor (PhotoAlbumEditor).
+    MediaKind.PHOTO -> ""
     MediaKind.VIDEO -> {
         val length = "de ${MediaLimits.VIDEO_MIN.toMinutes()} a ${MediaLimits.VIDEO_MAX.minutesLabel()}"
         if (hasFile) {

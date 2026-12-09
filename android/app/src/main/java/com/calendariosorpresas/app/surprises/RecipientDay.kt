@@ -103,7 +103,11 @@ internal fun SurpriseContent(surprise: Surprise) {
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        surprise.media?.let { RemoteMedia(it, description = "La foto de la sorpresa") }
+        if (surprise.type == SurpriseType.PHOTO) {
+            PhotoAlbum(surprise.photos, description = "Una foto de la sorpresa")
+        } else {
+            surprise.media?.let { RemoteMedia(it, description = "El archivo de la sorpresa") }
+        }
         if (surprise.body.isNotBlank()) {
             Text(text = surprise.body, modifier = Modifier.padding(top = 4.dp))
         }

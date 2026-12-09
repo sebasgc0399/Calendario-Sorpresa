@@ -22,14 +22,18 @@ data class Surprise(
     val type: SurpriseType?,
     val title: String,
     val body: String,
+    /** The file of a video or an audio. */
     val media: SurpriseMedia? = null,
+    /** The Storage paths of a photo surprise's photos, 1 to [MediaLimits.PHOTOS_MAX], in order. */
+    val photos: List<String> = emptyList(),
     /** When the builder marked a voucher redeemed (server time); null until then. */
     val redeemedAt: Instant? = null,
 ) {
-    /** Whether there is something to show yet: a file for photo, video and audio; a body for the rest. */
+    /** Whether there is something to show yet: a photo, a file for video and audio, a body for the rest. */
     val isFilled: Boolean
         get() = when {
             type == null -> false
+            type == SurpriseType.PHOTO -> photos.isNotEmpty()
             type.hasMedia -> media != null
             else -> body.isNotBlank()
         }
@@ -66,16 +70,21 @@ suspend fun fetchSurprise(calendarId: String, dayId: String): SurpriseResult {
         throw e
     }
     if (!snapshot.exists()) return SurpriseResult.Empty
+    val type = SurpriseType.fromId(snapshot.getString("type"))
+    val media = (snapshot.get("media") as? Map<*, *>)?.let { media ->
+        val path = media["path"] as? String
+        val contentType = media["contentType"] as? String
+        if (path != null && contentType != null) SurpriseMedia(path, contentType) else null
+    }
+    val photos = (snapshot.get("photos") as? List<*>).orEmpty().filterIsInstance<String>()
     return SurpriseResult.Ready(
         Surprise(
-            type = SurpriseType.fromId(snapshot.getString("type")),
+            type = type,
             title = snapshot.getString("title").orEmpty(),
             body = snapshot.getString("body").orEmpty(),
-            media = (snapshot.get("media") as? Map<*, *>)?.let { media ->
-                val path = media["path"] as? String
-                val contentType = media["contentType"] as? String
-                if (path != null && contentType != null) SurpriseMedia(path, contentType) else null
-            },
+            media = media.takeIf { type != SurpriseType.PHOTO },
+            // A photo surprise saved before `photos` existed names its one photo in `media`.
+            photos = photos.ifEmpty { listOfNotNull(media?.takeIf { type == SurpriseType.PHOTO }?.path) },
             redeemedAt = snapshot.getTimestamp("redeemedAt")?.toInstant(),
         ),
     )
@@ -146,5 +155,22 @@ private suspend fun storedRedemption(surprise: DocumentReference): Instant? =
 internal suspend fun saveSurpriseMedia(calendarId: String, dayId: String, media: SurpriseMedia) {
     surpriseRef(calendarId, dayId)
         .update("media", mapOf("path" to media.path, "contentType" to media.contentType))
+        .await()
+}
+
+/**
+ * Stores the photo list of a photo surprise; an empty list removes the field
+ * (the rules take 1 to 15 photos). It also drops `media`, where a photo
+ * surprise saved before `photos` existed named its one photo: that photo is
+ * already in [photos] unless the builder took it out.
+ */
+internal suspend fun saveSurprisePhotos(calendarId: String, dayId: String, photos: List<String>) {
+    surpriseRef(calendarId, dayId)
+        .update(
+            mapOf(
+                "photos" to photos.ifEmpty { FieldValue.delete() },
+                "media" to FieldValue.delete(),
+            ),
+        )
         .await()
 }

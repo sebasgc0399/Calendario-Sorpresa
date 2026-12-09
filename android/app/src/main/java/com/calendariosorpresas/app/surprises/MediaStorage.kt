@@ -64,6 +64,43 @@ suspend fun uploadSurpriseMedia(
     return media
 }
 
+/**
+ * Uploads one more photo of a photo surprise under a new name and adds it to
+ * the end of [current]. Returns the new list. The rules take up to
+ * [MediaLimits.PHOTOS_MAX]. Throws [StorageException] or
+ * [FirebaseFirestoreException].
+ */
+suspend fun uploadSurprisePhoto(
+    calendarId: String,
+    dayId: String,
+    file: PreparedMedia,
+    current: List<String>,
+    onProgress: (Float) -> Unit,
+): List<String> {
+    val path = "calendars/$calendarId/surprises/$dayId/${UUID.randomUUID()}.${file.extension}"
+    uploadFile(path, file, onProgress)
+    val photos = current + path
+    try {
+        saveSurprisePhotos(calendarId, dayId, photos)
+    } catch (e: FirebaseFirestoreException) {
+        deleteQuietly(path)
+        throw e
+    }
+    return photos
+}
+
+/**
+ * Takes [path] out of a photo surprise's list and then removes its file, which
+ * `storage.rules` allows once the list no longer names it. Returns the new
+ * list. Throws [FirebaseFirestoreException].
+ */
+suspend fun removeSurprisePhoto(calendarId: String, dayId: String, current: List<String>, path: String): List<String> {
+    val photos = current - path
+    saveSurprisePhotos(calendarId, dayId, photos)
+    deleteQuietly(path)
+    return photos
+}
+
 /** Removes a file nobody points to any more; a failure only leaves it behind. */
 private suspend fun deleteQuietly(path: String) {
     try {

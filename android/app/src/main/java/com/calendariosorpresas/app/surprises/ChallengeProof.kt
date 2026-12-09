@@ -75,7 +75,8 @@ internal fun ProofUpload(calendarId: String, dayId: String) {
             kinds = setOf(MediaKind.PHOTO, MediaKind.VIDEO),
             enabled = !work.isBusy && state !is ProofState.Loading,
             videoMax = MediaLimits.PROOF_VIDEO_MAX,
-        ) { uri ->
+        ) { uris ->
+            val uri = uris.first()
             scope.launch {
                 prepareAndUpload(
                     context,
