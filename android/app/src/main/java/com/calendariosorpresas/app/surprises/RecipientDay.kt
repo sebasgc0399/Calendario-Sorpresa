@@ -76,7 +76,13 @@ private sealed interface RecipientState {
  * states; a failed read offers «Reintentar».
  */
 @Composable
-internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant, onType: (SurpriseType) -> Unit = {}) {
+internal fun RecipientDay(
+    calendarId: String,
+    dayId: String,
+    unlockAt: Instant,
+    isSpecialDay: Boolean = false,
+    onType: (SurpriseType) -> Unit = {},
+) {
     var state by remember(calendarId, dayId) { mutableStateOf<RecipientState>(RecipientState.Loading) }
     var open by remember(calendarId, dayId) { mutableStateOf<DayOpen?>(null) }
     // Each «Reintentar» reads the day again.
@@ -127,7 +133,14 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant, 
         }
         RecipientState.Waiting -> StateLine(StateTile.PREPARING, "Tu sorpresa aún se está preparando. Vuelve más tarde.")
         is RecipientState.Ready -> Column {
-            SurpriseContent(current.surprise, canSave = true, showsType = false, dayNumber = dayId.toIntOrNull(), unlockAt = unlockAt)
+            SurpriseContent(
+                current.surprise,
+                canSave = true,
+                showsType = false,
+                dayNumber = dayId.toIntOrNull(),
+                unlockAt = unlockAt,
+                isSpecialDay = isSpecialDay,
+            )
             if (open != null) {
                 if (current.surprise.type == SurpriseType.CHALLENGE) {
                     Spacer(Modifier.height(26.dp))
@@ -414,7 +427,8 @@ internal fun contentTypeLabel(type: SurpriseType?, showsType: Boolean): String? 
  *
  * A voucher's ticket ([VoucherTicket]) reads for [isRecipient] (by default,
  * whoever [canSave]), carries the day's [dayNumber] on its stub, and tells
- * the recipient who redeems it while the day's month ([unlockAt]) allows.
+ * the recipient who redeems it while the day's month ([unlockAt]) allows. An
+ * audio's cassette carries its ★ on an [isSpecialDay].
  */
 @Composable
 internal fun SurpriseContent(
@@ -424,6 +438,7 @@ internal fun SurpriseContent(
     isRecipient: Boolean = canSave,
     dayNumber: Int? = null,
     unlockAt: Instant? = null,
+    isSpecialDay: Boolean = false,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         contentTypeLabel(surprise.type, showsType)?.let {
@@ -435,7 +450,7 @@ internal fun SurpriseContent(
         }
         when (surprise.type) {
             SurpriseType.PHOTO -> PhotoContent(surprise, canSave)
-            SurpriseType.VIDEO, SurpriseType.AUDIO -> MediaContent(surprise, canSave)
+            SurpriseType.VIDEO, SurpriseType.AUDIO -> MediaContent(surprise, canSave, isSpecialDay)
             SurpriseType.VOUCHER -> VoucherTicket(surprise, isRecipient, dayNumber, unlockAt)
             SurpriseType.CHALLENGE -> ChallengeCard(surprise)
             SurpriseType.MESSAGE, null -> MessageContent(surprise)
@@ -462,13 +477,22 @@ private fun MessageContent(surprise: Surprise) {
     }
 }
 
-/** The words that come with a photo, a video or an audio (boards Abrir-Fotos, Abrir-Video): a 20 sp title and a 15 sp body. */
+/** An audio's title goes on its cassette's label (board Abrir-Audio); a video's and a photo's stay in their words. */
+internal fun playerTitle(type: SurpriseType?, title: String): String = if (type == SurpriseType.AUDIO) title else ""
+
+/** The title line of a photo's, a video's or an audio's words: none for an audio, whose title is on the cassette, nor for a blank title. */
+internal fun wordsTitle(type: SurpriseType?, title: String): String? = title.takeIf { it.isNotBlank() && type != SurpriseType.AUDIO }
+
+/**
+ * The words that come with a photo, a video or an audio (boards Abrir-Fotos,
+ * Abrir-Video, Abrir-Audio): a 20 sp title ([wordsTitle]) and a 15 sp body.
+ */
 @Composable
 private fun MediaWords(surprise: Surprise, modifier: Modifier = Modifier) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
-        if (surprise.title.isNotBlank()) {
+        wordsTitle(surprise.type, surprise.title)?.let { title ->
             Text(
-                text = surprise.title,
+                text = title,
                 style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 24.sp),
             )
         }
@@ -500,13 +524,21 @@ private fun PhotoContent(surprise: Surprise, canSave: Boolean) {
 }
 
 /**
- * A video or an audio (boards Abrir-Video, Abrir-Audio): the player, its words
+ * A video or an audio (boards Abrir-Video, Abrir-Audio): the player (an
+ * audio's title on its cassette, with the ★ on an [isSpecialDay]), its words
  * under it, and for a video the gallery button last ([canSave]).
  */
 @Composable
-private fun MediaContent(surprise: Surprise, canSave: Boolean) {
+private fun MediaContent(surprise: Surprise, canSave: Boolean, isSpecialDay: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        surprise.media?.let { RemoteMedia(it, description = "El archivo de la sorpresa") }
+        surprise.media?.let {
+            RemoteMedia(
+                it,
+                description = "El archivo de la sorpresa",
+                title = playerTitle(surprise.type, surprise.title),
+                special = isSpecialDay,
+            )
+        }
         MediaWords(surprise)
         surprise.media?.let { media ->
             // "Descargarlas" (53) is about photos and videos, not audio.
