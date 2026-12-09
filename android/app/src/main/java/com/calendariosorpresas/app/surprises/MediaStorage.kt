@@ -37,8 +37,10 @@ internal suspend fun uploadFile(path: String, file: PreparedMedia, onProgress: (
 
 /**
  * Uploads the surprise's file under a new name, points the surprise at it and
- * then removes [previous]. A new name each time means the file a seen surprise
- * points to is never overwritten: the rules freeze the pointer once it is seen.
+ * then removes [previous]. `storage.rules` only creates surprise files (never
+ * overwrites one) and refuses to delete the file the surprise points to;
+ * `firestore.rules` freezes that pointer once the recipient has seen the day.
+ * Removing [previous] is allowed because the surprise no longer points to it.
  *
  * Throws [StorageException] or [FirebaseFirestoreException].
  */

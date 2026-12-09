@@ -5,35 +5,41 @@ rules_version = '2';
 //   calendars/{calendarId}/proofs/{dayId}/proof           the recipient's proof that a challenge was done
 //
 // The same lock as firestore.rules: the recipient reads a day's files only from
-// the surprise's unlockAt, measured with the server clock (request.time). The
-// surprise document says which file is current (its media.path), so a file
-// uploaded outside the app never replaces what the recipient sees.
+// the surprise's unlockAt, measured with the server clock (request.time).
 //
-// A Storage request may read at most two Firestore documents; every rule here
-// reads the same two: the calendar and the surprise of the day.
+// What keeps a seen surprise's file in place: the surprise document names its
+// current file in media.path, and firestore.rules freezes that field once the
+// recipient has seen the day. Here, a surprise file can only be created, never
+// overwritten, and the file media.path names cannot be deleted. The builder can
+// still delete the whole surprise document (firestore.rules allows it; the app
+// never does, and the seed deletes and rewrites its test surprises): that is the
+// builder's own content.
+//
+// A Storage request may read at most two Firestore documents: the calendar and
+// the surprise of the day. Each rule reads the calendar once, through let.
 service firebase.storage {
   match /b/{bucket}/o {
 
-    function calendarData(calendarId) {
+    function calendarOf(calendarId) {
       return firestore.get(/databases/(default)/documents/calendars/$(calendarId)).data;
     }
 
-    function surpriseData(calendarId, dayId) {
+    function surpriseOf(calendarId, dayId) {
       return firestore.get(/databases/(default)/documents/calendars/$(calendarId)/surprises/$(dayId)).data;
     }
 
-    function isBuilder(calendarId) {
-      return request.auth != null && calendarData(calendarId).builderUid == request.auth.uid;
+    function isBuilderOf(calendar) {
+      return request.auth != null && calendar.builderUid == request.auth.uid;
     }
 
-    function isRecipient(calendarId) {
+    function isRecipientOf(calendar) {
       return request.auth != null
-        && calendarData(calendarId).recipientUid == request.auth.uid
-        && calendarData(calendarId).builderUid != request.auth.uid;
+        && calendar.recipientUid == request.auth.uid
+        && calendar.builderUid != request.auth.uid;
     }
 
-    function isUnlocked(calendarId, dayId) {
-      return request.time >= surpriseData(calendarId, dayId).unlockAt;
+    function isUnlocked(surprise) {
+      return request.time >= surprise.unlockAt;
     }
 
     function megabytes(count) {
@@ -56,26 +62,55 @@ service firebase.storage {
         && request.resource.size <= megabytes(maxMegabytes);
     }
 
-    // The builder uploads a file that matches the surprise's type.
-    match /calendars/{calendarId}/surprises/{dayId}/{fileName} {
-      allow read: if isBuilder(calendarId)
-        || (isRecipient(calendarId) && isUnlocked(calendarId, dayId));
-      allow create, update: if isBuilder(calendarId)
-        && ((surpriseData(calendarId, dayId).type == 'photo' && isPhoto(10))
-          || (surpriseData(calendarId, dayId).type == 'video' && isVideo(200))
-          || (surpriseData(calendarId, dayId).type == 'audio' && isAudio(50)));
-      allow delete: if isBuilder(calendarId);
+    function matchesType(type) {
+      return (type == 'photo' && isPhoto(10))
+        || (type == 'video' && isVideo(200))
+        || (type == 'audio' && isAudio(50));
     }
 
-    // Only the recipient uploads the proof of a challenge, only from its unlockAt,
-    // as a photo or a video. Both members read it, the recipient from unlockAt.
-    match /calendars/{calendarId}/proofs/{dayId}/proof {
-      allow read: if isBuilder(calendarId)
-        || (isRecipient(calendarId) && isUnlocked(calendarId, dayId));
-      allow create, update: if isRecipient(calendarId)
-        && isUnlocked(calendarId, dayId)
-        && surpriseData(calendarId, dayId).type == 'challenge'
+    // A day's file: the builder always, the recipient from the surprise's unlockAt.
+    function canGet(calendarId, dayId) {
+      let calendar = calendarOf(calendarId);
+      return isBuilderOf(calendar)
+        || (isRecipientOf(calendar) && isUnlocked(surpriseOf(calendarId, dayId)));
+    }
+
+    // The builder adds a file that matches the surprise's type.
+    function canCreateSurpriseFile(calendarId, dayId) {
+      let calendar = calendarOf(calendarId);
+      return isBuilderOf(calendar) && matchesType(surpriseOf(calendarId, dayId).type);
+    }
+
+    // The builder removes a file the surprise no longer names (a replaced one).
+    function canDeleteSurpriseFile(calendarId, dayId, fileName) {
+      let calendar = calendarOf(calendarId);
+      let current = surpriseOf(calendarId, dayId).get('media', {}).get('path', '');
+      return isBuilderOf(calendar)
+        && current != 'calendars/' + calendarId + '/surprises/' + dayId + '/' + fileName;
+    }
+
+    // The recipient sends a photo or a video from the challenge's unlockAt.
+    function canSendProof(calendarId, dayId) {
+      let calendar = calendarOf(calendarId);
+      let surprise = surpriseOf(calendarId, dayId);
+      return isRecipientOf(calendar)
+        && isUnlocked(surprise)
+        && surprise.type == 'challenge'
         && (isPhoto(10) || isVideo(200));
+    }
+
+    // The app only reads single files by path; nobody lists a folder.
+    match /calendars/{calendarId}/surprises/{dayId}/{fileName} {
+      allow get: if canGet(calendarId, dayId);
+      // Create only: every upload gets a new name, and no file is ever overwritten.
+      allow create: if canCreateSurpriseFile(calendarId, dayId);
+      allow delete: if canDeleteSurpriseFile(calendarId, dayId, fileName);
+    }
+
+    // One proof per challenge day; the recipient may replace it. Nobody deletes it.
+    match /calendars/{calendarId}/proofs/{dayId}/proof {
+      allow get: if canGet(calendarId, dayId);
+      allow create, update: if canSendProof(calendarId, dayId);
     }
   }
 }

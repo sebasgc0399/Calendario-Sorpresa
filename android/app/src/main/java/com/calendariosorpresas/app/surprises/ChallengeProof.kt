@@ -79,6 +79,7 @@ internal fun ProofUpload(calendarId: String, dayId: String) {
             scope.launch {
                 prepareAndUpload(
                     context,
+                    storageDenied = "No se pudo enviar la prueba. Inténtalo de nuevo más tarde.",
                     report = { work = it },
                     prepare = { onProgress -> prepareProof(context, uri, onProgress) },
                     upload = { file, onProgress ->

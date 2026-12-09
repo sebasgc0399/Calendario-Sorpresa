@@ -111,8 +111,9 @@ zone of the machine that runs it, counting down to the 24th:
   with the same 200-character text.
   - The builder cannot send the reaction the recipient was just allowed, and
   cannot mark seen an unlocked day the recipient could mark.
-- The surprise type: the builder can write a surprise's stored type again but
-  cannot change it.
+- The surprise type: on a day the recipient has not seen, the builder can write
+  the stored type again but cannot change it. On a seen day, the builder cannot
+  change the title (the freeze).
 - Pairing: a member reads their couple but cannot add a third member; the
   invitee finds the invitations to their email with the app's query; an
   invitation cannot claim another email as its sender; nobody else reads or
@@ -191,7 +192,8 @@ must read every day, while the surprise content stays locked.
   photo into a JPEG of at most 2048 px and compresses a video to H.264 MP4 at
   720p (Media3 Transformer) before uploading it.
 - `redeemedAt` (vouchers): the server time when the builder marked it redeemed,
-  after a confirmation. It is set once and never removed; both see it.
+  after a confirmation, and only once the recipient has seen it. It is set once
+  and never removed; both see it.
 - Once the recipient has seen a surprise (`opens/{dayId}` exists), the builder
   can only redeem it: the rules refuse any other change, and the app shows the
   surprise as sent instead of the editor.
@@ -209,12 +211,17 @@ Files in Storage (`storage.rules`), behind the same lock as the surprise:
 
 | Path                                          | What                                   | Who writes                        | Who reads                                 |
 | --------------------------------------------- | -------------------------------------- | --------------------------------- | ----------------------------------------- |
-| `calendars/{id}/surprises/{dayId}/{fileName}` | the photo, video or audio of a surprise | builder; must match the type     | builder always; recipient from `unlockAt` |
-| `calendars/{id}/proofs/{dayId}/proof`         | the photo or video proving a challenge | recipient, from `unlockAt`        | builder always; recipient from `unlockAt` |
+| `calendars/{id}/surprises/{dayId}/{fileName}` | the photo, video or audio of a surprise | builder creates; must match the type; never overwritten | builder always; recipient from `unlockAt` |
+| `calendars/{id}/proofs/{dayId}/proof`         | the photo or video proving a challenge | recipient, from `unlockAt`; may replace it | builder always; recipient from `unlockAt` |
 
 Limits: photos up to 10 MB (JPEG, PNG or WebP), videos up to 200 MB (MP4),
-audio up to 50 MB. The surprise's `media.path` names the current file, so a
-file uploaded outside the app never replaces what the recipient sees.
+audio up to 50 MB. Files are read one by one (`get`); nobody lists a folder.
+The surprise's `media.path` names the current file. A surprise file can only be
+created, and the builder may delete a file only when `media.path` no longer
+names it (a replaced one). Together with the freeze of a seen surprise in
+`firestore.rules`, the file the recipient saw stays in place. The builder can
+still delete the whole surprise document; the app never does, and the seed
+relies on it to rewrite its test surprises.
 
 ## Deploy
 

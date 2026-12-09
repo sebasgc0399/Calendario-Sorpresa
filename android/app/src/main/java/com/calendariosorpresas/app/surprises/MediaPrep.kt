@@ -63,10 +63,15 @@ private fun scratchFile(context: Context, folder: String, extension: String): Fi
 internal fun newCaptureUri(context: Context, extension: String): Uri =
     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", scratchFile(context, CAPTURES, extension))
 
+/** Removes the file behind a capture URI from [newCaptureUri], when the camera app saved nothing. */
+internal fun discardCapture(context: Context, uri: Uri) {
+    uri.lastPathSegment?.let { File(File(context.cacheDir, CAPTURES), it).delete() }
+}
+
 /** A new file for the in-app audio recorder. */
 internal fun newRecordingFile(context: Context): File = scratchFile(context, RECORDINGS, "m4a")
 
-/** Removes the captures, recordings and prepared files once an upload has gone through. */
+/** Removes the captures, recordings and prepared files once an upload has ended, well or not. */
 internal fun clearMediaScratch(context: Context) {
     listOf(CAPTURES, PREPARED, RECORDINGS).forEach { File(context.cacheDir, it).deleteRecursively() }
 }

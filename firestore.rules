@@ -136,12 +136,14 @@ service cloud.firestore {
           return exists(/databases/$(database)/documents/calendars/$(calendarId)/opens/$(dayId));
         }
 
-        // Only the builder redeems a voucher ("solo el creador"): once, at the server time.
+        // Only the builder redeems a voucher ("solo el creador"): once, at the server
+        // time, and only after the recipient has seen it.
         function keepsRedemptionRules() {
           return !changedKeys().hasAny(['redeemedAt'])
             || (resource.data.type == 'voucher'
               && !('redeemedAt' in resource.data)
-              && request.resource.data.redeemedAt == request.time);
+              && request.resource.data.redeemedAt == request.time
+              && isSeen());
         }
 
         allow create: if isBuilder(calendarId)

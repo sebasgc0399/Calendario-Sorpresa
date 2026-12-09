@@ -5,8 +5,8 @@
 // The lock, mark, reaction and type writes stay on the test calendar: each run
 // marks one more unlocked day seen (until every unlocked day has a mark),
 // rewrites the reaction of the first unlocked day and always ends it with the
-// same 200-character text, and rewrites the type of the first surprise with the
-// type it already has. The pairing and creation checks write a few documents
+// same 200-character text, and rewrites the type of a surprise not yet seen with
+// the type it already has. The pairing and creation checks write a few documents
 // and delete them at the end. The Storage section at the end only reads: the
 // test photos the seed put in Storage follow the same lock.
 import { deleteApp, initializeApp } from 'firebase/app'
@@ -41,6 +41,9 @@ import {
 const app = initializeApp(firebaseConfig())
 const auth = getAuth(app)
 const db = getFirestore(app)
+// Resolved before any check, so a missing FIREBASE_STORAGE_BUCKET stops the run
+// before the first PASS or FAIL line.
+const storage = getStorage(app, storageBucket())
 const calendarPath = `calendars/${TEST_CALENDAR_ID}`
 const couplePath = `couples/${TEST_COUPLE_ID}`
 const results = []
@@ -181,14 +184,30 @@ if (openDay) {
     skipped.push('the builder marks a day seen: no unlocked day without a mark is left to try')
   }
 }
-const typedDay = withSurprise[0]
+// "Lo que sale es ley": the stored type can be written again, never changed. The
+// day must not be seen, or the freeze below would deny the change on its own:
+// the locked day (checked above to have no mark), else an unlocked day still
+// without one.
+const typedDay = lockedDay ?? unmarked.find((day) => day !== seenDay)
 if (typedDay) {
-  // "Lo que sale es ley": the stored type can be written again, never changed.
   const number = typedDay.data().number
   const stored = (await getDoc(surpriseRef(typedDay))).data()?.type
   const other = stored === 'photo' ? 'video' : 'photo'
-  await expectWrite(`the builder rewrites day ${number} with its own type (${stored})`, () => updateDoc(surpriseRef(typedDay), { type: stored }), 'allowed')
-  await expectWrite(`the builder cannot change the type of day ${number} to ${other}`, () => updateDoc(surpriseRef(typedDay), { type: other }), 'denied')
+  await expectWrite(`the builder rewrites day ${number}, not seen, with its own type (${stored})`, () => updateDoc(surpriseRef(typedDay), { type: stored }), 'allowed')
+  await expectWrite(`the builder cannot change the type of day ${number}, not seen, to ${other}`, () => updateDoc(surpriseRef(typedDay), { type: other }), 'denied')
+} else {
+  skipped.push('the surprise type: no day without a seen mark is left to try')
+}
+// Once the recipient has seen a surprise, the builder may only redeem it.
+if (openDay && (await hasMark(openDay))) {
+  const number = openDay.data().number
+  await expectWrite(
+    `the builder cannot change the title of day ${number}, already seen`,
+    () => updateDoc(surpriseRef(openDay), { title: 'Cambiado por check:lock' }),
+    'denied',
+  )
+} else if (openDay) {
+  skipped.push(`the freeze of a seen surprise: day ${openDay.data().number} has no seen mark`)
 }
 
 // Pairing: an invitation to an address no account can prove, so nobody can
@@ -269,8 +288,6 @@ try {
 
 // Storage: a day's files follow the same lock (storage.rules). The seed puts a
 // test photo behind TEST_PHOTO_DAYS; this section only reads.
-const storage = getStorage(app, storageBucket())
-
 async function expectDownload(label, download, expected) {
   try {
     await download()

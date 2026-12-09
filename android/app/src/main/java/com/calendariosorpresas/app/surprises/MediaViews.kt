@@ -79,10 +79,15 @@ internal sealed interface MediaWork {
 
 /**
  * Prepares a picked file and uploads it, reporting each step to [report].
- * Every failure ends in [MediaWork.Failed] with a message for the user.
+ * Every failure ends in [MediaWork.Failed] with a message for the user;
+ * [storageDenied] is the one for a Storage rules denial, which means something
+ * different for the builder's file and the recipient's proof. The captures,
+ * recordings and prepared files are removed at the end, whatever happened:
+ * after a failure the user picks the file again.
  */
 internal suspend fun prepareAndUpload(
     context: Context,
+    storageDenied: String,
     report: (MediaWork) -> Unit,
     prepare: suspend (onProgress: (Float) -> Unit) -> PreparedMedia,
     upload: suspend (file: PreparedMedia, onProgress: (Float) -> Unit) -> Unit,
@@ -92,7 +97,6 @@ internal suspend fun prepareAndUpload(
         val file = prepare { report(MediaWork.Preparing(it)) }
         report(MediaWork.Uploading(0f))
         upload(file) { report(MediaWork.Uploading(it)) }
-        clearMediaScratch(context)
         report(MediaWork.Done)
     } catch (e: CancellationException) {
         throw e
@@ -100,15 +104,18 @@ internal suspend fun prepareAndUpload(
         report(MediaWork.Failed(e.message ?: "Ese archivo no sirve. Prueba con otro."))
     } catch (e: Exception) {
         Log.w("MediaWork", "Could not prepare or upload a file", e)
-        report(MediaWork.Failed(failureMessage(e)))
+        report(MediaWork.Failed(failureMessage(e, storageDenied)))
+    } finally {
+        clearMediaScratch(context)
     }
 }
 
-private fun failureMessage(e: Exception): String = when {
+private fun failureMessage(e: Exception, storageDenied: String): String = when {
     e is ExportException -> "No se pudo preparar el vídeo. Prueba con otro."
-    e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
-        e is StorageException && e.errorCode == StorageException.ERROR_NOT_AUTHORIZED ->
-        "Ya no se puede cambiar: el día ya se abrió o se vio."
+    // Only the builder's surprise writes Firestore here, and the rules refuse it once seen.
+    e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+        "Ya no se puede cambiar: ya vio la sorpresa."
+    e is StorageException && e.errorCode == StorageException.ERROR_NOT_AUTHORIZED -> storageDenied
     else -> "No se pudo subir el archivo. Revisa tu conexión e inténtalo de nuevo."
 }
 
@@ -164,7 +171,10 @@ internal fun MediaSources(
     val onCaptured: (Boolean) -> Unit = { saved ->
         val uri = pendingCapture?.let(Uri::parse)
         pendingCapture = null
-        if (saved && uri != null) onPicked(uri)
+        if (uri != null) {
+            // A cancelled capture leaves an empty file behind.
+            if (saved) onPicked(uri) else discardCapture(context, uri)
+        }
     }
     val pickVisual = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let(onPicked) }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture(), onCaptured)
@@ -179,6 +189,7 @@ internal fun MediaSources(
             launcher.launch(uri)
         } catch (e: ActivityNotFoundException) {
             pendingCapture = null
+            discardCapture(context, uri)
             problem = "No hay una app de cámara en este teléfono."
         }
     }

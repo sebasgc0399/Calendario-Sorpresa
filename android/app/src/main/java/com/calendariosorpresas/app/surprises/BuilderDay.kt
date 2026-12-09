@@ -316,6 +316,8 @@ private fun SurpriseMediaEditor(
             scope.launch {
                 prepareAndUpload(
                     context,
+                    // The rules refuse a file of another type or over its size limit.
+                    storageDenied = "No se aceptó el archivo. Prueba con otro.",
                     report = { work = it },
                     prepare = { onProgress -> prepareSurpriseMedia(context, kind, uri, onProgress) },
                     upload = { file, onProgress ->
