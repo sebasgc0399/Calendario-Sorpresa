@@ -4,7 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Modifier
@@ -21,7 +23,13 @@ class MainActivity : ComponentActivity() {
             CalendarioTheme {
                 val user = rememberCurrentUser()
                 Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
-                    val content = Modifier.padding(padding)
+                    // Scaffold's padding covers the system bars but not the keyboard:
+                    // imePadding() lifts the content above an open keyboard, minus the
+                    // navigation bar space that the Scaffold padding already took.
+                    val content = Modifier
+                        .padding(padding)
+                        .consumeWindowInsets(padding)
+                        .imePadding()
                     if (user == null) {
                         LoginScreen(content)
                     } else {
