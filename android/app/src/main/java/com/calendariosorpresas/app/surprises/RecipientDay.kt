@@ -119,7 +119,7 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant, 
         }
         RecipientState.Waiting -> StateLine(StateTile.PREPARING, "Tu sorpresa aún se está preparando. Vuelve más tarde.")
         is RecipientState.Ready -> Column {
-            SurpriseContent(current.surprise, canSave = true, showsType = false)
+            SurpriseContent(current.surprise, canSave = true, showsType = false, dayNumber = dayId.toIntOrNull(), unlockAt = unlockAt)
             if (open != null) {
                 if (current.surprise.type == SurpriseType.CHALLENGE) {
                     Spacer(Modifier.height(26.dp))
@@ -273,14 +273,26 @@ internal fun contentTypeLabel(type: SurpriseType?, showsType: Boolean): String? 
 /**
  * A filled surprise as it reads once opened: the recipient's view, and the
  * builder's after it was seen, laid out per type as on boards Abrir-Mensaje,
- * Abrir-Fotos, Abrir-Video, Abrir-Audio and Abrir-Reto. With [canSave] (the recipient),
- * each photo and a video can be saved to the phone's gallery. [showsType]: its
- * own type line ([contentTypeLabel]), which the album keeps and the day view
- * leaves to its header. Its text takes the colour it is given, so the album's
- * dialog keeps it muted.
+ * Abrir-Fotos, Abrir-Video, Abrir-Audio, Abrir-Reto, Abrir-Vale and
+ * Armar-Visto. With [canSave] (the recipient), each photo and a video can be
+ * saved to the phone's gallery. [showsType]: its own type line
+ * ([contentTypeLabel]), which the album keeps and the day view leaves to its
+ * header. Its text takes the colour it is given, so the album's dialog keeps
+ * it muted.
+ *
+ * A voucher's ticket ([VoucherTicket]) reads for [isRecipient] (by default,
+ * whoever [canSave]), carries the day's [dayNumber] on its stub, and tells
+ * the recipient who redeems it while the day's month ([unlockAt]) allows.
  */
 @Composable
-internal fun SurpriseContent(surprise: Surprise, canSave: Boolean = false, showsType: Boolean = true) {
+internal fun SurpriseContent(
+    surprise: Surprise,
+    canSave: Boolean = false,
+    showsType: Boolean = true,
+    isRecipient: Boolean = canSave,
+    dayNumber: Int? = null,
+    unlockAt: Instant? = null,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         contentTypeLabel(surprise.type, showsType)?.let {
             Text(
@@ -292,10 +304,7 @@ internal fun SurpriseContent(surprise: Surprise, canSave: Boolean = false, shows
         when (surprise.type) {
             SurpriseType.PHOTO -> PhotoContent(surprise, canSave)
             SurpriseType.VIDEO, SurpriseType.AUDIO -> MediaContent(surprise, canSave)
-            SurpriseType.VOUCHER -> {
-                MessageContent(surprise)
-                VoucherState(surprise.redeemedAt, surprise.expiresAt)
-            }
+            SurpriseType.VOUCHER -> VoucherTicket(surprise, isRecipient, dayNumber, unlockAt)
             SurpriseType.CHALLENGE -> ChallengeCard(surprise)
             SurpriseType.MESSAGE, null -> MessageContent(surprise)
         }
