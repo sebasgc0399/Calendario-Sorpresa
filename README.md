@@ -37,6 +37,7 @@ against the cloud project.
    FIREBASE_AUTH_DOMAIN=...
    FIREBASE_PROJECT_ID=...
    FIREBASE_APP_ID=...
+   FIREBASE_STORAGE_BUCKET=...   # storageBucket in the web app config, without gs://
 
    TEST_BUILDER_EMAIL=...
    TEST_BUILDER_PASSWORD=...
@@ -44,8 +45,12 @@ against the cloud project.
    TEST_RECIPIENT_PASSWORD=...
    ```
 
-5. Point the Firebase CLI at the project with `firebase use --add`, then deploy
-   the rules: `firebase deploy --only firestore:rules`.
+5. In Storage, create the default bucket (Get started). The photos, videos and
+   audio behind each day live there, behind the same lock.
+6. Point the Firebase CLI at the project with `firebase use --add`, then deploy
+   the rules: `firebase deploy --only firestore:rules,storage`. On the first
+   Storage deploy, the CLI asks to let Storage read Firestore: accept it, since
+   `storage.rules` reads each surprise's `unlockAt` from Firestore.
 
 Never put a Firebase Admin SDK service account key (`*-firebase-adminsdk-*.json`)
 in the repo: the app does not need one, and the scripts go through the rules on
@@ -70,7 +75,7 @@ keystore that signed the build is registered in the Firebase project.
 ```sh
 npm install
 npm run seed         # pairs the test accounts; two test Christmas calendars, one per direction
-npm run check:lock   # the date lock, pairing and calendar creation, checked against the cloud
+npm run check:lock   # the date lock (Firestore and Storage), pairing and calendar creation, checked against the cloud
 npm run lint         # lints the scripts
 ```
 
@@ -82,7 +87,9 @@ zone of the machine that runs it, counting down to the 24th:
 
 - `calendars/christmas-2026-test`: the test builder builds it for the test
   recipient. Days 1 to 24 hold a test surprise; days 25 to 31 are empty, for the
-  builder to fill.
+  builder to fill. Days 1 and 24 hold a test photo (a small PNG in Storage)
+  instead of a written message. Each test surprise is deleted and written
+  again, because the rules keep a stored type and freeze a seen surprise.
 - `calendars/christmas-2026-test-swapped`: the same month with the roles
   swapped (the test recipient builds it for the test builder), with a few
   surprises (days 1, 4, 8, 15 and 24).
@@ -95,17 +102,18 @@ zone of the machine that runs it, counting down to the 24th:
 - The "seen" mark and the reactions:
   - A locked day has no mark, and the recipient cannot create one.
   - The recipient marks an unlocked day seen. The mark is written once and never
-    deleted, so each run marks the next unlocked day without one (SKIP once
-    every unlocked day has a mark).
+  deleted, so each run marks the next unlocked day without one (SKIP once
+  every unlocked day has a mark).
   - On the first unlocked day, a text reaction of 99 or 201 characters is denied,
-    and texts of 100 and 200 characters, 200 `ñ`, 100 emoji and the family
-    emoji are allowed: their code points, UTF-16 units and UTF-8 bytes differ, so
-    they show which unit the rules' `size()` counts. Every run ends that reaction
-    with the same 200-character text.
+  and texts of 100 and 200 characters, 200 `ñ`, 100 emoji and the family
+  emoji are allowed: their code points, UTF-16 units and UTF-8 bytes differ, so
+  they show which unit the rules' `size()` counts. Every run ends that reaction
+  with the same 200-character text.
   - The builder cannot send the reaction the recipient was just allowed, and
-    cannot mark seen an unlocked day the recipient could mark.
-- The surprise type: the builder can write a surprise's stored type again but
-  cannot change it.
+  cannot mark seen an unlocked day the recipient could mark.
+- The surprise type: on a day the recipient has not seen, the builder can write
+  the stored type again but cannot change it. On a seen day, the builder cannot
+  change the title (the freeze).
 - Pairing: a member reads their couple but cannot add a third member; the
   invitee finds the invitations to their email with the app's query; an
   invitation cannot claim another email as its sender; nobody else reads or
@@ -114,24 +122,30 @@ zone of the machine that runs it, counting down to the 24th:
   recipient (not without a couple, not for someone else, not for themself, not
   through an invitation still waiting).
 
+A last section checks Storage on the test photos (it only reads): the recipient
+downloads the photo of day 1, but cannot download the photo of day 24 nor get
+a download link to it before its date, and the builder downloads it. After
+December 24 no test photo is locked, and that part prints SKIP.
+
 The seen mark, reaction and type checks leave their writes on the test calendar,
 as described above. The pairing and creation checks write a few documents and
 delete them at the end.
 
-Deploy the rules before seeding: the seed and the app need the `couples` rules.
+Deploy the rules before seeding: the seed and the app need the `couples` rules,
+and the seed's test photos need the Storage rules.
 Right after the first deploy on a new Firestore database, the rules can take
 several minutes to apply everywhere: the seed may fail with `permission-denied`
 or stop halfway. Wait and run it again; it overwrites what it wrote.
 
 ## Data model
 
-| Path                               | Fields                                                                                                     | Who reads                                 |
+| Path                               | Fields                                                                                        | Who reads                                 |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
 | `couples/{id}`                     | memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt                              | both members; the invitee                 |
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette    | both members                              |
-| `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                                           | both members, always (the grid)           |
-| `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body                                                                                | builder always; recipient from `unlockAt` |
-| `calendars/{id}/opens/{dayId}`     | seenAt, reaction (`emoji` or `text`, with `at`)                                                            | both members                              |
+| `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                              | both members, always (the grid)           |
+| `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body; optional media, redeemedAt                                       | builder always; recipient from `unlockAt` |
+| `calendars/{id}/opens/{dayId}`     | seenAt, reaction (`emoji` or `text`, with `at`)                                               | both members                              |
 
 Days and surprises are separate because Firestore rules are not filters: the grid
 must read every day, while the surprise content stays locked.
@@ -169,7 +183,23 @@ must read every day, while the surprise content stays locked.
   adds the day to `days` if it is not there yet, so reopening the day never
   spins again; the rules refuse to change a stored type. On special days the
   builder picks it by hand. `title` and
-  `body` are the written part of a message, a voucher or a challenge.
+  `body` are the written part of a message, a voucher or a challenge, and an
+  optional caption for a photo, a video or an audio.
+- `media` (photo, video and audio): `path` of the file in Storage and its
+  `contentType`. One file per day; a new upload gets a new name and replaces
+  the old one. A video lasts 1 to 10 minutes and an audio 5 to 15 (the app
+  checks it; the limits live in `surprises/MediaLimits.kt`). The phone turns a
+  photo into a JPEG of at most 2048 px and compresses a video to H.264 MP4 at
+  720p (Media3 Transformer) before uploading it.
+- `redeemedAt` (vouchers): the server time when the builder marked it redeemed,
+  after a confirmation, and only once the recipient has seen it. It is set once
+  and never removed; both see it.
+- Once the recipient has seen a surprise (`opens/{dayId}` exists), the builder
+  can only redeem it: the rules refuse any other change, and the app shows the
+  surprise as sent instead of the editor.
+- A challenge's proof is a photo or a video (at most 10 minutes) that the
+  recipient sends after opening the day; it lives only in Storage (see below)
+  and the builder sees it. There is no approval step yet.
 - `opens/{dayId}` is written only by the recipient, and only from the
   surprise's `unlockAt`: `seenAt` (server time) once, when the recipient first
   opens a filled surprise, then `reaction`, an `emoji` or a `text` of 100 to
@@ -177,8 +207,24 @@ must read every day, while the surprise content stays locked.
   `seenAt` cannot, and nothing deletes the document. Its create ("seen") and
   its updates (reaction) are what notify the builder.
 
+Files in Storage (`storage.rules`), behind the same lock as the surprise:
+
+| Path                                          | What                                   | Who writes                        | Who reads                                 |
+| --------------------------------------------- | -------------------------------------- | --------------------------------- | ----------------------------------------- |
+| `calendars/{id}/surprises/{dayId}/{fileName}` | the photo, video or audio of a surprise | builder creates; must match the type; never overwritten | builder always; recipient from `unlockAt` |
+| `calendars/{id}/proofs/{dayId}/proof`         | the photo or video proving a challenge | recipient, from `unlockAt`; may replace it | builder always; recipient from `unlockAt` |
+
+Limits: photos up to 10 MB (JPEG, PNG or WebP), videos up to 200 MB (MP4),
+audio up to 50 MB. Files are read one by one (`get`); nobody lists a folder.
+The surprise's `media.path` names the current file. A surprise file can only be
+created, and the builder may delete a file only when `media.path` no longer
+names it (a replaced one). Together with the freeze of a seen surprise in
+`firestore.rules`, the file the recipient saw stays in place. The builder can
+still delete the whole surprise document; the app never does, and the seed
+relies on it to rewrite its test surprises.
+
 ## Deploy
 
 ```sh
-firebase deploy --only firestore:rules
+firebase deploy --only firestore:rules,storage
 ```

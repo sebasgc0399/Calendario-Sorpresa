@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -47,12 +48,22 @@ private sealed interface BuilderState {
 
     /** No type yet: the roulette, or the picker on a special day. */
     data object Empty : BuilderState
-    data class Typed(val surprise: Surprise) : BuilderState
+    data class Typed(val surprise: Surprise, val seen: SeenState) : BuilderState
+}
+
+private sealed interface SeenState {
+    data object Error : SeenState
+    data class Loaded(val open: DayOpen?) : SeenState
 }
 
 private enum class SaveStatus { Idle, Saving, Saved, Failed }
 
-/** What the builder sees in a day: the draw, the editor, and whether it was seen. */
+/**
+ * What the builder sees in a day: the draw, the editor, and whether it was
+ * seen. Once seen, the surprise is final (`firestore.rules` refuses any change
+ * but redeeming a voucher), so the editor gives way to the surprise as it was
+ * sent, with the voucher's redemption or the challenge's proof.
+ */
 @Composable
 internal fun BuilderDay(
     calendarId: String,
@@ -65,8 +76,11 @@ internal fun BuilderDay(
     LaunchedEffect(calendarId, dayId) {
         state = try {
             when (val result = fetchSurprise(calendarId, dayId)) {
-                is SurpriseResult.Ready ->
-                    if (result.surprise.type == null) BuilderState.Empty else BuilderState.Typed(result.surprise)
+                is SurpriseResult.Ready -> if (result.surprise.type == null) {
+                    BuilderState.Empty
+                } else {
+                    BuilderState.Typed(result.surprise, fetchSeen(calendarId, dayId))
+                }
                 SurpriseResult.Empty -> BuilderState.Empty
                 // The rules always let the builder read; a denial here is a failure.
                 SurpriseResult.Locked -> BuilderState.Error
@@ -80,16 +94,63 @@ internal fun BuilderDay(
     val save: suspend (SurpriseType) -> SurpriseType = { type ->
         saveSurpriseType(calendarId, dayId, dayNumber, unlockAt, type)
     }
-    val onTyped: (SurpriseType) -> Unit = { type -> state = BuilderState.Typed(Surprise(type, "", "")) }
+    // A day that was just drawn cannot have been seen yet.
+    val onTyped: (SurpriseType) -> Unit = { type ->
+        state = BuilderState.Typed(Surprise(type, "", ""), SeenState.Loaded(null))
+    }
 
     when (val current = state) {
         BuilderState.Loading -> Text("Abriendo…")
         BuilderState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
         BuilderState.Empty -> if (isSpecialDay) TypePicker(save, onTyped) else Roulette(save, onTyped)
         is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SurpriseEditor(calendarId, dayId, current.surprise)
+            // When the mark cannot be read, the editor stays: the rules still refuse a change after seen.
+            if ((current.seen as? SeenState.Loaded)?.open == null) {
+                SurpriseEditor(calendarId, dayId, current.surprise)
+            } else {
+                SeenSurprise(
+                    calendarId = calendarId,
+                    dayId = dayId,
+                    surprise = current.surprise,
+                    onRedeemed = { at ->
+                        state = current.copy(surprise = current.surprise.copy(redeemedAt = at))
+                    },
+                )
+            }
             HorizontalDivider()
-            SeenStatus(calendarId, dayId)
+            SeenStatus(current.seen)
+        }
+    }
+}
+
+private suspend fun fetchSeen(calendarId: String, dayId: String): SeenState =
+    try {
+        SeenState.Loaded(fetchOpen(calendarId, dayId))
+    } catch (e: FirebaseFirestoreException) {
+        Log.w("BuilderDay", "Could not read the seen mark of $dayId", e)
+        SeenState.Error
+    }
+
+/** A seen surprise, final: what was sent, plus the voucher's redemption or the challenge's proof. */
+@Composable
+private fun SeenSurprise(
+    calendarId: String,
+    dayId: String,
+    surprise: Surprise,
+    onRedeemed: (Instant) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Ya la vio: la sorpresa queda tal como la enviaste.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        SurpriseContent(surprise)
+        if (surprise.type == SurpriseType.VOUCHER && surprise.redeemedAt == null) {
+            RedeemVoucherButton(calendarId, dayId, onRedeemed)
+        }
+        if (surprise.type == SurpriseType.CHALLENGE) {
+            HorizontalDivider()
+            ProofView(calendarId, dayId)
         }
     }
 }
@@ -149,13 +210,17 @@ private fun TypePicker(
     }
 }
 
-/** The builder fills the surprise. Photo, video and audio get their editors later. */
+/**
+ * The builder fills the surprise: the file of a photo, video or audio, and the
+ * text, which is optional beside a file.
+ */
 @Composable
 private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise) {
     val type = surprise.type ?: return
     val scope = rememberCoroutineScope()
     var title by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.title) }
     var body by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.body) }
+    var media by remember(calendarId, dayId) { mutableStateOf(surprise.media) }
     var status by remember { mutableStateOf(SaveStatus.Idle) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,9 +230,8 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        if (type.hasMedia) {
-            Text("Muy pronto podrás subir el archivo desde aquí. El tipo ya quedó guardado.")
-            return@Column
+        type.mediaKind?.let { kind ->
+            SurpriseMediaEditor(calendarId, dayId, kind, media, onUploaded = { media = it })
         }
         OutlinedTextField(
             value = title,
@@ -187,9 +251,10 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
             },
             label = {
                 Text(
-                    when (type) {
-                        SurpriseType.VOUCHER -> "¿Para qué es el vale?"
-                        SurpriseType.CHALLENGE -> "¿Cuál es el reto?"
+                    when {
+                        type == SurpriseType.VOUCHER -> "¿Para qué es el vale?"
+                        type == SurpriseType.CHALLENGE -> "¿Cuál es el reto?"
+                        type.hasMedia -> "Unas palabras (opcional)"
                         else -> "Tu mensaje"
                     },
                 )
@@ -210,7 +275,7 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
             SaveStatus.Idle, SaveStatus.Saving -> Unit
         }
         Button(
-            enabled = body.isNotBlank() && status != SaveStatus.Saving,
+            enabled = (type.hasMedia || body.isNotBlank()) && status != SaveStatus.Saving,
             onClick = {
                 status = SaveStatus.Saving
                 scope.launch {
@@ -227,26 +292,68 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
     }
 }
 
-private sealed interface SeenState {
-    data object Loading : SeenState
-    data object Error : SeenState
-    data class Loaded(val open: DayOpen?) : SeenState
+/**
+ * The file of a photo, video or audio surprise: the one stored, and the
+ * buttons to put another in its place (one file per day).
+ */
+@Composable
+private fun SurpriseMediaEditor(
+    calendarId: String,
+    dayId: String,
+    kind: MediaKind,
+    current: SurpriseMedia?,
+    onUploaded: (SurpriseMedia) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var work by remember(calendarId, dayId) { mutableStateOf<MediaWork>(MediaWork.Idle) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(mediaHint(kind, hasFile = current != null))
+        current?.let { RemoteMedia(it, description = "La foto de tu sorpresa") }
+        MediaWorkStatus(work, doneText = "Archivo guardado.")
+        MediaSources(kinds = setOf(kind), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX) { uri ->
+            scope.launch {
+                prepareAndUpload(
+                    context,
+                    // The rules refuse a file of another type or over its size limit.
+                    storageDenied = "No se aceptó el archivo. Prueba con otro.",
+                    report = { work = it },
+                    prepare = { onProgress -> prepareSurpriseMedia(context, kind, uri, onProgress) },
+                    upload = { file, onProgress ->
+                        onUploaded(uploadSurpriseMedia(calendarId, dayId, file, current, onProgress))
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun mediaHint(kind: MediaKind, hasFile: Boolean): String = when (kind) {
+    MediaKind.PHOTO ->
+        if (hasFile) "Esta es la foto de la sorpresa. Puedes cambiarla por otra." else "Sube una foto: de tu galería o tomada ahora."
+    MediaKind.VIDEO -> {
+        val length = "de ${MediaLimits.VIDEO_MIN.toMinutes()} a ${MediaLimits.VIDEO_MAX.minutesLabel()}"
+        if (hasFile) {
+            "Este es el vídeo de la sorpresa. Puedes cambiarlo por otro $length."
+        } else {
+            "Sube un vídeo $length. Se comprime antes de subirlo."
+        }
+    }
+    MediaKind.AUDIO -> {
+        val length = "de ${MediaLimits.AUDIO_MIN.toMinutes()} a ${MediaLimits.AUDIO_MAX.minutesLabel()}"
+        if (hasFile) {
+            "Este es el audio de la sorpresa. Puedes cambiarlo por otro $length."
+        } else {
+            "Sube un audio $length: grábalo aquí o elige un archivo."
+        }
+    }
 }
 
 /** Whether the recipient has seen the day, and the reaction. */
 @Composable
-private fun SeenStatus(calendarId: String, dayId: String) {
-    var state by remember(calendarId, dayId) { mutableStateOf<SeenState>(SeenState.Loading) }
-    LaunchedEffect(calendarId, dayId) {
-        state = try {
-            SeenState.Loaded(fetchOpen(calendarId, dayId))
-        } catch (e: FirebaseFirestoreException) {
-            Log.w("SeenStatus", "Could not read the seen mark of $dayId", e)
-            SeenState.Error
-        }
-    }
-    when (val current = state) {
-        SeenState.Loading -> Unit
+private fun SeenStatus(seen: SeenState) {
+    when (val current = seen) {
         SeenState.Error -> Text("No se pudo saber si ya lo vio.")
         is SeenState.Loaded -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val open = current.open

@@ -1,0 +1,113 @@
+package com.calendariosorpresas.app.surprises
+
+import android.util.Log
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.google.firebase.storage.StorageException
+import kotlinx.coroutines.launch
+
+// The proof of a challenge ("ambos", 17): the recipient uploads a photo or a
+// video, and the builder sees it. There is no approval step: whether the
+// builder must approve it is still open with the partner (ticket #4, question 34).
+
+private sealed interface ProofState {
+    data object Loading : ProofState
+    data object Error : ProofState
+    data class Loaded(val proof: SurpriseMedia?) : ProofState
+}
+
+/** Reads the proof of [dayId] once, and again whenever [revision] changes. */
+@Composable
+private fun rememberProof(calendarId: String, dayId: String, revision: Int): ProofState {
+    var state by remember(calendarId, dayId) { mutableStateOf<ProofState>(ProofState.Loading) }
+    LaunchedEffect(calendarId, dayId, revision) {
+        state = try {
+            ProofState.Loaded(fetchProof(calendarId, dayId))
+        } catch (e: StorageException) {
+            Log.w("ChallengeProof", "Could not read the proof of $dayId", e)
+            ProofState.Error
+        }
+    }
+    return state
+}
+
+/** The recipient's side: the proof sent so far, and the buttons to send one or replace it. */
+@Composable
+internal fun ProofUpload(calendarId: String, dayId: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // The proof keeps one path, so a new upload bumps this to read and show it again.
+    var revision by remember(calendarId, dayId) { mutableIntStateOf(0) }
+    var work by remember(calendarId, dayId) { mutableStateOf<MediaWork>(MediaWork.Idle) }
+    val state = rememberProof(calendarId, dayId, revision)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Tu prueba del reto", style = MaterialTheme.typography.titleSmall)
+        val proof = (state as? ProofState.Loaded)?.proof
+        when (state) {
+            ProofState.Loading -> Text("Buscando tu prueba…")
+            ProofState.Error -> Text("No se pudo saber si ya enviaste una prueba.")
+            is ProofState.Loaded -> if (proof == null) {
+                Text(
+                    "Cuando lo cumplas, envía una foto o un vídeo " +
+                        "(de ${MediaLimits.PROOF_VIDEO_MAX.minutesLabel()} como máximo).",
+                )
+            } else {
+                key(revision) { RemoteMedia(proof, description = "Tu prueba del reto") }
+                Text("Puedes cambiarla por otra.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        MediaWorkStatus(work, doneText = "¡Prueba enviada!")
+        MediaSources(
+            kinds = setOf(MediaKind.PHOTO, MediaKind.VIDEO),
+            enabled = !work.isBusy && state !is ProofState.Loading,
+            videoMax = MediaLimits.PROOF_VIDEO_MAX,
+        ) { uri ->
+            scope.launch {
+                prepareAndUpload(
+                    context,
+                    storageDenied = "No se pudo enviar la prueba. Inténtalo de nuevo más tarde.",
+                    report = { work = it },
+                    prepare = { onProgress -> prepareProof(context, uri, onProgress) },
+                    upload = { file, onProgress ->
+                        uploadProof(calendarId, dayId, file, onProgress)
+                        revision++
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** The builder's side: the proof, once the recipient has sent it. */
+@Composable
+internal fun ProofView(calendarId: String, dayId: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Prueba del reto", style = MaterialTheme.typography.titleSmall)
+        when (val state = rememberProof(calendarId, dayId, revision = 0)) {
+            ProofState.Loading -> Text("Buscando la prueba…")
+            ProofState.Error -> Text("No se pudo cargar la prueba.")
+            is ProofState.Loaded -> {
+                val proof = state.proof
+                if (proof == null) {
+                    Text("Todavía no ha enviado la prueba.")
+                } else {
+                    RemoteMedia(proof, description = "La prueba del reto")
+                }
+            }
+        }
+    }
+}

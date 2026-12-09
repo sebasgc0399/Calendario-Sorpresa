@@ -1,0 +1,116 @@
+rules_version = '2';
+
+// Files:
+//   calendars/{calendarId}/surprises/{dayId}/{fileName}   the photo, video or audio of a surprise
+//   calendars/{calendarId}/proofs/{dayId}/proof           the recipient's proof that a challenge was done
+//
+// The same lock as firestore.rules: the recipient reads a day's files only from
+// the surprise's unlockAt, measured with the server clock (request.time).
+//
+// What keeps a seen surprise's file in place: the surprise document names its
+// current file in media.path, and firestore.rules freezes that field once the
+// recipient has seen the day. Here, a surprise file can only be created, never
+// overwritten, and the file media.path names cannot be deleted. The builder can
+// still delete the whole surprise document (firestore.rules allows it; the app
+// never does, and the seed deletes and rewrites its test surprises): that is the
+// builder's own content.
+//
+// A Storage request may read at most two Firestore documents: the calendar and
+// the surprise of the day. Each rule reads the calendar once, through let.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function calendarOf(calendarId) {
+      return firestore.get(/databases/(default)/documents/calendars/$(calendarId)).data;
+    }
+
+    function surpriseOf(calendarId, dayId) {
+      return firestore.get(/databases/(default)/documents/calendars/$(calendarId)/surprises/$(dayId)).data;
+    }
+
+    function isBuilderOf(calendar) {
+      return request.auth != null && calendar.builderUid == request.auth.uid;
+    }
+
+    function isRecipientOf(calendar) {
+      return request.auth != null
+        && calendar.recipientUid == request.auth.uid
+        && calendar.builderUid != request.auth.uid;
+    }
+
+    function isUnlocked(surprise) {
+      return request.time >= surprise.unlockAt;
+    }
+
+    function megabytes(count) {
+      return count * 1024 * 1024;
+    }
+
+    function isPhoto(maxMegabytes) {
+      return request.resource.contentType.matches('image/(jpeg|png|webp)')
+        && request.resource.size <= megabytes(maxMegabytes);
+    }
+
+    // Videos are compressed to H.264 MP4 on the phone before they are uploaded.
+    function isVideo(maxMegabytes) {
+      return request.resource.contentType == 'video/mp4'
+        && request.resource.size <= megabytes(maxMegabytes);
+    }
+
+    function isAudio(maxMegabytes) {
+      return request.resource.contentType.matches('audio/.+')
+        && request.resource.size <= megabytes(maxMegabytes);
+    }
+
+    function matchesType(type) {
+      return (type == 'photo' && isPhoto(10))
+        || (type == 'video' && isVideo(200))
+        || (type == 'audio' && isAudio(50));
+    }
+
+    // A day's file: the builder always, the recipient from the surprise's unlockAt.
+    function canGet(calendarId, dayId) {
+      let calendar = calendarOf(calendarId);
+      return isBuilderOf(calendar)
+        || (isRecipientOf(calendar) && isUnlocked(surpriseOf(calendarId, dayId)));
+    }
+
+    // The builder adds a file that matches the surprise's type.
+    function canCreateSurpriseFile(calendarId, dayId) {
+      let calendar = calendarOf(calendarId);
+      return isBuilderOf(calendar) && matchesType(surpriseOf(calendarId, dayId).type);
+    }
+
+    // The builder removes a file the surprise no longer names (a replaced one).
+    function canDeleteSurpriseFile(calendarId, dayId, fileName) {
+      let calendar = calendarOf(calendarId);
+      let current = surpriseOf(calendarId, dayId).get('media', {}).get('path', '');
+      return isBuilderOf(calendar)
+        && current != 'calendars/' + calendarId + '/surprises/' + dayId + '/' + fileName;
+    }
+
+    // The recipient sends a photo or a video from the challenge's unlockAt.
+    function canSendProof(calendarId, dayId) {
+      let calendar = calendarOf(calendarId);
+      let surprise = surpriseOf(calendarId, dayId);
+      return isRecipientOf(calendar)
+        && isUnlocked(surprise)
+        && surprise.type == 'challenge'
+        && (isPhoto(10) || isVideo(200));
+    }
+
+    // The app only reads single files by path; nobody lists a folder.
+    match /calendars/{calendarId}/surprises/{dayId}/{fileName} {
+      allow get: if canGet(calendarId, dayId);
+      // Create only: every upload gets a new name, and no file is ever overwritten.
+      allow create: if canCreateSurpriseFile(calendarId, dayId);
+      allow delete: if canDeleteSurpriseFile(calendarId, dayId, fileName);
+    }
+
+    // One proof per challenge day; the recipient may replace it. Nobody deletes it.
+    match /calendars/{calendarId}/proofs/{dayId}/proof {
+      allow get: if canGet(calendarId, dayId);
+      allow create, update: if canSendProof(calendarId, dayId);
+    }
+  }
+}

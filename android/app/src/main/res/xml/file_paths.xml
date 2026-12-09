@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Where the camera app writes a photo or video before the app prepares and uploads it.
+     Only this folder of the app's cache is shared, and only with the camera app. -->
+<paths>
+    <cache-path name="captures" path="captures/" />
+</paths>
