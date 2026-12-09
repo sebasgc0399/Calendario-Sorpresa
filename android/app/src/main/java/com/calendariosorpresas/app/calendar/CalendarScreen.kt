@@ -183,12 +183,39 @@ private sealed interface ScreenState {
 /** The day whose surprise is open, with what the surprise dialog may need. */
 private data class OpenDay(val calendarId: String, val day: CalendarDay, val isBuilder: Boolean)
 
+/**
+ * What of the open day survives a configuration change (font size, dark mode,
+ * locale): its ids. The day itself is found again among the loaded days.
+ */
+internal data class OpenDayKey(val calendarId: String, val dayId: String, val isBuilder: Boolean)
+
+/** The saved form: Firestore ids hold no "/", so it separates the parts. */
+internal fun encodeOpenDay(key: OpenDayKey): String =
+    listOf(key.calendarId, key.dayId, if (key.isBuilder) "B" else "R").joinToString("/")
+
+/** The key back from its saved form; anything else reads as no open day. */
+internal fun decodeOpenDay(saved: String): OpenDayKey? {
+    val parts = saved.split("/")
+    if (parts.size != 3 || parts[0].isEmpty() || parts[1].isEmpty()) return null
+    val isBuilder = when (parts[2]) {
+        "B" -> true
+        "R" -> false
+        else -> return null
+    }
+    return OpenDayKey(parts[0], parts[1], isBuilder)
+}
+
+/** The open day among the shown calendars' days ([daysByCalendar], by calendar id), or null when gone. */
+internal fun findOpenDay(key: OpenDayKey, daysByCalendar: Map<String, List<CalendarDay>>): CalendarDay? =
+    daysByCalendar[key.calendarId]?.firstOrNull { it.id == key.dayId }
+
 /** Home for a signed-in user: the month grid of the calendar they build or open. */
 @Composable
 fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     var state by remember(user.uid) { mutableStateOf<ScreenState>(ScreenState.Loading) }
     var chosenRole by rememberSaveable(user.uid) { mutableStateOf<Role?>(null) }
-    var openDay by remember { mutableStateOf<OpenDay?>(null) }
+    // The open day survives a configuration change as its ids (an editor's draft with it).
+    var openDayKey by rememberSaveable(user.uid) { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     // The builder's palette choices by calendar id, shown before any reload.
     var chosenPalettes by remember(user.uid) { mutableStateOf(emptyMap<String, String>()) }
@@ -225,6 +252,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     }
 
     val shown = (state as? ScreenState.Ready)?.shown.orEmpty()
+    val openKey = openDayKey?.let(::decodeOpenDay)
+    val openDay = openKey?.let { key ->
+        findOpenDay(key, shown.values.associate { it.calendar.id to it.days })
+            ?.let { OpenDay(key.calendarId, it, key.isBuilder) }
+    }
+    // Once the calendars are in, a saved day that is gone closes quietly; never while loading.
+    val openDayGone = openDayKey != null && openDay == null && state is ScreenState.Ready
+    LaunchedEffect(openDayGone) { if (openDayGone) openDayKey = null }
     // Opening is the daily ritual, so it comes first when the user has both.
     val role = chosenRole?.takeIf { it in shown } ?: listOf(Role.RECIPIENT, Role.BUILDER).firstOrNull { it in shown }
     val current = role?.let { shown[it] }
@@ -500,7 +535,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                     }
                                 } else {
                                     notice = null
-                                    openDay = OpenDay(current.calendar.id, day, isBuilder)
+                                    openDayKey = encodeOpenDay(OpenDayKey(current.calendar.id, day.id, isBuilder))
                                 }
                             },
                             modifier = Modifier.padding(top = if (isBuilder) 6.dp else 14.dp),
@@ -539,7 +574,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             isBuilder = open.isBuilder,
             isSpecialDay = specialDayOn(open.day.date) != null,
             onClose = {
-                openDay = null
+                openDayKey = null
                 // The builder may have just drawn or filled the day.
                 fillReads++
             },
@@ -552,7 +587,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     shown[Role.RECIPIENT]?.let { opening ->
         WaitingSurpriseWindow(opening) { day ->
             chosenRole = Role.RECIPIENT
-            openDay = OpenDay(opening.calendar.id, day, isBuilder = false)
+            openDayKey = encodeOpenDay(OpenDayKey(opening.calendar.id, day.id, isBuilder = false))
         }
     }
     }
