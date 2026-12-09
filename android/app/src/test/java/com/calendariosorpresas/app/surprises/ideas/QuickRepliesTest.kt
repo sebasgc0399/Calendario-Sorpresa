@@ -37,6 +37,16 @@ class QuickRepliesTest {
     }
 
     @Test
+    fun onlyRepliesTheConversationCanSendAreShown() {
+        val tooLong = "a".repeat(1001)
+        assertEquals(
+            QuickRepliesState.Ready(listOf("Gracias, Ana.")),
+            quickRepliesState(listOf("😍😍😍", "Gracias, Ana.", tooLong), failure = null),
+        )
+        assertEquals(QuickRepliesState.Hidden, quickRepliesState(listOf("😍😍"), failure = null))
+    }
+
+    @Test
     fun theRowExplainsLoadingAFailureAndTheCapWithTheApprovedLines() {
         assertEquals("Escribiendo…", quickRepliesLine(QuickRepliesState.Loading))
         assertEquals("No llegaron ideas nuevas. Revisa tu conexión.", quickRepliesLine(QuickRepliesState.Failed))

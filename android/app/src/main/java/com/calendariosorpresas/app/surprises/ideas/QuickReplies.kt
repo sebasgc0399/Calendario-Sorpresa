@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.surprises.ideas
 
 import com.calendariosorpresas.app.surprises.DayMessage
+import com.calendariosorpresas.app.surprises.messageProblem
 
 /** What a quick reply answers (functions/ai.js, quickReplies). */
 sealed interface ReplyTarget {
@@ -39,12 +40,15 @@ sealed interface QuickRepliesState {
 }
 
 /**
- * The row after a call: its [replies], or its [failure]. No replies and a
- * missing service show nothing: the person writes their own, with no lecture
+ * The row after a call: its [replies] the conversation can send (its own
+ * rules, [messageProblem]), or its [failure]. No replies and a missing
+ * service show nothing: the person writes their own, with no lecture
  * (CLAUDE.md, "Sexual content") and no fixed lines (L20).
  */
 fun quickRepliesState(replies: List<String>?, failure: IdeasFailure?): QuickRepliesState = when (failure) {
-    null -> if (replies.isNullOrEmpty()) QuickRepliesState.Hidden else QuickRepliesState.Ready(replies)
+    null -> replies.orEmpty()
+        .filter { messageProblem(it.trim(), isFirstReply = false) == null }
+        .let { if (it.isEmpty()) QuickRepliesState.Hidden else QuickRepliesState.Ready(it) }
     IdeasFailure.CAP -> QuickRepliesState.Cap
     IdeasFailure.MISSING -> QuickRepliesState.Hidden
     IdeasFailure.CLOSED, IdeasFailure.FAILED -> QuickRepliesState.Failed

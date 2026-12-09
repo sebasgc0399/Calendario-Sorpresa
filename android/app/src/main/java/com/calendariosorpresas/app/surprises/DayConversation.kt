@@ -27,6 +27,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.rememberCurrentUser
+import com.calendariosorpresas.app.surprises.ideas.QuickRepliesState
+import com.calendariosorpresas.app.surprises.ideas.rememberQuickReplies
+import com.calendariosorpresas.app.surprises.ideas.replyTarget
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -75,7 +78,9 @@ internal fun DayConversation(calendarId: String, dayId: String, unlockAt: Instan
             )
             current != null && myUid != null -> {
                 val isFirstReply = isRecipient && current.none { it.id == FIRST_REPLY_ID }
-                MessageComposer(isFirstReply) { text -> sendMessage(calendarId, dayId, myUid, text, isFirstReply) }
+                // The AI's quick replies to the partner's last message (to the surprise, before the first reply).
+                val replies = rememberQuickReplies(calendarId, dayId, replyTarget(current, myUid, isRecipient))
+                MessageComposer(isFirstReply, replies) { text -> sendMessage(calendarId, dayId, myUid, text, isFirstReply) }
             }
         }
     }
@@ -104,11 +109,12 @@ private fun MessageBubble(message: DayMessage, isMine: Boolean) {
 }
 
 /**
- * The box to write a message. [send] throws [FirebaseFirestoreException]; the
- * box is emptied once the message is stored.
+ * The box to write a message, with the quick [replies] above it. [send]
+ * throws [FirebaseFirestoreException]; the box is emptied once the message is
+ * stored.
  */
 @Composable
-private fun MessageComposer(isFirstReply: Boolean, send: suspend (String) -> Unit) {
+private fun MessageComposer(isFirstReply: Boolean, replies: QuickRepliesState, send: suspend (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
     var status by remember { mutableStateOf(SendStatus.Idle) }
@@ -120,7 +126,7 @@ private fun MessageComposer(isFirstReply: Boolean, send: suspend (String) -> Uni
         if (isFirstReply) {
             Text("Tu primera respuesta va de $FIRST_REPLY_MIN a $FIRST_REPLY_MAX caracteres. Después, escribe lo que quieras.")
         }
-        QuickMessageChips(enabled = status != SendStatus.Sending) { quick ->
+        QuickMessageChips(replies, enabled = status != SendStatus.Sending) { quick ->
             text = withQuickMessage(text, quick)
             status = SendStatus.Idle
         }

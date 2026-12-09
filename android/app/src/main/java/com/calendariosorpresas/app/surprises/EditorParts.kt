@@ -2,12 +2,10 @@ package com.calendariosorpresas.app.surprises
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -47,9 +44,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -333,55 +327,5 @@ private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, field
                 .onSizeChanged { labelWidth = it.width }
                 .padding(horizontal = 6.dp),
         )
-    }
-}
-
-/**
- * The quick messages as the board's list (Armar-Mensaje): a pencil dash
- * before each, on the notebook's rules. [onPick] gets the one tapped. The
- * wording is [QUICK_MESSAGES]'s, shared with the day's conversation.
- */
-@Composable
-internal fun EditorQuickMessages(enabled: Boolean, onPick: (String) -> Unit) {
-    val palette = LocalPalette.current
-    val rule = palette.almanac.notebookRule
-    Column {
-        Text(
-            text = "MENSAJES RÁPIDOS",
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
-            color = palette.muted,
-            modifier = Modifier.semantics {
-                heading()
-                contentDescription = "Mensajes rápidos"
-            },
-        )
-        QUICK_MESSAGES.forEach { message ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 46.dp)
-                    .clickable(enabled = enabled, role = Role.Button) { onPick(message) }
-                    .drawBehind {
-                        val width = 1.dp.toPx()
-                        drawRect(rule, Offset(0f, size.height - width), Size(size.width, width))
-                    }
-                    .padding(vertical = 6.dp)
-                    .alpha(if (enabled) 1f else 0.38f),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.armar_dash),
-                    contentDescription = null,
-                    tint = palette.muted,
-                    modifier = Modifier.size(width = 14.dp, height = 10.dp),
-                )
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 18.sp),
-                    color = palette.muted,
-                )
-            }
-        }
     }
 }
