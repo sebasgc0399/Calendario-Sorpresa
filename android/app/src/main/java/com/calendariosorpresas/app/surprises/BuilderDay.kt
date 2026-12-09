@@ -237,6 +237,13 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
         type.mediaKind?.let { kind ->
             SurpriseMediaEditor(calendarId, dayId, kind, media, onUploaded = { media = it })
         }
+        // A written message can be filled in one tap; the builder still saves it.
+        if (type == SurpriseType.MESSAGE) {
+            QuickMessageChips(enabled = status != SaveStatus.Saving) { quick ->
+                body = quick
+                status = SaveStatus.Idle
+            }
+        }
         OutlinedTextField(
             value = title,
             onValueChange = {

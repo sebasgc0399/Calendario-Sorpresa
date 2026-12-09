@@ -120,6 +120,10 @@ private fun MessageComposer(isFirstReply: Boolean, send: suspend (String) -> Uni
         if (isFirstReply) {
             Text("Tu primera respuesta va de $FIRST_REPLY_MIN a $FIRST_REPLY_MAX caracteres. Después, escribe lo que quieras.")
         }
+        QuickMessageChips(enabled = status != SendStatus.Sending) { quick ->
+            text = withQuickMessage(text, quick)
+            status = SendStatus.Idle
+        }
         // No truncation while typing: cutting at the maximum could split an emoji in half.
         OutlinedTextField(
             value = text,
