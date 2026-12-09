@@ -25,6 +25,14 @@ class ClosedDayTest {
     }
 
     @Test
+    fun aFilledDayNotSeenShowsTheEditorOnlyBeforeItsMidnight() {
+        assertTrue(showsEditor(seen = false, closed = isClosedForFilling(unlockAt, unlockAt.minusSeconds(1), isEmpty = false)))
+        // Its saves are denied from midnight on: read-only, though the recipient has not seen it.
+        assertFalse(showsEditor(seen = false, closed = isClosedForFilling(unlockAt, unlockAt.plusSeconds(3600), isEmpty = false)))
+        assertFalse(showsEditor(seen = true, closed = false))
+    }
+
+    @Test
     fun aDayTheServerMarkedEmptyIsClosedWhateverThePhoneClock() {
         // emptyAt comes from the server: it wins over a phone clock running late.
         assertTrue(isClosedForFilling(unlockAt, unlockAt.minusSeconds(3600), isEmpty = true))
