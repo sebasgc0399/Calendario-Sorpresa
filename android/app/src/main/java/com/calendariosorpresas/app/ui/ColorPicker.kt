@@ -22,8 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.ui.theme.Palette
 import com.calendariosorpresas.app.ui.theme.Palettes
@@ -31,7 +29,8 @@ import com.calendariosorpresas.app.ui.theme.paletteById
 
 /**
  * Lets the builder choose the calendar's colors, as a group of radio buttons
- * with a small preview of the grid in each palette.
+ * with a small preview of the grid in each palette. The caller titles it
+ * ([PaletteAction] shows it in a dialog).
  *
  * It only shows the choice: the caller saves it with
  * [com.calendariosorpresas.app.ui.theme.savePalette] and passes the saved id
@@ -46,48 +45,33 @@ fun ColorPicker(
     enabled: Boolean = true,
 ) {
     val selected = paletteById(selectedId)
-    Column(modifier) {
-        Text(
-            text = "Colores del calendario",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(
-            text = "Quien abre el calendario lo verá con estos colores.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Column(
-            modifier = Modifier
-                .padding(top = 8.dp)
-                .selectableGroup(),
-        ) {
-            Palettes.forEach { palette ->
-                val isSelected = palette.id == selected.id
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .selectable(
-                            selected = isSelected,
-                            enabled = enabled,
-                            role = Role.RadioButton,
-                            onClick = { if (!isSelected) onSelect(palette) },
-                        )
-                        .padding(horizontal = 8.dp),
-                ) {
-                    // onClick = null: the whole row is the radio button for TalkBack.
-                    RadioButton(selected = isSelected, onClick = null, enabled = enabled)
-                    Text(
-                        text = palette.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 16.dp),
+    Column(modifier = modifier.selectableGroup()) {
+        Palettes.forEach { palette ->
+            val isSelected = palette.id == selected.id
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .selectable(
+                        selected = isSelected,
+                        enabled = enabled,
+                        role = Role.RadioButton,
+                        onClick = { if (!isSelected) onSelect(palette) },
                     )
-                    Swatch(palette)
-                }
+                    .padding(horizontal = 8.dp),
+            ) {
+                // onClick = null: the whole row is the radio button for TalkBack.
+                RadioButton(selected = isSelected, onClick = null, enabled = enabled)
+                Text(
+                    text = palette.label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 16.dp),
+                )
+                Swatch(palette)
             }
         }
     }

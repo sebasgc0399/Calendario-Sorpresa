@@ -41,6 +41,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.SignOutButton
 import com.calendariosorpresas.app.surprises.SurpriseDialog
+import com.calendariosorpresas.app.ui.PaletteAction
+import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.delay
@@ -87,6 +89,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     var chosenRole by rememberSaveable(user.uid) { mutableStateOf<Role?>(null) }
     var openDay by remember { mutableStateOf<OpenDay?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    // The builder's palette choices by calendar id, shown before any reload.
+    var chosenPalettes by remember(user.uid) { mutableStateOf(emptyMap<String, String>()) }
     val now by rememberMinuteClock()
 
     LaunchedEffect(user.uid) {
@@ -102,69 +106,83 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // Opening is the daily ritual, so it comes first when the user has both.
     val role = chosenRole?.takeIf { it in shown } ?: listOf(Role.RECIPIENT, Role.BUILDER).firstOrNull { it in shown }
     val current = role?.let { shown[it] }
+    val paletteId = current?.calendar?.let { chosenPalettes[it.id] ?: it.palette }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-    ) {
-        Header(title = current?.calendar?.title ?: DEFAULT_TITLE)
-        when (state) {
-            ScreenState.Loading -> Status("Cargando…")
-            ScreenState.Error -> Status("No se pudo cargar el calendario.")
-            is ScreenState.Ready -> if (role == null || current == null) {
-                Status("Todavía no hay ningún calendario.")
-            } else {
-                val isBuilder = role == Role.BUILDER
-                if (shown.size > 1) {
-                    RoleSwitch(
-                        roles = roleLabels.filter { (option, _) -> option in shown },
-                        selected = role,
-                        onSelect = {
-                            chosenRole = it
-                            notice = null
-                        },
-                    )
-                }
-                CalendarInfo(current.calendar, isBuilder, now)
-                MonthGrid(
-                    loaded = current,
-                    isBuilder = isBuilder,
-                    now = now,
-                    onDayClick = { day, locked ->
-                        if (locked) {
-                            val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
-                            notice = "El día ${day.number} se abre el $opens."
-                        } else {
-                            notice = null
-                            openDay = OpenDay(current.calendar.id, day, isBuilder)
+    // The shown calendar's colors, chosen by its builder, for both members
+    // (requirement 8); the Surface paints its background and text color.
+    CalendarioTheme(paletteId = paletteId) {
+        Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+            ) {
+                Header(title = current?.calendar?.title ?: DEFAULT_TITLE)
+                when (state) {
+                    ScreenState.Loading -> Status("Cargando…")
+                    ScreenState.Error -> Status("No se pudo cargar el calendario.")
+                    is ScreenState.Ready -> if (role == null || current == null) {
+                        Status("Todavía no hay ningún calendario.")
+                    } else {
+                        val isBuilder = role == Role.BUILDER
+                        if (shown.size > 1) {
+                            RoleSwitch(
+                                roles = roleLabels.filter { (option, _) -> option in shown },
+                                selected = role,
+                                onSelect = {
+                                    chosenRole = it
+                                    notice = null
+                                },
+                            )
                         }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                notice?.let { message ->
-                    Text(
-                        text = message,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 16.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                    )
+                        CalendarInfo(current.calendar, isBuilder, now)
+                        if (isBuilder) {
+                            PaletteAction(
+                                calendarId = current.calendar.id,
+                                paletteId = paletteId,
+                                onPaletteChange = { chosenPalettes = chosenPalettes + (current.calendar.id to it) },
+                            )
+                        }
+                        MonthGrid(
+                            loaded = current,
+                            isBuilder = isBuilder,
+                            now = now,
+                            onDayClick = { day, locked ->
+                                if (locked) {
+                                    val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
+                                    notice = "El día ${day.number} se abre el $opens."
+                                } else {
+                                    notice = null
+                                    openDay = OpenDay(current.calendar.id, day, isBuilder)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        notice?.let { message ->
+                            Text(
+                                text = message,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 16.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
+                    }
                 }
             }
         }
-    }
 
-    // The only call site of the surprise dialog. Front B owns its signature;
-    // open.day.unlockAt and open.isBuilder are at hand for it.
-    openDay?.let { open ->
-        SurpriseDialog(
-            calendarId = open.calendarId,
-            dayId = open.day.id,
-            dayNumber = open.day.number,
-            onClose = { openDay = null },
-        )
+        // The only call site of the surprise dialog. Front B owns its signature;
+        // open.day.unlockAt and open.isBuilder are at hand for it.
+        openDay?.let { open ->
+            SurpriseDialog(
+                calendarId = open.calendarId,
+                dayId = open.day.id,
+                dayNumber = open.day.number,
+                onClose = { openDay = null },
+            )
+        }
     }
 }
 
