@@ -1,0 +1,31 @@
+# Kotlin frontend
+
+Objective: replace the web frontend with a native Android app in Kotlin; Firebase stays as the backend.
+Branch: main (working agreement: the skeleton goes in series on main). Delivery: ask-on-risk, forecast ~900 authored lines.
+Test runner: Gradle from `android/` (`gradlew.bat :app:assembleDebug`, `:app:testDebugUnitTest`); the lock is proven with `npm run check:lock`.
+
+## Specs
+
+- **S1** The frontend becomes a native Android app in Kotlin: "si, pasemos el frontend a Kotlin". Firebase stays as the backend: the user answered "si" to "¿Pasamos el frontend a Kotlin nativo para Android y mantenemos Firebase como backend?". The app lives in `android/`; the web frontend (`src/`, Vite, PWA) is removed once the Kotlin app reaches the skeleton's features.
+- **S2** Android only: "No se va usar en iphone".
+- **S3** Sign-in as decided for the web ("si, vamos así"): Google for the two real users, Email/Password only for the test accounts, whose form shows only in debug builds.
+- **S4** Same backend contract as the web skeleton: `calendars/{id}`, `calendars/{id}/days/{dayId}`, `calendars/{id}/surprises/{dayId}`; `firestore.rules` is unchanged and remains the only lock. The app shows the user's calendar grid, marks locked days, and opens a surprise in a dialog; a permission-denied read shows the day as still locked.
+- **S5** Scope: this feature migrates the skeleton only (sign-in, grid, surprise dialog). The partner's requirements in `CLAUDE.md` belong to fronts A, B and C afterwards.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit / evidence |
+| -- | ----- | ----- | ------ | ----------------- |
+| T1 | S1, S2 | inline | done | Android project in `android/` (AGP 9.5.3, Gradle 9.9.3, Compose); `:app:assembleDebug` BUILD SUCCESSFUL, `app-debug.apk` 13 MB; commit `feat: scaffold the Android app in Kotlin` |
+| T2 | S1, S3 | user | blocked | Register the Android app in Firebase (package name, debug SHA-1) and put `google-services.json` in `android/app/` |
+| T3 | S3 | inline | pending | Sign-in screen: Google through Credential Manager; test account form in debug builds |
+| T4 | S4 | inline | pending | Calendar grid, lock marks and surprise dialog against Firestore |
+| T5 | S1 | inline | pending | Remove the web frontend; README and CLAUDE.md point to `android/` |
+
+Route evidence: every task stays inline (one understood change at a time, no parallel units; Writer trigger not met). T2 waits on the user's Firebase console.
+
+## Log
+
+- **L1** (2026-12-08) User request, verbatim: "si, pasemos el frontend a Kotlin y esto respondio".
+- **L2** (2026-12-08) Toolchain found: Android Studio AI-261 with JDK 21 in `jbr`, SDK platforms android-36/36.1/37.0, build-tools up to 37.0.0, adb; no device attached. Versions from Google Maven and Gradle: AGP 9.5.3, Gradle 9.9.3, Compose BOM 2026.12.00, Firebase BoM 35.2.0, google-services 4.6.0, Kotlin Compose plugin 2.5.0 (built-in Kotlin aligns KGP to it). Next: T1.
+- **L3** (2026-12-08) T1: the Gradle 9.9.3 wrapper jar matches the SHA-256 published by Gradle. The current AndroidX and Compose libraries require compileSdk 37.1 or later; set `compileSdk { version = release(37) { minorApiLevel = 2 } }` (targetSdk stays 36) and AGP installed platform android-37.2 by itself. applicationId `com.calendariosorpresas.app`, minSdk 26. `google-services.json` is ignored by git, like `.env.local`. Next: T2 needs the user (Firebase console).

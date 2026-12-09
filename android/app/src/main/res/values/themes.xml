@@ -1,0 +1,6 @@
+<resources>
+    <!-- Compose draws the whole UI; this theme only covers the window before it. -->
+    <style name="Theme.CalendarioSorpresas" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+    </style>
+</resources>

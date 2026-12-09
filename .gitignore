@@ -27,6 +27,17 @@ dist-ssr
 .firebase/
 firebase-debug.log*
 
+# Android (Gradle and Android Studio output, machine-local SDK path)
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/.idea/
+android/local.properties
+*.iml
+# Firebase app config, provided by the user like .env.local
+android/app/google-services.json
+
 # Agent tooling output (skill registry)
 .atl/
 

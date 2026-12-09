@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A gift box drawn inside the adaptive icon's 66dp safe zone (21..87). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Box and lid -->
+    <path
+        android:fillColor="#FFFFF8F0"
+        android:pathData="M36,48h36v28h-36z M33,40h42v8h-42z" />
+    <!-- Ribbon -->
+    <path
+        android:fillColor="#FFF5C542"
+        android:pathData="M51,40h6v36h-6z" />
+    <!-- Bow -->
+    <path
+        android:fillColor="#FFF5C542"
+        android:pathData="M40,35a7,5 0 1,0 14,0a7,5 0 1,0 -14,0z M54,35a7,5 0 1,0 14,0a7,5 0 1,0 -14,0z" />
+</vector>
