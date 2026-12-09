@@ -1,0 +1,111 @@
+package com.calendariosorpresas.app.surprises
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.LocalDate
+
+/**
+ * The full-screen day's top bar and header, the same for both roles (boards
+ * Abrir-*, Armar-Ruleta, Armar-Visto; doc L49): the caps line, the title, the
+ * type line per role and state, the number's tone and what TalkBack reads.
+ */
+class DayHeaderTest {
+    private fun december(day: Int) = LocalDate.of(2026, 12, day)
+
+    @Test
+    fun theCapsLineNamesTheWeekdayAndTheMonthInCapitals() {
+        // The boards' dates in December 2026, accents kept.
+        assertEquals("MIÉRCOLES · DICIEMBRE", dayCapsLine(december(2)))
+        assertEquals("SÁBADO · DICIEMBRE", dayCapsLine(december(12)))
+        assertEquals("LUNES · DICIEMBRE", dayCapsLine(december(7)))
+        assertEquals("MARTES · DICIEMBRE", dayCapsLine(december(8)))
+        assertEquals("JUEVES · SEPTIEMBRE", dayCapsLine(LocalDate.of(2026, 9, 3)))
+    }
+
+    @Test
+    fun theTopBarNamesTheCalendarAndTellsTheBuilderItIsTheirs() {
+        assertEquals("Navidad 2026", dayTopBarTitle("Navidad 2026", isBuilder = false))
+        assertEquals("Navidad 2026 · Tú lo armas", dayTopBarTitle("Navidad 2026", isBuilder = true))
+        // No title known: the builder's words alone, and nothing for the recipient.
+        assertEquals("Tú lo armas", dayTopBarTitle(" ", isBuilder = true))
+        assertEquals("", dayTopBarTitle("", isBuilder = false))
+    }
+
+    @Test
+    fun theRecipientSeesTheTypeOnlyWhenItIsKnown() {
+        assertEquals(TypeLine.Known(SurpriseType.PHOTO), dayTypeLine(isBuilder = false, knownType = SurpriseType.PHOTO))
+        // The opened surprise's own type wins, and stands in when the grid had none.
+        assertEquals(
+            TypeLine.Known(SurpriseType.MESSAGE),
+            dayTypeLine(isBuilder = false, knownType = null, openedType = SurpriseType.MESSAGE),
+        )
+        // No type: no line, never «Por llenar» (board Abrir-Estados).
+        assertEquals(TypeLine.None, dayTypeLine(isBuilder = false, knownType = null))
+        assertEquals(TypeLine.None, dayTypeLine(isBuilder = false, knownType = null, isEmptyDay = true))
+    }
+
+    @Test
+    fun theBuilderSeesTheTypeOrADayStillToFill() {
+        assertEquals(TypeLine.Known(SurpriseType.VOUCHER), dayTypeLine(isBuilder = true, knownType = SurpriseType.VOUCHER))
+        // Board Armar-Ruleta: the dashed box and «Por llenar».
+        assertEquals(TypeLine.ToFill, dayTypeLine(isBuilder = true, knownType = null))
+        // A day left empty for good can no longer be filled: no line.
+        assertEquals(TypeLine.None, dayTypeLine(isBuilder = true, knownType = null, isEmptyDay = true))
+        assertEquals(
+            TypeLine.None,
+            dayTypeLine(isBuilder = true, knownType = null, builderRead = BuilderHeader(type = null, fillable = false)),
+        )
+    }
+
+    @Test
+    fun theBuildersHeaderFillsOnlyWithASavedType() {
+        // Read, nothing saved: «Por llenar», whatever the grid showed before.
+        val empty = BuilderHeader(type = null, fillable = true)
+        assertEquals(TypeLine.ToFill, dayTypeLine(isBuilder = true, knownType = null, builderRead = empty))
+        assertEquals(TypeLine.ToFill, dayTypeLine(isBuilder = true, knownType = SurpriseType.PHOTO, builderRead = empty))
+        // The save confirmed (the roulette's winner landed, or the special day's pick): the type.
+        assertEquals(
+            TypeLine.Known(SurpriseType.AUDIO),
+            dayTypeLine(isBuilder = true, knownType = null, builderRead = BuilderHeader(SurpriseType.AUDIO, fillable = true)),
+        )
+        assertEquals(
+            TypeLine.Known(SurpriseType.AUDIO),
+            dayTypeLine(isBuilder = true, knownType = SurpriseType.AUDIO, builderRead = null),
+        )
+    }
+
+    @Test
+    fun theNumberIsPrimaryTodayMutedWhenEmptyAndInkOtherwise() {
+        assertEquals(HeaderTone.PRIMARY, headerTone(isToday = true, isEmptyDay = false))
+        assertEquals(HeaderTone.INK, headerTone(isToday = false, isEmptyDay = false))
+        assertEquals(HeaderTone.MUTED, headerTone(isToday = false, isEmptyDay = true))
+    }
+
+    @Test
+    fun theHeaderReadsAsOneSentence() {
+        assertEquals("Miércoles 2 de diciembre. Fotos", dayHeaderDescription(2, december(2), TypeLine.Known(SurpriseType.PHOTO), isSpecial = false))
+        assertEquals("Sábado 12 de diciembre. Por llenar", dayHeaderDescription(12, december(12), TypeLine.ToFill, isSpecial = false))
+        assertEquals("Lunes 7 de diciembre", dayHeaderDescription(7, december(7), TypeLine.None, isSpecial = false))
+        // No date known: the day's number alone.
+        assertEquals("Día 9. Un mensaje", dayHeaderDescription(9, null, TypeLine.Known(SurpriseType.MESSAGE), isSpecial = false))
+    }
+
+    @Test
+    fun aSpecialDayIsSaidAndTaggedButKeepsItsTypeLine() {
+        // Board Abrir-Audio: «★ ESPECIAL» beside the type; the line itself is any day's.
+        assertEquals(
+            "Viernes 4 de diciembre. Un audio. Día especial",
+            dayHeaderDescription(4, december(4), TypeLine.Known(SurpriseType.AUDIO), isSpecial = true),
+        )
+        assertEquals("ESPECIAL", specialTag(isSpecial = true))
+        assertNull(specialTag(isSpecial = false))
+        assertEquals(TypeLine.ToFill, dayTypeLine(isBuilder = true, knownType = null))
+    }
+
+    @Test
+    fun theDayIsNamedForItsPane() {
+        assertEquals("Miércoles 9 de diciembre", daySpoken(9, december(9)))
+        assertEquals("Día 9", daySpoken(9, null))
+    }
+}
