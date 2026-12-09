@@ -54,15 +54,23 @@ class NoticeAlarmReceiver : BroadcastReceiver() {
     }
 }
 
-/** Posts [notice] if the user who planned it is still signed in; a reminder only while days are empty. */
+/**
+ * Posts [notice] if the user who planned it is still signed in; a reminder
+ * only while days ahead are empty. With none left, the calendar's remaining
+ * reminders are dropped instead.
+ */
 private suspend fun deliver(context: Context, notice: Notice) {
     val uid = FirebaseAuth.getInstance().currentUser?.uid
     if (uid == null || uid != plannedUid(context)) return
     when (notice.kind) {
         NoticeKind.SURPRISE_WAITING -> postSurpriseNotice(context, notice, surpriseReady(notice))
-        NoticeKind.FILL_REMINDER -> {
+        NoticeKind.FILL_REMINDER, NoticeKind.FILL_HEADS_UP -> {
             val emptyDays = countEmptyDays(uid, notice.calendarId)
-            if (emptyDays != 0) postFillReminder(context, notice, emptyDays)
+            if (emptyDays == 0) {
+                dropFillReminders(context, notice.calendarId)
+            } else {
+                postFillReminder(context, notice, emptyDays)
+            }
         }
     }
 }

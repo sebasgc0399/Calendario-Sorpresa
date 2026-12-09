@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import androidx.core.content.edit
 import org.json.JSONArray
@@ -51,7 +52,7 @@ suspend fun rescheduleNotices(context: Context, uid: String) {
 
 /**
  * Arms the earliest notices of the saved plan that are still ahead, with
- * inexact alarms that may go off a few minutes late, even in Doze. Needs no
+ * inexact alarms that may go off a few minutes late (see [arm]). Needs no
  * network: it runs after a reboot, which clears every alarm, and after each
  * notice, to arm the next ones.
  */
@@ -61,9 +62,46 @@ fun armSavedNotices(context: Context) {
     savedPlan(context)
         .filter { it.at.isAfter(now) }
         .take(MAX_ARMED)
-        .forEach { notice ->
-            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, notice.at.toEpochMilli(), newAlarm(context, notice))
+        .forEach { notice -> alarms.arm(notice, newAlarm(context, notice)) }
+}
+
+/**
+ * Sets [notice]'s inexact alarm. Android 12 and later deliver it within an
+ * hour of its time (outside battery saver and Doze), which is the builder's
+ * window, and also in Doze. Android 8 to 11 may defer an inexact alarm by up
+ * to three quarters of the time left until it, so a notice with a
+ * [NoticeKind.window] gets a window alarm there; Doze holds that one until
+ * the phone wakes.
+ */
+private fun AlarmManager.arm(notice: Notice, alarm: PendingIntent) {
+    val at = notice.at.toEpochMilli()
+    val window = notice.kind.window
+    if (window != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        setWindow(AlarmManager.RTC_WAKEUP, at, window.toMillis(), alarm)
+    } else {
+        setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm)
+    }
+}
+
+/**
+ * Drops every fill reminder and heads-up of [calendarId] from the saved plan
+ * and cancels their alarms: the builder's calendar has no empty day ahead (or
+ * is gone), so the reminders stop. The next full plan adds them back only if
+ * a day ahead is empty again.
+ */
+fun dropFillReminders(context: Context, calendarId: String) {
+    val (dropped, kept) = savedPlan(context).partition { notice ->
+        notice.calendarId == calendarId && notice.kind != NoticeKind.SURPRISE_WAITING
+    }
+    if (dropped.isEmpty()) return
+    val alarms = context.getSystemService(AlarmManager::class.java)
+    dropped.forEach { notice ->
+        existingAlarm(context, notice)?.let { pending ->
+            alarms.cancel(pending)
+            pending.cancel()
         }
+    }
+    prefs(context).edit { putString(KEY_PLAN, encode(kept)) }
 }
 
 /** Cancels every alarm of the saved plan and forgets it: on sign-out and before a new plan. */
