@@ -214,7 +214,7 @@ internal fun Roulette(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = "Gira la ruleta para saber qué sorpresa va este día. Lo que sale es ley.",
+                text = "Gira la ruleta para saber qué sorpresa va este día.",
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
                 modifier = Modifier.fillMaxWidth(),
             )
