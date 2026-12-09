@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The failure mark of the Almanaque boards (Armar-Mensaje, Armar-Fotos, Armar-Visto): a circle with "!".
+     No palette color: callers tint it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"
+        android:strokeColor="@android:color/black"
+        android:strokeWidth="1.8" />
+    <path
+        android:pathData="M12 7.5v5.5M12 16.2v0.3"
+        android:strokeColor="@android:color/black"
+        android:strokeWidth="2"
+        android:strokeLineCap="round" />
+</vector>

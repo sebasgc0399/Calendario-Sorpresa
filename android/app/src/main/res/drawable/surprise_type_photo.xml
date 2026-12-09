@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "Foto" glyph of the Almanaque boards (Armar-Ruleta, Abrir-*, Album-Mes), filled even-odd.
+     No palette color: callers tint it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/black"
+        android:fillType="evenOdd"
+        android:pathData="M4 3h16v18H4z M6 5h12v11H6z M7.5 15l3.2-4 2.3 2.8 1.4-1.4 2.6 2.6z" />
+</vector>
