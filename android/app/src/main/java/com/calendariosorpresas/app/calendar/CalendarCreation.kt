@@ -4,6 +4,7 @@ import com.calendariosorpresas.app.couple.Couple
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -33,8 +34,12 @@ fun partnerBirthday(couple: Couple, partnerUid: String): MonthDay? {
  * and each day's `unlockAt` are local midnights there. The rules accept it only
  * when the recipient is the builder's partner in [couple].
  *
- * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when
- * Firestore fails or the rules reject a write.
+ * One occasion that fails does not stop the others: every planned calendar is
+ * tried, and only then the first failure is thrown, with the later ones
+ * attached as suppressed exceptions.
+ *
+ * Throws [FirebaseFirestoreException] when Firestore fails or the rules reject
+ * a write.
  */
 suspend fun createMissingCalendars(
     uid: String,
@@ -44,11 +49,22 @@ suspend fun createMissingCalendars(
     zone: ZoneId = ZoneId.systemDefault(),
 ): List<Calendar> {
     val partnerUid = couple.partnerOf(uid) ?: return emptyList()
-    return plannedCalendars(partnerBirthday(couple, partnerUid), now.atZone(zone).toLocalDate())
+    val plans = plannedCalendars(partnerBirthday(couple, partnerUid), now.atZone(zone).toLocalDate())
         .filter { plan ->
             building.none { it.occasion == plan.occasion.id && it.month() == YearMonth.from(plan.date) }
         }
-        .map { plan -> createCalendar(uid, partnerUid, couple.id, plan, zone) }
+    val created = mutableListOf<Calendar>()
+    var failure: FirebaseFirestoreException? = null
+    for (plan in plans) {
+        try {
+            created += createCalendar(uid, partnerUid, couple.id, plan, zone)
+        } catch (e: FirebaseFirestoreException) {
+            val first = failure
+            if (first == null) failure = e else first.addSuppressed(e)
+        }
+    }
+    failure?.let { throw it }
+    return created
 }
 
 private suspend fun createCalendar(

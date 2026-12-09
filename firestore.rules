@@ -36,27 +36,36 @@ service cloud.firestore {
     // Each calendar names its couple (coupleId), and a builder can create a
     // calendar only for the other member of a complete couple.
     match /couples/{coupleId} {
-      // The invitee proves the address: a verified email, or one of the
+      // The signed-in user owns their token email: a verified email, or one of the
       // Email/Password test accounts. Those use example.com addresses (reserved by
-      // RFC 2606: nobody can receive mail there, so they can never verify), and
-      // can only claim an invitation sent to their own example.com address.
+      // RFC 2606: nobody can receive mail there, so they can never verify), so
+      // they can only speak for their own example.com address. Anyone may be able
+      // to sign up with Email/Password, so an unverified address proves nothing.
+      function provesEmail() {
+        return request.auth.token.email_verified == true
+          || (request.auth.token.firebase.sign_in_provider == 'password'
+            && request.auth.token.email.lower().matches('[^@]+@example[.]com'));
+      }
+
+      // The invitee: the owner of the invited address.
       function isInvitee(couple) {
         return signedIn()
           && couple.invitedEmail == request.auth.token.email.lower()
-          && (request.auth.token.email_verified == true
-            || (request.auth.token.firebase.sign_in_provider == 'password'
-              && request.auth.token.email.lower().matches('[^@]+@example[.]com')));
+          && provesEmail();
       }
 
       allow read: if signedIn()
         && (request.auth.uid in resource.data.memberUids || isInvitee(resource.data));
 
+      // The inviter proves the sender address too: the invitee sees it before
+      // joining, and a complete couple can be neither changed nor deleted.
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(
           ['memberUids', 'createdBy', 'inviterEmail', 'invitedEmail', 'inviterBirthday', 'createdAt'])
         && request.resource.data.memberUids == [request.auth.uid]
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.inviterEmail == request.auth.token.email
+        && provesEmail()
         && request.resource.data.invitedEmail is string
         && request.resource.data.invitedEmail == request.resource.data.invitedEmail.lower()
         && request.resource.data.invitedEmail != request.auth.token.email.lower();
@@ -91,12 +100,15 @@ service cloud.firestore {
         && request.resource.data.memberUids == [request.auth.uid, request.resource.data.recipientUid]
         && isCoupleOf(request.resource.data.coupleId, request.auth.uid, request.resource.data.recipientUid);
 
-      // The builder edits the calendar but can never change who belongs to it.
+      // The builder edits the calendar but can never change who belongs to it,
+      // nor its couple. A calendar written before couples existed has no coupleId
+      // yet; the seed adds it when it writes that calendar again.
       allow update: if signedIn()
         && resource.data.builderUid == request.auth.uid
         && request.resource.data.builderUid == resource.data.builderUid
         && request.resource.data.recipientUid == resource.data.recipientUid
-        && request.resource.data.memberUids == resource.data.memberUids;
+        && request.resource.data.memberUids == resource.data.memberUids
+        && (!('coupleId' in resource.data) || request.resource.data.coupleId == resource.data.coupleId);
 
       allow delete: if signedIn() && resource.data.builderUid == request.auth.uid;
 
