@@ -18,7 +18,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
@@ -70,18 +69,35 @@ private suspend fun deliver(context: Context, notice: Notice) {
     if (uid == null || uid != plannedUid(context)) return
     when (notice.kind) {
         NoticeKind.SURPRISE_WAITING -> postSurpriseNotice(context, notice, surpriseReady(notice))
-        NoticeKind.FILL_REMINDER, NoticeKind.FILL_HEADS_UP -> coroutineScope {
-            // Started together, each within CHECK_TIMEOUT_MS: the idea's read
-            // never takes the reminder past the count's own limit.
-            val rescue = async { rescueIdeaFor(uid, notice) }
-            val emptyDays = countEmptyDays(uid, notice.calendarId)
-            if (emptyDays == 0) {
-                rescue.cancel()
-                dropFillReminders(context, notice.calendarId)
-            } else {
-                postFillReminder(context, notice, emptyDays, rescue.await())
-            }
-        }
+        NoticeKind.FILL_REMINDER, NoticeKind.FILL_HEADS_UP -> deliverFillReminder(
+            count = { countEmptyDays(uid, notice.calendarId) },
+            rescue = { rescueIdeaFor(uid, notice) },
+            post = { emptyDays, idea -> postFillReminder(context, notice, emptyDays, idea) },
+            drop = { dropFillReminders(context, notice.calendarId) },
+        )
+    }
+}
+
+/**
+ * A reminder's or heads-up's delivery: [post]s it with the [count] of empty
+ * days and the [rescue]'s idea, or, with no empty day left, [drop]s the
+ * calendar's reminders instead and cancels the rescue. The two start together,
+ * each within CHECK_TIMEOUT_MS, so the idea's read never takes the reminder
+ * past the count's own limit.
+ */
+internal suspend fun deliverFillReminder(
+    count: suspend () -> Int?,
+    rescue: suspend () -> RescueIdea?,
+    post: (emptyDays: Int?, idea: RescueIdea?) -> Unit,
+    drop: () -> Unit,
+) = coroutineScope {
+    val idea = async { rescue() }
+    val emptyDays = count()
+    if (emptyDays == 0) {
+        idea.cancel()
+        drop()
+    } else {
+        post(emptyDays, idea.await())
     }
 }
 
@@ -102,11 +118,8 @@ private suspend fun rescueIdeaFor(uid: String, notice: Notice): RescueIdea? {
         if (number == null) {
             null
         } else {
-            coroutineScope {
-                val day = dayId(number)
-                val ideas = async { dayIdeas(notice.calendarId, day).first() }
-                rescueIdea(number, fetchSurprise(notice.calendarId, day), ideas.await())
-            }
+            val day = dayId(number)
+            readRescueIdea(number, { fetchSurprise(notice.calendarId, day) }, { dayIdeas(notice.calendarId, day) })
         }
     }
 }

@@ -86,7 +86,7 @@ fun postSurpriseNotice(context: Context, notice: Notice, surpriseReady: Boolean)
  */
 fun postFillReminder(context: Context, notice: Notice, emptyDays: Int?, idea: RescueIdea? = null) {
     val (title, text) = fillReminderText(notice, emptyDays, idea)
-    showNotification(context, REMINDERS_CHANNEL, noticeId(notice), title, text)
+    showNotification(context, REMINDERS_CHANNEL, noticeId(notice), title, text, visibility = fillReminderVisibility(idea))
 }
 
 /**
@@ -99,6 +99,15 @@ internal fun fillReminderText(notice: Notice, emptyDays: Int?, idea: RescueIdea?
     if (idea == null) return title to text
     return title to "$text El día ${idea.dayNumber} se abre a medianoche y aún está por llenar. Una idea: «${idea.line}»"
 }
+
+/**
+ * The lock-screen visibility of a reminder: a reminder that shows an [idea]
+ * stays off a secure lock screen, where the partner could read it
+ * ([NotificationCompat.VISIBILITY_SECRET]); null, setting nothing, keeps every
+ * other reminder as it was.
+ */
+internal fun fillReminderVisibility(idea: RescueIdea?): Int? =
+    if (idea != null) NotificationCompat.VISIBILITY_SECRET else null
 
 /** The reminder's or heads-up's own title and text, with the count of [emptyDays] (null when unknown). */
 private fun fillReminderCount(notice: Notice, emptyDays: Int?): Pair<String, String> {
@@ -137,7 +146,8 @@ private fun noticeId(notice: Notice): Int = "${notice.kind.name}/${notice.calend
  * Shows a notification that opens the app when tapped. Without the
  * permission, or with the app's notifications turned off, nothing is shown.
  * With [onlyAlertOnce], replacing a notification that is still shown makes no
- * sound or vibration.
+ * sound or vibration. [visibility] is its lock-screen visibility; null sets
+ * none, as every notice did before.
  */
 internal fun showNotification(
     context: Context,
@@ -146,6 +156,7 @@ internal fun showNotification(
     title: String,
     text: String,
     onlyAlertOnce: Boolean = false,
+    visibility: Int? = null,
 ) {
     if (needsNotificationPermission(context) || !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
         return
@@ -160,6 +171,7 @@ internal fun showNotification(
         .setContentIntent(openApp(context))
         .setAutoCancel(true)
         .setOnlyAlertOnce(onlyAlertOnce)
+        .also { builder -> if (visibility != null) builder.setVisibility(visibility) }
         .build()
     try {
         NotificationManagerCompat.from(context).notify(id, notification)

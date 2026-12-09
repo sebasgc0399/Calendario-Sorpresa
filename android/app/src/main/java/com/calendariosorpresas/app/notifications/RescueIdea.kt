@@ -4,6 +4,12 @@ import com.calendariosorpresas.app.surprises.SurpriseResult
 import com.calendariosorpresas.app.surprises.SurpriseType
 import com.calendariosorpresas.app.surprises.ideas.DayIdeas
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.YearMonth
@@ -49,10 +55,26 @@ fun rescueIdea(dayNumber: Int, surprise: SurpriseResult, ideas: DayIdeas): Rescu
 }
 
 /**
+ * The rescue's read of [dayNumber]: its surprise ([fetchSurprise]) and the
+ * first snapshot of its stored [ideas], together, judged by [rescueIdea]. Taking
+ * the first snapshot ends the flow, which removes its listener; when either
+ * read fails, the other is cancelled and the failure is thrown.
+ */
+internal suspend fun readRescueIdea(
+    dayNumber: Int,
+    fetchSurprise: suspend () -> SurpriseResult,
+    ideas: () -> Flow<DayIdeas>,
+): RescueIdea? = coroutineScope {
+    val stored = async { ideas().first() }
+    rescueIdea(dayNumber, fetchSurprise(), stored.await())
+}
+
+/**
  * Runs [read] for at most [timeoutMs]. Null when it does not answer in time
  * or fails ([onFailure] hears why; a denial means the rules for the ideas are
  * not deployed yet): the reminder then goes out as it does without an idea.
- * Cancellation is not swallowed.
+ * A cancellation of the caller propagates; one thrown by the read on its own
+ * (a cancelled Play Services task) is a failure like any other.
  */
 suspend fun rescueWithin(
     timeoutMs: Long,
@@ -61,7 +83,9 @@ suspend fun rescueWithin(
 ): RescueIdea? = try {
     withTimeoutOrNull(timeoutMs) { read() }
 } catch (e: CancellationException) {
-    throw e
+    currentCoroutineContext().ensureActive()
+    onFailure(e)
+    null
 } catch (e: Exception) {
     onFailure(e)
     null

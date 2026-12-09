@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.notifications
 
+import androidx.core.app.NotificationCompat
 import com.calendariosorpresas.app.surprises.Surprise
 import com.calendariosorpresas.app.surprises.SurpriseResult
 import com.calendariosorpresas.app.surprises.SurpriseType
@@ -8,15 +9,21 @@ import com.calendariosorpresas.app.surprises.ideas.IdeasFailure
 import com.calendariosorpresas.app.surprises.ideas.dayIdeasOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The rescue before midnight (CLAUDE.md, "AI", point 2): the 18-19 h reminder
@@ -126,9 +133,51 @@ class RescueIdeaTest {
     }
 
     @Test
-    fun cancellationIsNotSwallowed() {
-        assertThrows(CancellationException::class.java) {
-            runBlocking { rescueWithin(1_000, onFailure = {}) { throw CancellationException("receiver stopped") } }
+    fun aReadCancelledOnItsOwnGivesNoIdea() {
+        // A cancelled Play Services task throws CancellationException while the receiver is still running.
+        val failures = mutableListOf<Exception>()
+
+        val idea = runBlocking {
+            rescueWithin(1_000, onFailure = { failures += it }) { throw CancellationException("task cancelled") }
         }
+
+        assertNull(idea)
+        assertEquals(1, failures.size)
+    }
+
+    @Test
+    fun aCancelledCallerIsNotSwallowed() {
+        val thrown = AtomicReference<Throwable?>()
+        val returned = AtomicBoolean(false)
+        val failures = mutableListOf<Exception>()
+
+        runBlocking {
+            val job = launch {
+                try {
+                    rescueWithin(5_000, onFailure = { failures += it }) { awaitCancellation() }
+                    returned.set(true)
+                } catch (e: Throwable) {
+                    thrown.set(e)
+                    throw e
+                }
+            }
+            delay(50)
+            job.cancelAndJoin()
+        }
+
+        assertTrue(thrown.get() is CancellationException)
+        assertFalse(returned.get())
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
+    fun aReminderWithAnIdeaStaysOffTheLockScreen() {
+        assertEquals(NotificationCompat.VISIBILITY_SECRET, fillReminderVisibility(RescueIdea(5, "Hoy también te escogería a ti")))
+    }
+
+    @Test
+    fun aReminderWithoutAnIdeaKeepsTodaysVisibility() {
+        // Null: the notification sets no visibility, as every notice did before.
+        assertNull(fillReminderVisibility(null))
     }
 }
