@@ -53,7 +53,52 @@ service cloud.firestore {
       match /surprises/{dayId} {
         allow read: if isBuilder(calendarId)
           || (isMember(calendarId) && request.time >= resource.data.unlockAt);
-        allow write: if isBuilder(calendarId);
+        // The roulette draws one of six types; the app shows them in Spanish.
+        allow create, update: if isBuilder(calendarId)
+          && request.resource.data.type in ['message', 'photo', 'video', 'voucher', 'audio', 'challenge'];
+        allow delete: if isBuilder(calendarId);
+      }
+
+      // The "seen" mark and the reaction of one day:
+      //   calendars/{calendarId}/opens/{dayId}   seenAt, reaction { emoji | text, at }
+      // Only the recipient writes it, and only from the surprise's unlockAt on the
+      // server clock, so the mark cannot reveal or bypass the lock. seenAt is written
+      // once; later updates may only add or change the reaction. Cloud Functions
+      // notify the builder on its create (seen) and its update (reaction).
+      match /opens/{dayId} {
+        function isRecipient() {
+          return signedIn()
+            && calendarData(calendarId).recipientUid == request.auth.uid
+            && calendarData(calendarId).builderUid != request.auth.uid;
+        }
+
+        function surpriseUnlocked() {
+          return request.time >= get(/databases/$(database)/documents/calendars/$(calendarId)/surprises/$(dayId)).data.unlockAt;
+        }
+
+        // An emoji (a short string), or a text of 100 to 200 characters.
+        function validReaction(reaction) {
+          return reaction is map
+            && reaction.at == request.time
+            && ((reaction.keys().hasOnly(['emoji', 'at'])
+                && reaction.emoji is string
+                && reaction.emoji.size() >= 1 && reaction.emoji.size() <= 16)
+              || (reaction.keys().hasOnly(['text', 'at'])
+                && reaction.text is string
+                && reaction.text.size() >= 100 && reaction.text.size() <= 200));
+        }
+
+        allow read: if isMember(calendarId);
+
+        allow create: if isRecipient()
+          && surpriseUnlocked()
+          && request.resource.data.keys().hasOnly(['seenAt'])
+          && request.resource.data.seenAt == request.time;
+
+        allow update: if isRecipient()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reaction'])
+          && 'reaction' in request.resource.data
+          && validReaction(request.resource.data.reaction);
       }
     }
   }
