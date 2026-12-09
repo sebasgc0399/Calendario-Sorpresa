@@ -19,7 +19,7 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 import * as logger from 'firebase-functions/logger'
 import { defineSecret } from 'firebase-functions/params'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
-import { DEFAULT_TIME_ZONE, TYPES, dayBasis, localDate, prepareDay, streamOtherIdeas, suggestReplies } from './aiModel.js'
+import { DEFAULT_TIME_ZONE, TYPES, dayBasis, localDate, prepareDay, streamOtherIdeas, suggestReplies, zoneOrDefault } from './aiModel.js'
 import { isExplicit, scrubContacts } from './aiText.js'
 import { isFilled } from './emptyDays.js'
 
@@ -95,14 +95,7 @@ async function hintsOf(db, uid) {
 }
 
 function timeZoneOf(calendar) {
-  const zone = calendar.get('timeZone')
-  if (typeof zone !== 'string') return DEFAULT_TIME_ZONE
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: zone })
-    return zone
-  } catch {
-    return DEFAULT_TIME_ZONE
-  }
+  return zoneOrDefault(calendar.get('timeZone'))
 }
 
 /** What the prompts of points 1 and 3 know of a day (aiModel.describeDay), with the builder's [hints]. */

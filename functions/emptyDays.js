@@ -10,6 +10,10 @@
 // told, so they do not wait for that day's gift ("ese día queda vacío para
 // siempre y se le envía una notificación al receptor").
 //
+// Answer 58, "A": the first month is a grace month. In a calendar created less
+// than 15 days before its month, or once its month began, an empty day is still
+// marked and its recipient told, but its builder gets no X ([isGraceMonth]).
+//
 // Running it again changes nothing: a day with emptyAt is never judged twice.
 // firestore.rules keep the rest: a surprise is created or filled only before its
 // day's midnight, and nobody but this job writes emptyAt, xCounts or debts (the
@@ -18,10 +22,13 @@ import { Timestamp, FieldValue, getFirestore } from 'firebase-admin/firestore'
 import { getMessaging } from 'firebase-admin/messaging'
 import * as logger from 'firebase-functions/logger'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
+import { localDate, zoneOrDefault } from './aiModel.js'
 
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
 
+/** Answer 58: a calendar created less than this many days before its month has a grace month. */
+export const GRACE_DAYS = 15
 /** How many X open a debt, and how many more add the amount to it again. */
 export const X_FOR_DEBT = 3
 /**
@@ -107,14 +114,71 @@ export function formatPesos(amount) {
 
 /**
  * The recipient's notice for an empty day: [x] is the builder's X count after
- * it (null when the calendar has no couple), and [debt] the builder's debt when
- * this X opened or grew it.
+ * it (null when the calendar has no couple, or in a grace month), and [debt]
+ * the builder's debt when this X opened or grew it.
  */
 export function emptyDayNotice({ number, x, debt }) {
   const title = `El día ${number} quedó vacío`
   if (x == null) return { title, body: 'Tu pareja no lo armó a tiempo: no esperes sorpresa ese día.' }
   const owed = debt ? ` y ya te debe ${debt.amount == null ? 'el monto de la tercera X' : formatPesos(debt.amount)}` : ''
   return { title, body: `Tu pareja no lo armó a tiempo: suma una X (lleva ${x})${owed}. No esperes sorpresa ese día.` }
+}
+
+/** The offset of [timeZone] from UTC at [millis], in milliseconds. */
+function zoneOffset(millis, timeZone) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    })
+      .formatToParts(millis)
+      .filter(({ type }) => type !== 'literal')
+      .map(({ type, value }) => [type, Number(value)]),
+  )
+  const wall = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second)
+  return wall - Math.floor(millis / 1000) * 1000
+}
+
+/** 00:00 of the date [year]-[month]-[day] in [timeZone], in milliseconds; the day may run over, as in Date.UTC. */
+function localMidnight(year, month, day, timeZone) {
+  const wall = Date.UTC(year, month - 1, day)
+  // The offset at the first guess may differ from the one at midnight across a
+  // daylight saving change; the second read uses the one at midnight.
+  return wall - zoneOffset(wall - zoneOffset(wall, timeZone), timeZone)
+}
+
+/**
+ * Answer 58: whether a calendar's month is a grace month, its empty days adding
+ * no X: the calendar was created ([createdAt]) less than GRACE_DAYS days before
+ * 00:00 of the first day of its month, or once that month began. Its month is
+ * the one of its [targetDate] in its [timeZone] (Bogotá's when it has none, or
+ * one unknown here, as ai.js reads it). Times are milliseconds. Exactly
+ * GRACE_DAYS days before is in time: no grace.
+ */
+export function isGraceMonth({ targetDate, timeZone, createdAt }) {
+  const zone = zoneOrDefault(timeZone)
+  const [year, month] = localDate(targetDate, zone).split('-').map(Number)
+  return createdAt > localMidnight(year, month, 1 - GRACE_DAYS, zone)
+}
+
+/**
+ * What [isGraceMonth] reads, from a calendar document snapshot. Its creation
+ * time is the document's createTime, which only the server sets: the rules let
+ * the builder write the calendar's own `createdAt` field, so a later one would
+ * buy a grace month. In the app both are the same instant (CalendarCreation.kt).
+ */
+function monthOf(calendar) {
+  return {
+    targetDate: calendar.get('targetDate')?.toMillis(),
+    timeZone: calendar.get('timeZone'),
+    createdAt: calendar.createTime.toMillis(),
+  }
 }
 
 /** The times [isDue] reads, from a day document snapshot. */
@@ -179,23 +243,29 @@ export async function judgeDueDays(now = Timestamp.now()) {
 /**
  * In one transaction, reads the day, its surprise and the couple again, and,
  * when the day is still due and its surprise is still missing or unfilled
- * ([isFilled]), marks it empty and adds the X (and the debt). An unfilled
- * surprise document stays as it is: the rules refuse to fill it after the
- * day's midnight. Returns what the notice needs, or null when nothing changed.
+ * ([isFilled]), marks it empty and adds the X (and the debt), unless the
+ * calendar's month is a grace month ([isGraceMonth]). An unfilled surprise
+ * document stays as it is: the rules refuse to fill it after the day's
+ * midnight. Returns what the notice needs, or null when nothing changed.
  */
-async function judgeDay(db, calendar, dayRef, now) {
+export async function judgeDay(db, calendar, dayRef, now) {
   const builderUid = calendar.get('builderUid')
   const coupleId = calendar.get('coupleId')
+  const grace = isGraceMonth(monthOf(calendar))
   const refs = [dayRef, calendar.ref.collection('surprises').doc(dayRef.id)]
   // A calendar written before couples has no couple, so no ledger: its empty
-  // days are still marked, without an X.
-  const coupleRef = coupleId && builderUid ? db.collection('couples').doc(coupleId) : null
+  // days are still marked, without an X. Nor does a grace month need it.
+  const coupleRef = !grace && coupleId && builderUid ? db.collection('couples').doc(coupleId) : null
   if (coupleRef) refs.push(coupleRef)
   return db.runTransaction(async (transaction) => {
     const [day, surprise, couple] = await transaction.getAll(...refs)
     if (!day.exists || isFilled(surprise.data()) || !isDue(dayTimes(day), now.toMillis())) return null
     const number = day.get('number') ?? Number.parseInt(day.id, 10)
     transaction.update(dayRef, { emptyAt: now })
+    if (grace) {
+      logger.info('An empty day in a grace month: no X', { calendarId: calendar.id, dayId: day.id })
+      return { number, x: null, debt: null }
+    }
     if (!couple?.exists) {
       logger.warn('An empty day without a couple: no X', { calendarId: calendar.id, dayId: day.id })
       return { number, x: null, debt: null }
