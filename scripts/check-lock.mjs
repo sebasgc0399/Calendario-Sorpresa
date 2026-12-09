@@ -357,7 +357,10 @@ if (typedDay && (await getDoc(surpriseRef(typedDay))).data()?.type === 'message'
 // which the recipient writes here when it is missing (they are unlocked).
 const openVouchers = ofType('voucher').filter((found) => found.data().unlockAt.toMillis() <= now)
 const expiredVoucher = openVouchers.find((found) => found.data().expiresAt?.toMillis() <= now && !found.data().redeemedAt)
-const validVoucher = openVouchers.find((found) => found.data().expiresAt?.toMillis() > now)
+// An unredeemed one first: the seed writes its open vouchers again each run, while
+// a voucher of a day already past keeps the redemption of an earlier run.
+const notExpired = openVouchers.filter((found) => found.data().expiresAt?.toMillis() > now)
+const validVoucher = notExpired.find((found) => !found.data().redeemedAt) ?? notExpired[0]
 const toMark = [expiredVoucher, validVoucher].filter((found) => found && !marks.get(found.id))
 if (toMark.length > 0) {
   await signInAs(auth, 'TEST_RECIPIENT')

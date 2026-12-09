@@ -117,15 +117,32 @@ async function writeSurprise(ref, data) {
 }
 
 // Vouchers and a challenge of TEST_CALENDAR_ID, with the date each one ends:
-// day 2's voucher expired on December 2, day 3's and day 22's last until the end
-// of 2027, and day 23's challenge is due by December 30. check:lock finds them
-// by their type.
+// day 22's voucher lasts until the end of 2027 and day 23's challenge is due by
+// December 30. check:lock finds them by their type.
 const AFTER_2027 = Timestamp.fromDate(new Date(YEAR + 2, 0, 1))
-const TEST_VOUCHERS = { 2: unlockAt(3), 3: AFTER_2027, 22: AFTER_2027 }
+const TEST_VOUCHERS = { 22: AFTER_2027 }
 const TEST_CHALLENGES = { 23: unlockAt(31) }
+// The vouchers check:lock redeems must be open and seen, while the rules give a
+// day a surprise only before its midnight and a stored surprise cannot be
+// written again once its day has passed. So these two live on days still ahead
+// (30 and 31, outside the days check:lock reads the lock on) and open early, on
+// December 1: day 30's expired on December 2, day 31's lasts until the end of
+// 2027. Each run writes them again, unredeemed, until those days come.
+const EARLY_OPENING = unlockAt(1)
+const TEST_OPEN_VOUCHERS = { 30: unlockAt(2), 31: AFTER_2027 }
+const TEST_OPEN_VOUCHER_DAYS = Object.keys(TEST_OPEN_VOUCHERS).map(Number)
 
 function testSurprise(day, photoDays, withDeadlines) {
   const text = { unlockAt: unlockAt(day), title: `Sorpresa del día ${day}` }
+  if (withDeadlines && TEST_OPEN_VOUCHERS[day]) {
+    return {
+      ...text,
+      unlockAt: EARLY_OPENING,
+      type: 'voucher',
+      body: `Vale de prueba del día ${day}, abierto desde el día 1.`,
+      expiresAt: TEST_OPEN_VOUCHERS[day],
+    }
+  }
   if (withDeadlines && TEST_VOUCHERS[day]) {
     return { ...text, type: 'voucher', body: `Vale de prueba del día ${day}.`, expiresAt: TEST_VOUCHERS[day] }
   }
@@ -228,7 +245,7 @@ await seedCalendar({
   title: `Navidad ${YEAR} (prueba)`,
   builderUid,
   recipientUid,
-  surpriseDays: Array.from({ length: TEST_LAST_SURPRISE_DAY }, (_, index) => index + 1),
+  surpriseDays: [...Array.from({ length: TEST_LAST_SURPRISE_DAY }, (_, index) => index + 1), ...TEST_OPEN_VOUCHER_DAYS],
   photoDays: TEST_PHOTO_DAYS,
   withDeadlines: true,
 })

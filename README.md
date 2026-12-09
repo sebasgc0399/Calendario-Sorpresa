@@ -88,11 +88,14 @@ calendars of that couple for the whole December 2026 (31 days each), in the time
 zone of the machine that runs it, counting down to the 24th:
 
 - `calendars/christmas-2026-test`: the test builder builds it for the test
-  recipient. Days 1 to 24 hold a test surprise; days 25 to 31 are empty, for the
+  recipient. Days 1 to 24 hold a test surprise; days 25 to 29 are empty, for the
   builder to fill. Days 1 and 24 hold a test photo (a small PNG in Storage)
-  instead of a written message. Days 2, 3 and 22 hold vouchers (day 2's expired
-  on December 2, the others last until the end of 2027) and day 23 a challenge
-  due by December 30. Each test surprise of a day still ahead is
+  instead of a written message. Day 22 holds a voucher lasting until the end of
+  2027 and day 23 a challenge due by December 30. Days 30 and 31 hold the two
+  vouchers check:lock redeems, which must be open and seen: they open early, on
+  December 1 (a surprise's own `unlockAt` may come before its day's), day 30's
+  expired on December 2 and day 31's lasts until the end of 2027. Each test
+  surprise of a day still ahead is
   deleted and written again, because the rules keep a stored type and freeze a
   seen surprise. Only a missing day is written: the rules let no builder move
   or delete a stored day, and give no day a surprise after its midnight, so a
@@ -142,9 +145,10 @@ zone of the machine that runs it, counting down to the 24th:
   `expiresAt` (voucher) and `dueAt` (challenge) a month after the day opens,
   but not before it opens nor as text, and writes the seed's value back; a
   message day takes neither. Redeeming: the recipient marks the open test
-  vouchers seen if needed; the builder cannot redeem the expired one (day 2),
-  and redeems the one not expired (day 3) once per seed, then is denied a second
-  time.
+  vouchers seen if needed; the builder cannot redeem the expired one (day 30),
+  and redeems the one not expired (day 31) once per seed, then is denied a second
+  time. After December 30 and 31 the seed can no longer write them again, and
+  the second redemption only gets the denial.
 - Pairing: a member reads their couple but cannot add a third member; the
   invitee finds the invitations to their email with the app's query; an
   invitation cannot claim another email as its sender; nobody else reads or
