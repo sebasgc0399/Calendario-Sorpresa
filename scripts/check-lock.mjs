@@ -1,16 +1,19 @@
 // Checks the security rules against the cloud Firestore with the test accounts:
 // the date lock, the "seen" mark and the reactions, the surprise type, pairing,
 // that clients cannot write the X or the debts, that a builder can create a
-// calendar only for their partner, and that only its owner reads and writes
-// users/{uid}. Run `npm run seed` first. Exits with 1 if any check fails. The
-// recipient's payment account stays on the test couple.
+// calendar only for their partner, that only its owner reads and writes
+// users/{uid}, and that a day is filled before its midnight or never. Run
+// `npm run seed` right before: it settles the test accounts' debts, which the
+// midnight job adds for the empty test days. Exits with 1 if any check fails.
+// The recipient's payment account stays on the test couple.
 // The lock, mark, reaction and type writes stay on the test calendar: each run
 // marks one more unlocked day seen (until every unlocked day has a mark),
 // rewrites the reaction of the first unlocked day and always ends it with the
 // same 200-character text, and rewrites the type of a surprise not yet seen with
 // the type it already has. The pairing and creation checks write a few documents
 // and delete them at the end. The push ID checks write back the IDs they read
-// from the recipient's users/{uid}. The Storage section at the end only reads:
+// from the recipient's users/{uid}. The empty-day checks write back the day they
+// delete and delete the surprise they write. The Storage section at the end only reads:
 // the test photos the seed put in Storage follow the same lock.
 import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
@@ -36,6 +39,7 @@ import {
   TEST_COUPLE_ID,
   TEST_LAST_SURPRISE_DAY,
   TEST_PHOTO_DAYS,
+  TEST_SWAPPED_CALENDAR_ID,
   firebaseConfig,
   signInAs,
   storageBucket,
@@ -358,6 +362,112 @@ try {
   await signInAs(auth, 'TEST_BUILDER')
   await deleteIfAllowed(pending)
   await deleteIfAllowed(forged)
+}
+
+// Empty days (answer 29, requirement 10): only the server marks a day empty
+// (emptyAt), a day gets its surprise before its midnight or never, and once a
+// day has unlocked its builder can neither move nor delete it. As the test
+// builder on the test calendar, then as the test recipient on the calendar they
+// build. A surprise or a day a check writes is deleted or written back at the end.
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000
+const dayRefOf = (calendarId, day) => doc(db, 'calendars', calendarId, 'days', day.id)
+const surpriseOf = (calendarId, day) => doc(db, 'calendars', calendarId, 'surprises', day.id)
+const testSurprise = (day) => ({ unlockAt: day.data().unlockAt, type: 'message', title: 'check:lock', body: 'Prueba de check:lock.' })
+// No month has a day 32, so this id never shows in a grid.
+const extraDay = doc(db, calendarPath, 'days', '32')
+const futureDay = days.docs.find((day) => day.data().unlockAt.toMillis() > now)
+const swappedPath = `calendars/${TEST_SWAPPED_CALENDAR_ID}`
+let restoreDay = null
+let filledSurprise = null
+let lateSurprise = null
+try {
+  if (openDay) {
+    const { number, unlockAt } = openDay.data()
+    await expectWrite(
+      `the builder rewrites day ${number}, already unlocked, as it is`,
+      () => setDoc(dayRefOf(TEST_CALENDAR_ID, openDay), { number, unlockAt }, { merge: true }),
+      'allowed',
+    )
+    await expectWrite(
+      `the builder cannot move day ${number}, already unlocked, to a later date`,
+      () => updateDoc(dayRefOf(TEST_CALENDAR_ID, openDay), { unlockAt: Timestamp.fromMillis(now + YEAR_MS) }),
+      'denied',
+    )
+    await expectWrite(`the builder cannot delete day ${number}, already unlocked`, () => deleteDoc(dayRefOf(TEST_CALENDAR_ID, openDay)), 'denied')
+  }
+  if (futureDay) {
+    const { number, unlockAt } = futureDay.data()
+    await expectWrite(
+      `the builder cannot mark day ${number} empty`,
+      () => updateDoc(dayRefOf(TEST_CALENDAR_ID, futureDay), { emptyAt: serverTimestamp() }),
+      'denied',
+    )
+    restoreDay = { ref: dayRefOf(TEST_CALENDAR_ID, futureDay), data: { number, unlockAt } }
+    await expectWrite(
+      `the builder deletes day ${number} before its date and writes it again`,
+      async () => {
+        await deleteDoc(restoreDay.ref)
+        await setDoc(restoreDay.ref, restoreDay.data)
+      },
+      'allowed',
+    )
+  } else {
+    skipped.push('marking a day empty, and deleting a day before its date: no day of the test calendar is still ahead')
+  }
+  await expectWrite(
+    'the builder cannot write a new day already marked empty',
+    () => setDoc(extraDay, { number: 32, unlockAt: Timestamp.fromMillis(now + YEAR_MS), emptyAt: serverTimestamp() }),
+    'denied',
+  )
+  const emptyDay = days.docs.find((day) => day.data().emptyAt)
+  if (emptyDay) {
+    await expectWrite(
+      `the builder cannot fill day ${emptyDay.data().number}, left empty`,
+      () => setDoc(surpriseOf(TEST_CALENDAR_ID, emptyDay), testSurprise(emptyDay)),
+      'denied',
+    )
+  } else {
+    skipped.push('filling a day left empty: the midnight job has marked no day of the test calendar empty yet')
+  }
+
+  // As the test recipient, the builder of the swapped calendar: its days
+  // without a surprise, before and after their midnight.
+  await signInAs(auth, 'TEST_RECIPIENT')
+  const swappedDays = await getDocs(collection(db, swappedPath, 'days'))
+  const filledIds = new Set((await getDocs(collection(db, swappedPath, 'surprises'))).docs.map((surprise) => surprise.id))
+  const unfilled = swappedDays.docs.filter((day) => !filledIds.has(day.id))
+  const lateDay = unfilled.find((day) => day.data().unlockAt.toMillis() <= now)
+  const earlyDay = unfilled.find((day) => day.data().unlockAt.toMillis() > now)
+  if (lateDay) {
+    lateSurprise = surpriseOf(TEST_SWAPPED_CALENDAR_ID, lateDay)
+    await expectWrite(
+      `the recipient cannot fill day ${lateDay.data().number} of the calendar they build after its midnight`,
+      () => setDoc(lateSurprise, testSurprise(lateDay)),
+      'denied',
+    )
+  } else {
+    skipped.push('filling a day after its midnight: every past day of the swapped calendar has a surprise')
+  }
+  if (earlyDay) {
+    filledSurprise = surpriseOf(TEST_SWAPPED_CALENDAR_ID, earlyDay)
+    await expectWrite(
+      `the recipient fills day ${earlyDay.data().number} of the calendar they build before its midnight`,
+      () => setDoc(filledSurprise, testSurprise(earlyDay)),
+      'allowed',
+    )
+  } else {
+    skipped.push('filling a day before its midnight: no day of the swapped calendar is still ahead and empty')
+  }
+} finally {
+  // Cleanup, even when a check above throws: each write is undone by the
+  // account that made it. The deleted day is written back with its own values
+  // whatever happened (a merge of equal values changes nothing).
+  if (auth.currentUser?.uid !== recipientUid) await signInAs(auth, 'TEST_RECIPIENT')
+  if (filledSurprise) await deleteIfAllowed(filledSurprise)
+  if (lateSurprise) await deleteIfAllowed(lateSurprise)
+  await signInAs(auth, 'TEST_BUILDER')
+  if (restoreDay) await setDoc(restoreDay.ref, restoreDay.data, { merge: true })
+  await deleteIfAllowed(extraDay)
 }
 
 // Storage: a day's files follow the same lock (storage.rules). The seed puts a

@@ -5,8 +5,10 @@
 // It signs in as each account and goes through the security rules like the app
 // does, so it needs no admin credentials. Running it again overwrites what it
 // wrote and leaves the couple as it is, except that it settles the test
-// accounts' open debts ("Ya me pagó"); each test surprise is deleted and
-// written again, because the rules keep a stored type and freeze a seen surprise.
+// accounts' open debts ("Ya me pagó"); each test surprise of a day still ahead
+// is deleted and written again, because the rules keep a stored type and freeze
+// a seen surprise. A day already past stays as it is: the rules let no day get a
+// surprise after its midnight, nor move or delete it.
 // TEST_PHOTO_DAYS of TEST_CALENDAR_ID get a test photo in Storage.
 import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
@@ -145,17 +147,38 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
     createdAt: serverTimestamp(),
   })
 
+  // Once a day has unlocked, the rules freeze its unlockAt, keep the server's
+  // emptyAt, and refuse it a new surprise ("ese día queda vacío para siempre",
+  // answer 29). So a day already past stays as stored, with the surprise it got
+  // on an earlier run, if any; only the days still ahead are written again.
+  const now = Date.now()
+  const storedDays = new Map(
+    (await getDocs(collection(db, 'calendars', id, 'days'))).docs.map((stored) => [stored.id, stored.data()]),
+  )
+  const keptPast = []
+  const emptyPast = []
   for (let day = 1; day <= DAYS_IN_MONTH; day++) {
     const dayId = String(day).padStart(2, '0')
-    const writes = [setDoc(doc(db, 'calendars', id, 'days', dayId), { number: day, unlockAt: unlockAt(day) })]
-    if (surpriseDays.includes(day)) {
-      writes.push(writeSurprise(doc(db, 'calendars', id, 'surprises', dayId), testSurprise(day, photoDays)))
+    const stored = storedDays.get(dayId)
+    const past = [stored?.unlockAt, unlockAt(day)].some((at) => at && at.toMillis() <= now)
+    // The day goes first: a surprise can be created only on a stored day still ahead.
+    if (!stored || !past) {
+      await setDoc(doc(db, 'calendars', id, 'days', dayId), { number: day, unlockAt: unlockAt(day) }, { merge: true })
     }
-    await Promise.all(writes)
+    if (!surpriseDays.includes(day)) continue
+    const surprise = doc(db, 'calendars', id, 'surprises', dayId)
+    if (!past) {
+      await writeSurprise(surprise, testSurprise(day, photoDays))
+    } else if ((await getDoc(surprise)).exists()) {
+      keptPast.push(day)
+    } else {
+      emptyPast.push(day)
+    }
   }
   // storage.rules never overwrites a surprise file, and the test photo never
-  // changes: upload it only when it is missing.
-  for (const day of photoDays) {
+  // changes: upload it only when it is missing. A past day left without its
+  // surprise gets no photo either: storage.rules reads the surprise's type.
+  for (const day of photoDays.filter((photoDay) => !emptyPast.includes(photoDay))) {
     const photo = storageRef(storage, testPhotoPath(day))
     const exists = await getMetadata(photo).then(
       () => true,
@@ -168,7 +191,9 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
   }
   console.log(
     `Seeded calendars/${id}: ${DAYS_IN_MONTH} days, ${surpriseDays.length} surprises` +
-      `${photoDays.length ? ` (photos on days ${photoDays.join(', ')})` : ''}, zone ${TIME_ZONE}.`,
+      `${photoDays.length ? ` (photos on days ${photoDays.join(', ')})` : ''}, zone ${TIME_ZONE}.` +
+      `${keptPast.length ? ` Days already past keep their surprise as it was: ${keptPast.join(', ')}.` : ''}` +
+      `${emptyPast.length ? ` Days already past without a surprise stay empty: ${emptyPast.join(', ')}.` : ''}`,
   )
 }
 

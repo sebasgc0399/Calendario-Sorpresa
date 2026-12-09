@@ -5,7 +5,7 @@ rules_version = '2';
 //                                            payAccounts, debtAmount, xCounts, debts   (the ledger of the third X)
 //   calendars/{calendarId}                   occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId,
 //                                            optional timeZone, palette
-//   calendars/{calendarId}/days/{dayId}      number, unlockAt   (what the grid needs)
+//   calendars/{calendarId}/days/{dayId}      number, unlockAt   (what the grid needs); emptyAt, set by the server
 //   calendars/{calendarId}/surprises/{dayId} unlockAt, type, title, body   (what is behind each day)
 //   calendars/{calendarId}/opens/{dayId}     seenAt, reaction { emoji | text, at }   (the "seen" mark and the reaction)
 //
@@ -161,6 +161,16 @@ service cloud.firestore {
           || exists(/databases/$(database)/documents/calendars/$(calendarId)/opens/$(dayId));
       }
 
+      // "Si llegan las 12 y el día está vacío se acumulan X" (requirement 10) and
+      // "ese día queda vacío para siempre" (answer 29): a day gets its surprise
+      // before its midnight or never, and never once the server marked it empty.
+      // getAfter, because the roulette's first save may add the day in the same
+      // transaction.
+      function mayFillDay(calendarId, dayId) {
+        let day = getAfter(/databases/$(database)/documents/calendars/$(calendarId)/days/$(dayId)).data;
+        return !('emptyAt' in day) && request.time < day.unlockAt;
+      }
+
       // A builder creates a calendar only for their partner: coupleId must name
       // their complete couple with the recipient.
       allow create: if signedIn()
@@ -180,9 +190,21 @@ service cloud.firestore {
 
       allow delete: if signedIn() && resource.data.builderUid == request.auth.uid;
 
+      // emptyAt (answer 29): only the server sets it, when the day's unlockAt
+      // passed with no surprise (functions/emptyDays.js); the day stays empty for
+      // good. Once a day has unlocked, its builder can neither move nor delete
+      // it, so that judgement stands.
       match /days/{dayId} {
+        function changedKeys() {
+          return request.resource.data.diff(resource.data).affectedKeys();
+        }
+
         allow read: if isMember(calendarId);
-        allow write: if isBuilder(calendarId);
+        allow create: if isBuilder(calendarId) && !('emptyAt' in request.resource.data);
+        allow update: if isBuilder(calendarId)
+          && !changedKeys().hasAny(['emptyAt'])
+          && (request.time < resource.data.unlockAt || !changedKeys().hasAny(['unlockAt']));
+        allow delete: if isBuilder(calendarId) && request.time < resource.data.unlockAt;
       }
 
       // The lock: the recipient reads a surprise only from its unlockAt, measured
@@ -218,7 +240,8 @@ service cloud.firestore {
         allow create: if isBuilder(calendarId)
           && hasKnownType()
           && !('redeemedAt' in request.resource.data)
-          && !owesDebt(calendarId);
+          && !owesDebt(calendarId)
+          && mayFillDay(calendarId, dayId);
         // "Lo que sale es ley": once a type is stored, it never changes. (On create
         // there is no stored document, so this check lives on update only.) Once the
         // recipient has seen the day, the surprise is part of the album: the builder

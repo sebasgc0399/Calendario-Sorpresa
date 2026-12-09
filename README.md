@@ -90,8 +90,11 @@ zone of the machine that runs it, counting down to the 24th:
 - `calendars/christmas-2026-test`: the test builder builds it for the test
   recipient. Days 1 to 24 hold a test surprise; days 25 to 31 are empty, for the
   builder to fill. Days 1 and 24 hold a test photo (a small PNG in Storage)
-  instead of a written message. Each test surprise is deleted and written
-  again, because the rules keep a stored type and freeze a seen surprise.
+  instead of a written message. Each test surprise of a day still ahead is
+  deleted and written again, because the rules keep a stored type and freeze a
+  seen surprise. A day already past stays as it is, with the surprise it got
+  on an earlier run, if any: the rules give no day a surprise after its
+  midnight, nor let its builder move or delete it.
 - `calendars/christmas-2026-test-swapped`: the same month with the roles
   swapped (the test recipient builds it for the test builder), with a few
   surprises (days 1, 4, 8, 15 and 24).
@@ -131,6 +134,15 @@ zone of the machine that runs it, counting down to the 24th:
   "only the creditor clears" rest on reading the rules (`owesDebt`,
   `mayOpenDay`, `clearsPartnerDebt`), not on a probe. The builder's surprise
   writes above, made without a debt, are the allowed side.
+- Empty days: the builder rewrites an unlocked day as it is, but cannot move it
+  to a later date nor delete it; deletes a day still ahead and writes it again;
+  cannot mark a day empty (`emptyAt`), nor write a new day already marked
+  empty, nor fill a day the midnight job left empty (SKIP until it has marked
+  one). As the builder of the swapped calendar, the recipient fills an empty
+  day still ahead (deleted again at the end) but cannot fill one already past.
+  Run `npm run seed` right before: the midnight job adds X to the test accounts
+  for the test days left empty, a debtor can neither fill nor open a day, and
+  the seed settles their debts.
 
 A last section checks Storage on the test photos (it only reads): the recipient
 downloads the photo of day 1, but cannot download the photo of day 24 nor get
@@ -140,7 +152,8 @@ December 24 no test photo is locked, and that part prints SKIP.
 The seen mark, reaction and type checks leave their writes on the test calendar,
 as described above, and the debt checks leave the recipient's payment account on
 the test couple. The pairing and creation checks write a few documents and
-delete them at the end.
+delete them at the end; the empty-day checks write back the day they delete
+and delete the surprise they write.
 
 Deploy the rules before seeding: the seed and the app need the `couples` rules,
 and the seed's test photos need the Storage rules.
@@ -154,7 +167,7 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
 | `couples/{id}`                     | memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt; the ledger (below)          | both members; the invitee                 |
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette    | both members                              |
-| `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                              | both members, always (the grid)           |
+| `calendars/{id}/days/{dayId}`      | number, unlockAt; emptyAt (server only)                                                       | both members, always (the grid)           |
 | `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body; optional media, redeemedAt                                       | builder always; recipient from `unlockAt` |
 | `calendars/{id}/opens/{dayId}`     | seenAt, reaction (`emoji` or `text`, with `at`)                                               | both members                              |
 
@@ -190,6 +203,11 @@ must read every day, while the surprise content stays locked.
   in the calendar they build (a voucher's redemption included); the days they
   saw stay readable. Storage does not enforce the block: without the surprise, the
   media path is unknown. An unpaid debt stays until it is cleared.
+- Empty days (`emptyAt`, answer 29): a day gets its surprise before its
+  midnight or never. The rules refuse a new surprise once the day's `unlockAt`
+  has passed on the server clock, or once the day has `emptyAt`; only the
+  server sets `emptyAt`, and once a day has unlocked its builder can neither
+  move its `unlockAt` nor delete it.
 
 - `occasion`: `christmas`, `valentines`, `anniversary` or `birthday`
   (`calendar/Occasions.kt`). A calendar covers the whole month of its
