@@ -82,11 +82,13 @@ service cloud.firestore {
 
       // The ledger of the third X (answers 27-28):
       //   payAccounts { uid: account }   where each member gets paid; each writes their own
-      //   debtAmount                     the amount, in pesos; either member sets it
+      //   debtAmount                     the amount, in pesos; only the developer sets it,
+      //                                  from the console ("no lo pondré yo", answer 43)
       //   xCounts { uid: count }         each member's X as a builder
       //   debts { uid: { amount, since } } each member's open debt
-      // Only the server writes xCounts and debts (the Admin SDK skips these rules),
-      // except the creditor's "Ya me pagó" below.
+      // Only the server writes debtAmount, xCounts and debts (the console and the
+      // Admin SDK skip these rules), except the creditor's "Ya me pagó" below. So
+      // no member can change the amount, not even while a debt is open.
       function isMemberOf(couple) {
         return signedIn() && request.auth.uid in couple.memberUids;
       }
@@ -99,17 +101,10 @@ service cloud.firestore {
           && accounts[request.auth.uid].size() <= 100;
       }
 
-      function setsValidAmount() {
-        return request.resource.data.debtAmount is int
-          && request.resource.data.debtAmount >= 1
-          && request.resource.data.debtAmount <= 100000000;
-      }
-
       function editsSettings() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
-        return changed.hasOnly(['payAccounts', 'debtAmount'])
-          && (!changed.hasAny(['payAccounts']) || setsOwnAccount())
-          && (!changed.hasAny(['debtAmount']) || setsValidAmount());
+        return changed.hasOnly(['payAccounts'])
+          && (!changed.hasAny(['payAccounts']) || setsOwnAccount());
       }
 
       // "Ya me pagó": the creditor removes their partner's open debt and, in the
@@ -148,7 +143,8 @@ service cloud.firestore {
       // The debt block (answers 27-28 and 45, "no puede armar ni abrir, hasta
       // pagar"): whoever owes their partner cannot open a day they have not seen
       // yet (no opens/{dayId}), and cannot fill or change a surprise of the
-      // calendar they build; the days they already saw stay readable. A calendar
+      // calendar they build, except to redeem a voucher already given; the days
+      // they already saw stay readable. A calendar
       // older than couples has no coupleId and no debt. Storage does not enforce
       // it: without the surprise, the media path is unknown.
       function owesDebt(calendarId) {
@@ -193,7 +189,9 @@ service cloud.firestore {
         && request.resource.data.targetDate == resource.data.targetDate
         && (!('timeZone' in resource.data) || request.resource.data.get('timeZone', null) == resource.data.timeZone);
 
-      allow delete: if signedIn() && resource.data.builderUid == request.auth.uid;
+      // Nobody deletes a calendar (the app never does): a builder who could
+      // delete one could write it again with another targetDate, and move the
+      // deadlines of its days with it.
 
       // emptyAt (answer 29): only the server sets it, when the day's unlockAt
       // passed with no surprise (functions/emptyDays.js); the day stays empty for
@@ -247,10 +245,20 @@ service cloud.firestore {
       }
 
       // The lock: the recipient reads a surprise only from its unlockAt, measured
-      // with the server clock (request.time), never with the device clock.
+      // with the server clock (request.time), never with the device clock. That
+      // unlockAt is always its day's (opensWithItsDay, below), which its builder
+      // cannot choose (days, above), so this read and storage.rules, which check
+      // the surprise's own date, open the surprise with its day and not earlier.
       // Besides unlockAt, type, title and body, a surprise may hold media (the
       // file of a video or an audio), photos (a photo surprise), expiresAt and
       // redeemedAt (a voucher) and dueAt (a challenge).
+      //
+      // Reads per write, counting every get, getAfter and exists call (a document
+      // named twice counts twice here): a create makes at most 5 calls on 3
+      // documents (the calendar, the day and the couple); an update at most 7 on 4
+      // (and the day's seen mark); a delete 2. The roulette's transaction adds the
+      // day's create, 2 more calls on the calendar: 7 in all. The limits are 10 for
+      // one write and 20 for a batch or a transaction.
       match /surprises/{dayId} {
         allow read: if isBuilder(calendarId)
           || (isMember(calendarId) && request.time >= resource.data.unlockAt && mayOpenDay(calendarId, dayId));
@@ -313,26 +321,50 @@ service cloud.firestore {
           return keepsPhotoRules() && keepsDeadlineRules();
         }
 
+        // A surprise opens with its day: its unlockAt is the day's, on create and
+        // on update. getAfter, because the roulette's first save may write the
+        // missing day in the same transaction (the same read as mayFillDay's).
+        function opensWithItsDay() {
+          return request.resource.data.unlockAt
+            == getAfter(/databases/$(database)/documents/calendars/$(calendarId)/days/$(dayId)).data.unlockAt;
+        }
+
+        // Only the redemption changes, or nothing at all: what the builder may
+        // still do once the day has opened, has been seen, or while owing.
+        function changesOnlyRedemption() {
+          return changedKeys().hasOnly(['redeemedAt']);
+        }
+
         // A builder who owes their partner builds nothing until paid (answer 45).
         allow create: if isBuilder(calendarId)
           && keepsContentRules()
           && hasKnownType()
           && !('redeemedAt' in request.resource.data)
+          && opensWithItsDay()
           && !owesDebt(calendarId)
           && mayFillDay(calendarId, dayId);
         // "Lo que sale es ley": once a type is stored, it never changes. (On create
-        // there is no stored document, so this check lives on update only.) Once the
-        // recipient has seen the day, the surprise is part of the album: the builder
-        // may only redeem a voucher. A builder who owes changes nothing, not even
-        // a redemption (answer 45).
+        // there is no stored document, so this check lives on update only.) Any
+        // other change than a redemption fills the day, so it follows the create's
+        // rules: before the day's midnight and never once it is marked empty
+        // (mayFillDay, answers 15, 22 and 29), never by a builder who owes (answer
+        // 45), and never once the recipient has seen the day, when the surprise is
+        // part of the album. A redemption alone is the builder's side of a voucher
+        // already given: it stays open after the day, and to a builder who owes.
         allow update: if isBuilder(calendarId)
           && keepsContentRules()
-          && !owesDebt(calendarId)
           && hasKnownType()
           && (!('type' in resource.data) || request.resource.data.type == resource.data.type)
           && keepsRedemptionRules()
-          && (!isSeen() || changedKeys().hasOnly(['redeemedAt']));
-        allow delete: if isBuilder(calendarId);
+          && opensWithItsDay()
+          && (changesOnlyRedemption()
+            || (!owesDebt(calendarId) && !isSeen() && mayFillDay(calendarId, dayId)));
+        // The builder may take a surprise back only while its day is still ahead:
+        // once the day has opened, the surprise is part of the album. The day
+        // decides, not the surprise's own unlockAt, so a surprise written before
+        // opensWithItsDay with an earlier date can still be cleared before its day.
+        allow delete: if isBuilder(calendarId)
+          && request.time < get(/databases/$(database)/documents/calendars/$(calendarId)/days/$(dayId)).data.unlockAt;
       }
 
       // The "seen" mark of one day:

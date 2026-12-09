@@ -8,7 +8,8 @@
 // accounts' open debts ("Ya me pagó"); each test surprise of a day still ahead
 // is deleted and written again, because the rules keep a stored type and freeze
 // a seen surprise. A day already past stays as it is: the rules let no day get a
-// surprise after its midnight, nor move or delete it.
+// surprise after its midnight, nor move or delete it, nor delete its surprise.
+// Each test surprise opens at its day's unlockAt, as the rules require.
 // TEST_PHOTO_DAYS of TEST_CALENDAR_ID get a test photo in Storage.
 import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
@@ -120,29 +121,20 @@ async function writeSurprise(ref, data) {
 // day 22's voucher lasts until the end of 2027 and day 23's challenge is due by
 // December 30. check:lock finds them by their type.
 const AFTER_2027 = Timestamp.fromDate(new Date(YEAR + 2, 0, 1))
-const TEST_VOUCHERS = { 22: AFTER_2027 }
+// check:lock redeems a voucher only once its day has opened and the recipient
+// has seen it: a surprise opens with its day (firestore.rules), and the seed
+// writes only the days still ahead. Days 30 and 31 (outside the days
+// check:lock reads the lock on) hold one voucher each: day 30's expires when
+// day 31 opens, for the expired probe, and day 31's lasts until the end of
+// 2027. Until their days come, check:lock's redemption probes skip.
+const TEST_LATE_VOUCHER_DAYS = [30, 31]
+const TEST_VOUCHERS = { 22: AFTER_2027, 30: unlockAt(31), 31: AFTER_2027 }
 const TEST_CHALLENGES = { 23: unlockAt(31) }
-// The vouchers check:lock redeems must be open and seen, while the rules give a
-// day a surprise only before its midnight and a stored surprise cannot be
-// written again once its day has passed. So these two live on days still ahead
-// (30 and 31, outside the days check:lock reads the lock on) and open early, on
-// December 1: day 30's expired on December 2, day 31's lasts until the end of
-// 2027. Each run writes them again, unredeemed, until those days come.
-const EARLY_OPENING = unlockAt(1)
-const TEST_OPEN_VOUCHERS = { 30: unlockAt(2), 31: AFTER_2027 }
-const TEST_OPEN_VOUCHER_DAYS = Object.keys(TEST_OPEN_VOUCHERS).map(Number)
 
-function testSurprise(day, photoDays, withDeadlines) {
-  const text = { unlockAt: unlockAt(day), title: `Sorpresa del día ${day}` }
-  if (withDeadlines && TEST_OPEN_VOUCHERS[day]) {
-    return {
-      ...text,
-      unlockAt: EARLY_OPENING,
-      type: 'voucher',
-      body: `Vale de prueba del día ${day}, abierto desde el día 1.`,
-      expiresAt: TEST_OPEN_VOUCHERS[day],
-    }
-  }
+// The test surprise of [day], opening at [opensAt]: the day's own unlockAt, as
+// the rules require.
+function testSurprise(day, opensAt, photoDays, withDeadlines) {
+  const text = { unlockAt: opensAt, title: `Sorpresa del día ${day}` }
   if (withDeadlines && TEST_VOUCHERS[day]) {
     return { ...text, type: 'voucher', body: `Vale de prueba del día ${day}.`, expiresAt: TEST_VOUCHERS[day] }
   }
@@ -196,14 +188,16 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
     const dayId = String(day).padStart(2, '0')
     const stored = storedDays.get(dayId)
     const past = [stored?.unlockAt, unlockAt(day)].some((at) => at && at.toMillis() <= now)
-    // The day goes first: a surprise can be created only on a stored day still ahead.
+    // The day goes first: a surprise can be created only on a stored day still
+    // ahead, and opens at that day's unlockAt (a day stored by a machine in
+    // another zone keeps its own).
     if (!stored) {
       await setDoc(doc(db, 'calendars', id, 'days', dayId), { number: day, unlockAt: unlockAt(day) })
     }
     if (!surpriseDays.includes(day)) continue
     const surprise = doc(db, 'calendars', id, 'surprises', dayId)
     if (!past) {
-      await writeSurprise(surprise, testSurprise(day, photoDays, withDeadlines))
+      await writeSurprise(surprise, testSurprise(day, stored?.unlockAt ?? unlockAt(day), photoDays, withDeadlines))
     } else if ((await getDoc(surprise)).exists()) {
       keptPast.push(day)
     } else {
@@ -245,7 +239,7 @@ await seedCalendar({
   title: `Navidad ${YEAR} (prueba)`,
   builderUid,
   recipientUid,
-  surpriseDays: [...Array.from({ length: TEST_LAST_SURPRISE_DAY }, (_, index) => index + 1), ...TEST_OPEN_VOUCHER_DAYS],
+  surpriseDays: [...Array.from({ length: TEST_LAST_SURPRISE_DAY }, (_, index) => index + 1), ...TEST_LATE_VOUCHER_DAYS],
   photoDays: TEST_PHOTO_DAYS,
   withDeadlines: true,
 })
