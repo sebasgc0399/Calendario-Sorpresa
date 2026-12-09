@@ -1,11 +1,13 @@
 package com.calendariosorpresas.app.calendar
 
 import android.util.Log
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,15 +16,21 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,98 +44,113 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.signOut
 import com.calendariosorpresas.app.surprises.SurpriseDialog
-import com.calendariosorpresas.app.ui.theme.Locked
-import com.calendariosorpresas.app.ui.theme.Muted
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.ZoneId
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private const val DEFAULT_TITLE = "Calendario de Sorpresas"
 
-private val dayFormat = DateTimeFormatter.ofPattern("d 'de' MMMM", Locale.forLanguageTag("es"))
+private val spanish = Locale.forLanguageTag("es")
+private val dayFormat = DateTimeFormatter.ofPattern("d 'de' MMMM", spanish)
+private val monthFormat = DateTimeFormatter.ofPattern("MMMM 'de' yyyy", spanish)
+
+/** The switch, in this order; only the roles the user has show up. */
+private val roleLabels = listOf(Role.BUILDER to "El que armo", Role.RECIPIENT to "El que abro")
+
+/** Monday-first weekday header: initial and full name for screen readers. */
+private val weekdays = listOf(
+    "L" to "lunes",
+    "M" to "martes",
+    "X" to "miércoles",
+    "J" to "jueves",
+    "V" to "viernes",
+    "S" to "sábado",
+    "D" to "domingo",
+)
 
 private sealed interface ScreenState {
     data object Loading : ScreenState
     data object Error : ScreenState
-    data class Ready(val loaded: LoadedCalendar?) : ScreenState
+
+    /** At most one calendar per role: the one [currentAt] picks. */
+    data class Ready(val shown: Map<Role, LoadedCalendar>) : ScreenState
 }
 
-/** Home for a signed-in user: the grid of their calendar's days. */
+/** The day whose surprise is open, with what the surprise dialog may need. */
+private data class OpenDay(val calendarId: String, val day: CalendarDay, val isBuilder: Boolean)
+
+/** Home for a signed-in user: the month grid of the calendar they build or open. */
 @Composable
 fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember(user.uid) { mutableStateOf<ScreenState>(ScreenState.Loading) }
-    var openDay by remember { mutableStateOf<CalendarDay?>(null) }
+    var chosenRole by rememberSaveable(user.uid) { mutableStateOf<Role?>(null) }
+    var openDay by remember { mutableStateOf<OpenDay?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    // Taken once per visit; a ticking clock (countdown) belongs to front A.
-    val now = remember { Instant.now() }
+    val now by rememberMinuteClock()
 
     LaunchedEffect(user.uid) {
         state = try {
-            ScreenState.Ready(loadFirstCalendar(user.uid))
+            ScreenState.Ready(loadShownCalendars(user.uid, Instant.now()))
         } catch (e: FirebaseFirestoreException) {
-            Log.w("CalendarScreen", "Could not load the calendar", e)
+            Log.w("CalendarScreen", "Could not load the calendars", e)
             ScreenState.Error
         }
     }
+
+    val shown = (state as? ScreenState.Ready)?.shown.orEmpty()
+    // Opening is the daily ritual, so it comes first when the user has both.
+    val role = chosenRole?.takeIf { it in shown } ?: listOf(Role.RECIPIENT, Role.BUILDER).firstOrNull { it in shown }
+    val current = role?.let { shown[it] }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
     ) {
-        val loaded = (state as? ScreenState.Ready)?.loaded
         Header(
-            title = loaded?.calendar?.title ?: DEFAULT_TITLE,
+            title = current?.calendar?.title ?: DEFAULT_TITLE,
             onSignOut = { scope.launch { signOut(context) } },
         )
-        when (val current = state) {
+        when (state) {
             ScreenState.Loading -> Status("Cargando…")
             ScreenState.Error -> Status("No se pudo cargar el calendario.")
-            is ScreenState.Ready -> {
-                val ready = current.loaded
-                if (ready == null) {
-                    Status("Todavía no hay ningún calendario.")
-                    return@Column
-                }
-                val isBuilder = ready.calendar.builderUid == user.uid
-                if (isBuilder) {
-                    Text(
-                        text = "Tú armas este calendario: puedes ver todos los días.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Muted,
+            is ScreenState.Ready -> if (role == null || current == null) {
+                Status("Todavía no hay ningún calendario.")
+            } else {
+                val isBuilder = role == Role.BUILDER
+                if (shown.size > 1) {
+                    RoleSwitch(
+                        roles = roleLabels.filter { (option, _) -> option in shown },
+                        selected = role,
+                        onSelect = {
+                            chosenRole = it
+                            notice = null
+                        },
                     )
                 }
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 64.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 16.dp),
+                CalendarInfo(current.calendar, isBuilder, now)
+                MonthGrid(
+                    loaded = current,
+                    isBuilder = isBuilder,
+                    now = now,
+                    onDayClick = { day, locked ->
+                        if (locked) {
+                            val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
+                            notice = "El día ${day.number} se abre el $opens."
+                        } else {
+                            notice = null
+                            openDay = OpenDay(current.calendar.id, day, isBuilder)
+                        }
+                    },
                     modifier = Modifier.weight(1f),
-                ) {
-                    items(ready.days, key = { it.id }) { day ->
-                        // This check only drives the UI; the real lock lives in firestore.rules.
-                        val locked = !isBuilder && day.unlockAt.isAfter(now)
-                        DayTile(
-                            day = day,
-                            locked = locked,
-                            onClick = {
-                                if (locked) {
-                                    val opens = dayFormat.format(day.unlockAt.atZone(ZoneId.systemDefault()))
-                                    notice = "El día ${day.number} se abre el $opens."
-                                } else {
-                                    notice = null
-                                    openDay = day
-                                }
-                            },
-                        )
-                    }
-                }
+                )
                 notice?.let { message ->
                     Text(
                         text = message,
@@ -138,16 +161,31 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-                openDay?.let { day ->
-                    SurpriseDialog(
-                        calendarId = ready.calendar.id,
-                        dayId = day.id,
-                        dayNumber = day.number,
-                        onClose = { openDay = null },
-                    )
-                }
             }
         }
+    }
+
+    // The only call site of the surprise dialog. Front B owns its signature;
+    // open.day.unlockAt and open.isBuilder are at hand for it.
+    openDay?.let { open ->
+        SurpriseDialog(
+            calendarId = open.calendarId,
+            dayId = open.day.id,
+            dayNumber = open.day.number,
+            onClose = { openDay = null },
+        )
+    }
+}
+
+/**
+ * The current instant, refreshed at each minute boundary, so the countdown and
+ * the cosmetic lock follow midnight while the screen stays open.
+ */
+@Composable
+private fun rememberMinuteClock(): State<Instant> = produceState(Instant.now()) {
+    while (true) {
+        delay(60_000 - Instant.now().toEpochMilli() % 60_000)
+        value = Instant.now()
     }
 }
 
@@ -181,25 +219,113 @@ private fun Status(message: String) {
 }
 
 @Composable
-private fun DayTile(day: CalendarDay, locked: Boolean, onClick: () -> Unit) {
+private fun RoleSwitch(roles: List<Pair<Role, String>>, selected: Role, onSelect: (Role) -> Unit) {
+    SingleChoiceSegmentedButtonRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+    ) {
+        roles.forEachIndexed { index, (role, label) ->
+            SegmentedButton(
+                selected = role == selected,
+                onClick = { onSelect(role) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = roles.size),
+            ) {
+                Text(label)
+            }
+        }
+    }
+}
+
+/** The countdown, the builder's hint and the month name above the grid. */
+@Composable
+private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, now: Instant) {
+    countdown(calendar, now)?.let { text ->
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    if (isBuilder) {
+        Text(
+            text = "Tú armas este calendario: puedes ver todos los días.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Text(
+        text = monthFormat.format(calendar.month()).replaceFirstChar { it.titlecase(spanish) },
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+}
+
+@Composable
+private fun MonthGrid(
+    loaded: LoadedCalendar,
+    isBuilder: Boolean,
+    now: Instant,
+    onDayClick: (day: CalendarDay, locked: Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val month: YearMonth = loaded.calendar.month()
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(7),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        contentPadding = PaddingValues(vertical = 8.dp),
+        modifier = modifier,
+    ) {
+        items(weekdays, key = { (initial, _) -> "weekday-$initial" }) { (initial, name) ->
+            Text(
+                text = initial,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { contentDescription = name },
+            )
+        }
+        items(leadingBlanks(month), key = { "blank-$it" }) { Spacer(Modifier) }
+        items(loaded.days, key = { it.id }) { day ->
+            // This check only drives the UI; the real lock lives in firestore.rules.
+            val locked = !isBuilder && day.unlockAt.isAfter(now)
+            DayTile(
+                day = day,
+                special = specialDayOn(day.date),
+                locked = locked,
+                onClick = { onDayClick(day, locked) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DayTile(day: CalendarDay, special: SpecialDay?, locked: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val description = listOfNotNull(
+        "Día ${day.number}",
+        special?.occasion?.title,
+        if (locked) "cerrado" else null,
+    ).joinToString(", ")
+    val marks = listOfNotNull(special?.let { "★" }, if (locked) "🔒" else null).joinToString("")
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = if (locked) Locked else MaterialTheme.colorScheme.primary,
-        contentColor = if (locked) Muted else MaterialTheme.colorScheme.onPrimary,
+        color = if (locked) colors.surfaceVariant else colors.primary,
+        contentColor = if (locked) colors.onSurfaceVariant else colors.onPrimary,
+        border = special?.let { BorderStroke(2.dp, colors.tertiary) },
         modifier = Modifier
             .aspectRatio(1f)
-            .semantics {
-                contentDescription = if (locked) "Día ${day.number}, cerrado" else "Día ${day.number}"
-            },
+            .semantics { contentDescription = description },
     ) {
         Box(contentAlignment = Alignment.Center) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.clearAndSetSemantics {},
             ) {
-                Text(text = "${day.number}", style = MaterialTheme.typography.titleLarge)
-                if (locked) Text("🔒")
+                Text(text = "${day.number}", style = MaterialTheme.typography.titleMedium)
+                if (marks.isNotEmpty()) Text(text = marks, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

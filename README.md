@@ -84,14 +84,23 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 
 ## Data model
 
-| Path                               | Fields                                                            | Who reads                                 |
-| ---------------------------------- | ----------------------------------------------------------------- | ----------------------------------------- |
-| `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids | both members                              |
-| `calendars/{id}/days/{dayId}`      | number, unlockAt                                                  | both members, always (the grid)           |
-| `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body                                       | builder always; recipient from `unlockAt` |
+| Path                               | Fields                                                                                                     | Who reads                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids; optional timeZone, palette              | both members                              |
+| `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                                           | both members, always (the grid)           |
+| `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body                                                                                | builder always; recipient from `unlockAt` |
 
 Days and surprises are separate because Firestore rules are not filters: the grid
 must read every day, while the surprise content stays locked.
+
+- `occasion`: `christmas`, `valentines`, `anniversary` or `birthday`
+  (`calendar/Occasions.kt`). A calendar covers the whole month of its
+  `targetDate`, and the app counts down to that date.
+- `timeZone`: an IANA id such as `Europe/Madrid`. Days open at midnight in that
+  zone; the app falls back to the phone's zone when it is missing.
+- `palette`: the id of the colors the builder picked (front C).
+- `dayId`: the two-digit day number, `01` to `31`. The grid shows every day of the
+  month, even one without a day document.
 
 ## Deploy
 
