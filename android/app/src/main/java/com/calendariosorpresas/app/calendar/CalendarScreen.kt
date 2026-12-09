@@ -21,7 +21,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -29,12 +28,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -43,12 +40,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.SignOutButton
-import com.calendariosorpresas.app.auth.signOut
 import com.calendariosorpresas.app.surprises.SurpriseDialog
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -88,8 +83,6 @@ private data class OpenDay(val calendarId: String, val day: CalendarDay, val isB
 /** Home for a signed-in user: the month grid of the calendar they build or open. */
 @Composable
 fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var state by remember(user.uid) { mutableStateOf<ScreenState>(ScreenState.Loading) }
     var chosenRole by rememberSaveable(user.uid) { mutableStateOf<Role?>(null) }
     var openDay by remember { mutableStateOf<OpenDay?>(null) }
@@ -115,10 +108,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             .fillMaxSize()
             .padding(horizontal = 16.dp),
     ) {
-        Header(
-            title = current?.calendar?.title ?: DEFAULT_TITLE,
-            onSignOut = { scope.launch { signOut(context) } },
-        )
+        Header(title = current?.calendar?.title ?: DEFAULT_TITLE)
         when (state) {
             ScreenState.Loading -> Status("Cargando…")
             ScreenState.Error -> Status("No se pudo cargar el calendario.")
@@ -191,7 +181,7 @@ private fun rememberMinuteClock(): State<Instant> = produceState(Instant.now()) 
 }
 
 @Composable
-private fun Header(title: String, onSignOut: () -> Unit) {
+private fun Header(title: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
