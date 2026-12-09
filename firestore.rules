@@ -6,7 +6,8 @@ rules_version = '2';
 //                                            optional timeZone, palette
 //   calendars/{calendarId}/days/{dayId}      number, unlockAt   (what the grid needs)
 //   calendars/{calendarId}/surprises/{dayId} unlockAt, type, title, body   (what is behind each day)
-//   calendars/{calendarId}/opens/{dayId}     seenAt, reaction { emoji | text, at }   (the "seen" mark and the reaction)
+//   calendars/{calendarId}/opens/{dayId}     seenAt   (the "seen" mark)
+//   calendars/{calendarId}/opens/{dayId}/messages/{messageId}   authorUid, text, sentAt   (the day's conversation)
 //
 // Days and surprises are separate collections on purpose: rules are not filters,
 // so the grid must be able to read every day, locked or not, while the surprise
@@ -119,6 +120,9 @@ service cloud.firestore {
 
       // The lock: the recipient reads a surprise only from its unlockAt, measured
       // with the server clock (request.time), never with the device clock.
+      // Besides unlockAt, type, title and body, a surprise may hold media (the
+      // file of a video or an audio), photos (a photo surprise), expiresAt and
+      // redeemedAt (a voucher) and dueAt (a challenge).
       match /surprises/{dayId} {
         allow read: if isBuilder(calendarId)
           || (isMember(calendarId) && request.time >= resource.data.unlockAt);
@@ -137,16 +141,52 @@ service cloud.firestore {
         }
 
         // Only the builder redeems a voucher ("solo el creador"): once, at the server
-        // time, and only after the recipient has seen it.
+        // time, only after the recipient has seen it, and never after it expired.
         function keepsRedemptionRules() {
           return !changedKeys().hasAny(['redeemedAt'])
             || (resource.data.type == 'voucher'
               && !('redeemedAt' in resource.data)
               && request.resource.data.redeemedAt == request.time
+              && (!('expiresAt' in resource.data) || request.time < resource.data.expiresAt)
               && isSeen());
         }
 
+        // A voucher's expiry ("Tiene fecha de vencimiento, depende del creador", 35)
+        // and a challenge's deadline ("El plazo lo pone el creador", 51): the builder
+        // sets each one, only on its own type, later than the day's opening. A
+        // missed deadline changes nothing here: the proof is still accepted.
+        function keepsDeadlineRules() {
+          let data = request.resource.data;
+          return (!('expiresAt' in data)
+              || (data.type == 'voucher' && data.expiresAt is timestamp && data.expiresAt > data.unlockAt))
+            && (!('dueAt' in data)
+              || (data.type == 'challenge' && data.dueAt is timestamp && data.dueAt > data.unlockAt));
+        }
+
+        // A photo surprise holds 1 to 15 photos ("varias", 33; "límite de 15", 49):
+        // photos lists their Storage paths, each a file in this day's folder, none
+        // twice. Calendar ids are letters, digits and hyphens, and day ids digits,
+        // so they are safe inside the pattern. A photo surprise written before
+        // photos existed names its one photo in media.
+        function keepsPhotoRules() {
+          let photos = request.resource.data.get('photos', null);
+          let file = 'calendars/' + calendarId + '/surprises/' + dayId + '/[A-Za-z0-9_-]+[.][A-Za-z0-9]+';
+          return photos == null
+            || (request.resource.data.type == 'photo'
+              && photos is list
+              && photos.size() >= 1
+              && photos.size() <= 15
+              && photos.toSet().size() == photos.size()
+              && photos.join('|').matches(file + '([|]' + file + ')*'));
+        }
+
+        // What the builder puts in a surprise, on create and on update.
+        function keepsContentRules() {
+          return keepsPhotoRules() && keepsDeadlineRules();
+        }
+
         allow create: if isBuilder(calendarId)
+          && keepsContentRules()
           && hasKnownType()
           && !('redeemedAt' in request.resource.data);
         // "Lo que sale es ley": once a type is stored, it never changes. (On create
@@ -154,6 +194,7 @@ service cloud.firestore {
         // recipient has seen the day, the surprise is part of the album: the builder
         // may only redeem a voucher.
         allow update: if isBuilder(calendarId)
+          && keepsContentRules()
           && hasKnownType()
           && (!('type' in resource.data) || request.resource.data.type == resource.data.type)
           && keepsRedemptionRules()
@@ -161,12 +202,13 @@ service cloud.firestore {
         allow delete: if isBuilder(calendarId);
       }
 
-      // The "seen" mark and the reaction of one day:
-      //   calendars/{calendarId}/opens/{dayId}   seenAt, reaction { emoji | text, at }
+      // The "seen" mark of one day:
+      //   calendars/{calendarId}/opens/{dayId}   seenAt
       // Only the recipient writes it, and only from the surprise's unlockAt on the
       // server clock, so the mark cannot reveal or bypass the lock. seenAt is written
-      // once; later updates may only add or change the reaction. Cloud Functions
-      // notify the builder on its create (seen) and its update (reaction).
+      // once and the document never changes: the reaction it used to hold gave way
+      // to the day's conversation below. A Cloud Function notifies the builder on
+      // its create (seen).
       match /opens/{dayId} {
         function isRecipient() {
           return signedIn()
@@ -178,18 +220,6 @@ service cloud.firestore {
           return request.time >= get(/databases/$(database)/documents/calendars/$(calendarId)/surprises/$(dayId)).data.unlockAt;
         }
 
-        // An emoji (a short string), or a text of 100 to 200 characters.
-        function validReaction(reaction) {
-          return reaction is map
-            && reaction.at == request.time
-            && ((reaction.keys().hasOnly(['emoji', 'at'])
-                && reaction.emoji is string
-                && reaction.emoji.size() >= 1 && reaction.emoji.size() <= 16)
-              || (reaction.keys().hasOnly(['text', 'at'])
-                && reaction.text is string
-                && reaction.text.size() >= 100 && reaction.text.size() <= 200));
-        }
-
         allow read: if isMember(calendarId);
 
         allow create: if isRecipient()
@@ -197,10 +227,47 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['seenAt'])
           && request.resource.data.seenAt == request.time;
 
-        allow update: if isRecipient()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reaction'])
-          && 'reaction' in request.resource.data
-          && validReaction(request.resource.data.reaction);
+        // The day's conversation ("una conversación con varios mensajes", 31):
+        //   calendars/{calendarId}/opens/{dayId}/messages/{messageId}   authorUid, text, sentAt
+        // Both members write ("los dos", 46), only on that day ("solo eso día", 48):
+        // from the surprise's unlockAt for 24 hours on the server clock (the next
+        // local midnight, but on a daylight-saving change), and only once the
+        // recipient has opened the day. The recipient's first reply is the message
+        // with the id firstReply, of 100 to 200 characters (47), and the recipient
+        // writes nothing else before it; the builder may write first. A message is
+        // never changed or deleted. "Más del 60% de texto" (30) is checked by the
+        // app only: see the feature document, T4.
+        match /messages/{messageId} {
+          function isOpened() {
+            return exists(/databases/$(database)/documents/calendars/$(calendarId)/opens/$(dayId));
+          }
+
+          function inDayWindow() {
+            let unlockAt = get(/databases/$(database)/documents/calendars/$(calendarId)/surprises/$(dayId)).data.unlockAt;
+            return request.time >= unlockAt && request.time < unlockAt + duration.value(24, 'h');
+          }
+
+          function hasFirstReply() {
+            return exists(/databases/$(database)/documents/calendars/$(calendarId)/opens/$(dayId)/messages/firstReply);
+          }
+
+          function textSized(min, max) {
+            return request.resource.data.text is string
+              && request.resource.data.text.size() >= min
+              && request.resource.data.text.size() <= max;
+          }
+
+          allow read: if isMember(calendarId);
+
+          allow create: if isMember(calendarId)
+            && request.resource.data.keys().hasOnly(['authorUid', 'text', 'sentAt'])
+            && request.resource.data.authorUid == request.auth.uid
+            && request.resource.data.sentAt == request.time
+            && isOpened()
+            && inDayWindow()
+            && ((messageId == 'firstReply' && isRecipient() && textSized(100, 200))
+              || (messageId != 'firstReply' && textSized(1, 1000) && (!isRecipient() || hasFirstReply())));
+        }
       }
     }
 

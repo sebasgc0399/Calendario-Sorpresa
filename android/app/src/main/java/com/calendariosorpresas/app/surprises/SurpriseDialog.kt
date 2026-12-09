@@ -15,7 +15,8 @@ import java.time.Instant
  * a special day), fills the surprise (text, or a photo, video or audio) and
  * sees whether it was seen; after that, the builder may redeem a voucher and
  * sees a challenge's proof. The recipient opens the surprise, which marks it
- * seen, reacts, and sends the proof of a challenge.
+ * seen, and sends the proof of a challenge. Once seen, both write in the day's
+ * conversation, that day only.
  *
  * [dayId] is the two-digit day number ("01".."31"); [unlockAt] is the day's
  * opening time, stored with a new surprise so the lock matches the grid.

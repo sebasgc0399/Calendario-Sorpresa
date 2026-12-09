@@ -88,7 +88,9 @@ zone of the machine that runs it, counting down to the 24th:
 - `calendars/christmas-2026-test`: the test builder builds it for the test
   recipient. Days 1 to 24 hold a test surprise; days 25 to 31 are empty, for the
   builder to fill. Days 1 and 24 hold a test photo (a small PNG in Storage)
-  instead of a written message. Each test surprise is deleted and written
+  instead of a written message. Days 2, 3 and 22 hold vouchers (day 2's expired
+  on December 2, the others last until the end of 2027) and day 23 a challenge
+  due by December 30. Each test surprise is deleted and written
   again, because the rules keep a stored type and freeze a seen surprise.
 - `calendars/christmas-2026-test-swapped`: the same month with the roles
   swapped (the test recipient builds it for the test builder), with a few
@@ -99,21 +101,43 @@ zone of the machine that runs it, counting down to the 24th:
 - The lock: a signed-out user is denied, the recipient reads an unlocked day but
   not a locked one, and the builder reads every day. It only picks days of
   `christmas-2026-test` that hold a surprise.
-- The "seen" mark and the reactions:
+- The "seen" mark:
   - A locked day has no mark, and the recipient cannot create one.
   - The recipient marks an unlocked day seen. The mark is written once and never
   deleted, so each run marks the next unlocked day without one (SKIP once
   every unlocked day has a mark).
-  - On the first unlocked day, a text reaction of 99 or 201 characters is denied,
-  and texts of 100 and 200 characters, 200 `ñ`, 100 emoji and the family
-  emoji are allowed: their code points, UTF-16 units and UTF-8 bytes differ, so
-  they show which unit the rules' `size()` counts. Every run ends that reaction
-  with the same 200-character text.
-  - The builder cannot send the reaction the recipient was just allowed, and
-  cannot mark seen an unlocked day the recipient could mark.
+  - The recipient can no longer add a reaction to the mark (the conversation
+  replaced it), and the builder cannot mark seen an unlocked day the recipient
+  could mark.
+- The day's conversation, on today's day (SKIP when no day with a surprise is
+  open today):
+  - Before the recipient opens the day, the builder cannot write in it; the
+  recipient then marks it seen.
+  - The builder writes, but not in the recipient's name and not the recipient's
+  first reply.
+  - On the first run of each day: the recipient cannot write before the first
+  reply, nor send a first reply of 99 or 201 characters, and sends one of 100.
+  - The recipient cannot rewrite the first reply; writes a short message and
+  one of 1000 `ñ` (2000 UTF-8 bytes, so a rules `size()` counting bytes would
+  show); cannot write 1001 characters, an empty message, a message dated with
+  the phone's clock or one with another field; cannot change or delete a sent
+  message.
+  - The builder cannot write in a seen day after that day, nor in a day before
+  its date.
 - The surprise type: on a day the recipient has not seen, the builder can write
   the stored type again but cannot change it. On a seen day, the builder cannot
   change the title (the freeze).
+- Photos, on a test photo day not seen yet: the builder puts 15 photos in its
+  list, but not 16, not an empty list, not the same photo twice, not a photo of
+  another day or another calendar, and not something that is not a path; the
+  last write puts back the test photo. A day of another type takes no photos.
+- Deadlines, on the test voucher and challenge not seen yet: the builder sets
+  `expiresAt` (voucher) and `dueAt` (challenge) a month after the day opens,
+  but not before it opens nor as text, and writes the seed's value back; a
+  message day takes neither. Redeeming: the recipient marks the open test
+  vouchers seen if needed; the builder cannot redeem the expired one (day 2),
+  and redeems the one not expired (day 3) once per seed, then is denied a second
+  time.
 - Pairing: a member reads their couple but cannot add a third member; the
   invitee finds the invitations to their email with the app's query; an
   invitation cannot claim another email as its sender; nobody else reads or
@@ -122,12 +146,13 @@ zone of the machine that runs it, counting down to the 24th:
   recipient (not without a couple, not for someone else, not for themself, not
   through an invitation still waiting).
 
-A last section checks Storage on the test photos (it only reads): the recipient
-downloads the photo of day 1, but cannot download the photo of day 24 nor get
-a download link to it before its date, and the builder downloads it. After
-December 24 no test photo is locked, and that part prints SKIP.
+A last section checks Storage on the test photos: the recipient downloads the
+photo of day 1, but cannot download the photo of day 24 nor get a download link
+to it before its date, and the builder downloads it. The builder cannot delete
+that photo (its surprise lists it), but adds a spare photo to the day and
+deletes it. After December 24 no test photo is locked, and that part prints SKIP.
 
-The seen mark, reaction and type checks leave their writes on the test calendar,
+The seen mark, conversation and type checks leave their writes on the test calendar,
 as described above. The pairing and creation checks write a few documents and
 delete them at the end.
 
@@ -145,7 +170,8 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette    | both members                              |
 | `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                              | both members, always (the grid)           |
 | `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body; optional media, redeemedAt                                       | builder always; recipient from `unlockAt` |
-| `calendars/{id}/opens/{dayId}`     | seenAt, reaction (`emoji` or `text`, with `at`)                                               | both members                              |
+| `calendars/{id}/opens/{dayId}`     | seenAt                                                                                        | both members                              |
+| `calendars/{id}/opens/{dayId}/messages/{messageId}` | authorUid, text, sentAt                                                      | both members                              |
 
 Days and surprises are separate because Firestore rules are not filters: the grid
 must read every day, while the surprise content stays locked.
@@ -185,15 +211,27 @@ must read every day, while the surprise content stays locked.
   builder picks it by hand. `title` and
   `body` are the written part of a message, a voucher or a challenge, and an
   optional caption for a photo, a video or an audio.
-- `media` (photo, video and audio): `path` of the file in Storage and its
+- `media` (video and audio): `path` of the file in Storage and its
   `contentType`. One file per day; a new upload gets a new name and replaces
   the old one. A video lasts 1 to 10 minutes and an audio 5 to 15 (the app
-  checks it; the limits live in `surprises/MediaLimits.kt`). The phone turns a
-  photo into a JPEG of at most 2048 px and compresses a video to H.264 MP4 at
-  720p (Media3 Transformer) before uploading it.
+  checks it; the limits live in `surprises/MediaLimits.kt`). The phone
+  compresses a video to H.264 MP4 at 720p (Media3 Transformer) before uploading
+  it. A photo surprise written before `photos` existed names its one photo here.
+- `photos` (photo): the Storage paths of 1 to 15 photos ("límite de 15"), in
+  the order they show, each in the day's own folder and none twice (the rules
+  check all three). The phone turns each photo into a JPEG of at most 2048 px.
+  The builder adds photos and takes them out until the recipient sees the day.
 - `redeemedAt` (vouchers): the server time when the builder marked it redeemed,
-  after a confirmation, and only once the recipient has seen it. It is set once
-  and never removed; both see it.
+  after a confirmation, and only once the recipient has seen it and before it
+  expires. It is set once and never removed; both see it.
+- `expiresAt` (vouchers) and `dueAt` (challenges): the moment the voucher
+  stops being redeemable and the challenge's deadline, set by the builder when
+  building it ("depende del creador", "El plazo lo pone el creador"). The app
+  asks for a date and stores the start of the next day in the phone's zone, so
+  the date picked is the last valid one; the rules want it later than the day's
+  `unlockAt`. There is no warning before a voucher expires; an expired one
+  shows as "Vencido". A proof sent after the deadline is still accepted and
+  shows as late.
 - Once the recipient has seen a surprise (`opens/{dayId}` exists), the builder
   can only redeem it: the rules refuse any other change, and the app shows the
   surprise as sent instead of the editor.
@@ -202,10 +240,17 @@ must read every day, while the surprise content stays locked.
   and the builder sees it. There is no approval step yet.
 - `opens/{dayId}` is written only by the recipient, and only from the
   surprise's `unlockAt`: `seenAt` (server time) once, when the recipient first
-  opens a filled surprise, then `reaction`, an `emoji` or a `text` of 100 to
-  200 characters, with `at` (server time). The reaction can be changed later;
-  `seenAt` cannot, and nothing deletes the document. Its create ("seen") and
-  its updates (reaction) are what notify the builder.
+  opens a filled surprise. It never changes and nothing deletes it; its create
+  ("seen") notifies the builder. Older documents may still hold a `reaction`
+  (an emoji or a text), from before the conversation; the app no longer shows it.
+- `opens/{dayId}/messages/{messageId}`, the day's conversation: both members
+  write (`authorUid` is the writer, `sentAt` the server time), only on that day
+  (24 hours from the surprise's `unlockAt`) and only once the recipient has
+  opened it. The recipient's first reply has the id `firstReply` and 100 to 200
+  characters, and the recipient writes nothing else before it; every other
+  message has 1 to 1000. More than 60% of each message must be text, not emoji:
+  the app checks that, not the rules. A message is never changed or deleted;
+  each new one notifies the other member.
 
 Files in Storage (`storage.rules`), behind the same lock as the surprise:
 
@@ -216,9 +261,9 @@ Files in Storage (`storage.rules`), behind the same lock as the surprise:
 
 Limits: photos up to 10 MB (JPEG, PNG or WebP), videos up to 200 MB (MP4),
 audio up to 50 MB. Files are read one by one (`get`); nobody lists a folder.
-The surprise's `media.path` names the current file. A surprise file can only be
-created, and the builder may delete a file only when `media.path` no longer
-names it (a replaced one). Together with the freeze of a seen surprise in
+The surprise's `media.path` or its `photos` list names the current files. A
+surprise file can only be created, and the builder may delete a file only when
+the surprise no longer names it (a replaced video or audio, a photo taken out). Together with the freeze of a seen surprise in
 `firestore.rules`, the file the recipient saw stays in place. The builder can
 still delete the whole surprise document; the app never does, and the seed
 relies on it to rewrite its test surprises.

@@ -15,14 +15,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -153,16 +159,19 @@ private class CaptureVideoUpTo(private val max: Duration) : ActivityResultContra
 }
 
 /**
- * The buttons that get a file: the system photo picker, the camera app, the
+ * The buttons that get files: the system photo picker, the camera app, the
  * in-app audio recorder or a file picker, depending on [kinds]. [videoMax]
- * stops the camera app's recording.
+ * stops the camera app's recording. With [maxPhotos] over 1 and only photos
+ * wanted, the gallery picks up to that many at once; [onPicked] always gets at
+ * least one file.
  */
 @Composable
 internal fun MediaSources(
     kinds: Set<MediaKind>,
     enabled: Boolean,
     videoMax: Duration,
-    onPicked: (Uri) -> Unit,
+    maxPhotos: Int = 1,
+    onPicked: (List<Uri>) -> Unit,
 ) {
     val context = LocalContext.current
     var pendingCapture by rememberSaveable { mutableStateOf<String?>(null) }
@@ -173,13 +182,17 @@ internal fun MediaSources(
         pendingCapture = null
         if (uri != null) {
             // A cancelled capture leaves an empty file behind.
-            if (saved) onPicked(uri) else discardCapture(context, uri)
+            if (saved) onPicked(listOf(uri)) else discardCapture(context, uri)
         }
     }
-    val pickVisual = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let(onPicked) }
+    val pickVisual = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let { onPicked(listOf(it)) } }
+    // The contract refuses a maximum under 2; with room for one photo the single picker runs instead.
+    val pickPhotos = rememberLauncherForActivityResult(remember(maxPhotos) { PickMultipleVisualMedia(maxPhotos.coerceAtLeast(2)) }) { uris ->
+        if (uris.isNotEmpty()) onPicked(uris.take(maxPhotos))
+    }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture(), onCaptured)
     val captureVideo = rememberLauncherForActivityResult(remember(videoMax) { CaptureVideoUpTo(videoMax) }, onCaptured)
-    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let(onPicked) }
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { onPicked(listOf(it)) } }
 
     fun capture(extension: String, launcher: ActivityResultLauncher<Uri>) {
         val uri = newCaptureUri(context, extension)
@@ -203,8 +216,15 @@ internal fun MediaSources(
                 wantsPhoto -> PickVisualMedia.ImageOnly
                 else -> PickVisualMedia.VideoOnly
             }
-            OutlinedButton(enabled = enabled, onClick = { pickVisual.launch(PickVisualMediaRequest(visualType)) }) {
-                Text("Elegir de la galería")
+            val manyPhotos = wantsPhoto && !wantsVideo && maxPhotos > 1
+            OutlinedButton(
+                enabled = enabled,
+                onClick = {
+                    val request = PickVisualMediaRequest(visualType)
+                    if (manyPhotos) pickPhotos.launch(request) else pickVisual.launch(request)
+                },
+            ) {
+                Text(if (manyPhotos) "Elegir fotos de la galería" else "Elegir de la galería")
             }
         }
         if (wantsPhoto) {
@@ -214,7 +234,7 @@ internal fun MediaSources(
             OutlinedButton(enabled = enabled, onClick = { capture("mp4", captureVideo) }) { Text("Grabar un vídeo") }
         }
         if (MediaKind.AUDIO in kinds) {
-            AudioRecorderPanel(enabled = enabled, onRecorded = onPicked)
+            AudioRecorderPanel(enabled = enabled, onRecorded = { onPicked(listOf(it)) })
             OutlinedButton(enabled = enabled, onClick = { pickAudio.launch("audio/*") }) {
                 Text("Elegir un archivo de audio")
             }
@@ -305,8 +325,49 @@ internal fun RemoteMedia(media: SurpriseMedia, description: String) {
     }
 }
 
+/**
+ * The photos of a photo surprise, one page each: swipe to see the next.
+ * [actions] shows under the album, for the photo on screen.
+ */
 @Composable
-private fun RemotePhoto(path: String, description: String) {
+internal fun PhotoAlbum(paths: List<String>, description: String, actions: @Composable (path: String) -> Unit = {}) {
+    if (paths.isEmpty()) return
+    val pager = rememberPagerState(pageCount = { paths.size })
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        HorizontalPager(
+            state = pager,
+            pageSpacing = 8.dp,
+            key = { page -> paths[page] },
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            // Every page has the same square box, so the dialog does not jump while photos load.
+            Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+                RemotePhoto(
+                    path = paths[page],
+                    description = "$description, ${page + 1} de ${paths.size}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+        }
+        if (paths.size > 1) {
+            Text(
+                "${pager.currentPage + 1} de ${paths.size}: desliza para ver las demás.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        paths.getOrNull(pager.currentPage)?.let { actions(it) }
+    }
+}
+
+@Composable
+private fun RemotePhoto(
+    path: String,
+    description: String,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    contentScale: ContentScale = ContentScale.FillWidth,
+) {
     var photo by remember { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(path) {
@@ -324,8 +385,8 @@ private fun RemotePhoto(path: String, description: String) {
         current != null -> Image(
             bitmap = current,
             contentDescription = description,
-            contentScale = ContentScale.FillWidth,
-            modifier = Modifier.fillMaxWidth(),
+            contentScale = contentScale,
+            modifier = modifier,
         )
         failed -> Text("No se pudo cargar la foto.")
         else -> Text("Cargando la foto…")

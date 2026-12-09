@@ -6,12 +6,15 @@ import java.time.Duration
  * The limits of a surprise's file. The lengths come from the ticket
  * ("1 a 10 minutos" for video, "5 a 15 minutos" for audio); the partner is
  * asked again whether the minimums stand (ticket #4, question 32), so they
- * live here and nowhere else. A day holds one photo (question 33).
+ * live here and nowhere else.
  *
  * The byte caps match `storage.rules`, which refuses anything larger. The
  * lengths are only checked here: Storage cannot read a file's duration.
  */
 object MediaLimits {
+    /** A photo surprise holds 1 to 15 photos ("límite de 15", 49), like `firestore.rules`. */
+    const val PHOTOS_MAX = 15
+
     val VIDEO_MIN: Duration = Duration.ofMinutes(1)
     val VIDEO_MAX: Duration = Duration.ofMinutes(10)
     val AUDIO_MIN: Duration = Duration.ofMinutes(5)
