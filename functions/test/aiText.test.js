@@ -21,6 +21,7 @@ test('layer 1: an explicit word, phrase or emoji matches, in any case and with o
   assert.equal(isExplicit('Quiero hacerte el amor'), true)
   assert.equal(isExplicit('esta noche 🍆'), true)
   assert.equal(isExplicit('Hablemos de sexo'), true)
+  assert.equal(isExplicit('Quiero picharte toda la noche'), true)
 })
 
 test('layer 1: everyday words and romance do not match', () => {
@@ -33,6 +34,7 @@ test('layer 1: everyday words and romance do not match', () => {
     'Un café bien caliente',
     'Eres lo más lindo que tengo 😘',
     'Me encantas, y lo sabes',
+    'Estoy mamada del trabajo, pero feliz de verte esta noche',
   ]) {
     assert.equal(isExplicit(text), false, text)
   }
@@ -61,6 +63,13 @@ test('point 4: emails, links and numbers of six or more digits go; short numbers
   for (const kept of ['10.000', '24/12', 'las 7', '3 perros']) assert.equal(sanitized.includes(kept), true, kept)
 })
 
+test('point 4: words joined by a period, without a space, are not taken for a link', () => {
+  assert.equal(sanitizeMessage('Te extraño mucho.Me haces falta', []), 'Te extraño mucho.Me haces falta')
+  assert.equal(sanitizeMessage('Gracias amor.es lo más lindo', []), 'Gracias amor.es lo más lindo')
+  const links = sanitizeMessage('Mi nequi.me/ana y mi instagram.com/anita', [])
+  for (const gone of ['nequi', 'instagram', 'anita']) assert.equal(links.includes(gone), false, gone)
+})
+
 test('point 4: the names come back in a reply, and a reply naming someone unknown is dropped', () => {
   assert.equal(restoreNames('Gracias, [PAREJA]. Te quiero.', PEOPLE), 'Gracias, Ana. Te quiero.')
   assert.equal(restoreNames('Gracias, [PAREJA].', [{ name: null, placeholder: '[PAREJA]' }]), null)
@@ -73,6 +82,9 @@ test("layer 1 on the builder's hints: an explicit piece is left out, contacts ar
     'Le encanta el mar; su número es; chistes de gatos',
   )
   assert.equal(hintsForPrompt('Le encanta el mar, el sexo'), 'Le encanta el mar')
+  const contacts = hintsForPrompt('Su correo ana.ruiz@gmail.com, su insta instagram.com/anita.ruiz y su número 300.123.4567')
+  for (const gone of ['ana', 'ruiz', 'gmail', 'instagram', '300', '4567']) assert.equal(contacts.includes(gone), false, gone)
+  assert.equal(contacts.startsWith('Su correo'), true, contacts)
   assert.equal(hintsForPrompt('nudes'), null)
   assert.equal(hintsForPrompt(undefined), null)
 })

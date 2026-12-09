@@ -205,6 +205,9 @@ export async function streamOtherIdeas(client, day, type, current, onLine) {
     offered.add(fold(line))
     count++
     written = written.then(() => onLine(line))
+    // A failed write is reported by the await below; marked as handled here,
+    // so Node does not stop the process while the stream is still running.
+    written.catch(() => {})
   })
 
   const stream = client.beta.messages.stream({

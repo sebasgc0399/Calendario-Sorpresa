@@ -171,6 +171,16 @@ test('point 3 keeps the ideas already written when the stream drops, then fails'
   assert.deepEqual(written, ['Vale por un masaje.', 'Vale por una cena.'])
 })
 
+test('point 3 fails with the write error, and leaves no rejection unhandled, when a line cannot be written', async () => {
+  const client = fakeClient({ chunks: IDEA_CHUNKS })
+  await assert.rejects(
+    streamOtherIdeas(client, DAY, 'voucher', [], async () => {
+      throw new Error('write failed')
+    }),
+    /write failed/,
+  )
+})
+
 const REPLY_TO = {
   text: 'Sebas, gracias por el vale. Escríbeme a ana.torre@gmail.com o al 300 123 4567. Ana María',
   register: 'tu',

@@ -382,7 +382,8 @@ must read every day, while the surprise content stays locked.
   - `otherIdeas({ calendarId, dayId, type })`, Claude Sonnet 5.5 without
     thinking, streamed: the first new line replaces that type's lines and each
     next one is added as it finishes, so the app draws them as they arrive.
-    Returns `{ count }`; lines already written stay if the call fails.
+    Returns `{ count }`; lines already written stay if the call fails, and a
+    refusal takes them back, leaving the type as it was (`count` 0).
   - `quickReplies({ calendarId, dayId, messageId? })`, Claude Opus 5.5: 5
     replies to the partner's message (or, without `messageId`, to the surprise,
     for the recipient once the day is opened). The text goes sanitized (both

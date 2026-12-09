@@ -16,11 +16,13 @@ export function fold(text) {
 
 // Layer 1: explicit Spanish (and a few English) words, folded, matched as whole
 // words. Words with an everyday meaning in Colombia ("coger", "polvo",
-// "caliente", "chimba", "paja") are left out on purpose: layers 2 and 3 cover
-// innuendo, and a false match here only means no suggestions.
+// "caliente", "chimba", "paja", "mamada": "estoy mamada" is "I'm worn out")
+// are left out on purpose: layers 2 and 3 cover innuendo, and a false match
+// here only means no suggestions.
 const EXPLICIT_WORDS = new Set([
   'sexo', 'sexual', 'sexuales', 'sexualmente', 'sex', 'sexting', 'nudes', 'horny', 'porno', 'porn', 'pornografia', 'xxx',
   'follar', 'follame', 'follarte', 'follamos', 'follando', 'follo', 'folla',
+  'pichar', 'picharte', 'pichame', 'pichamos', 'pichemos', 'pichando',
   'culear', 'culeame', 'culearte', 'culeamos', 'culeando', 'culeo', 'culiar', 'culiame', 'culiarte', 'culiamos', 'culiando',
   'orgasmo', 'orgasmos', 'pene', 'penes', 'vagina', 'vaginas', 'verga', 'vergas', 'teta', 'tetas', 'pezon', 'pezones',
   'erotico', 'erotica', 'eroticos', 'eroticas', 'erotismo',
@@ -28,7 +30,7 @@ const EXPLICIT_WORDS = new Set([
   'excitado', 'excitada', 'excitados', 'excitadas', 'excitarte', 'excitas', 'excitame',
   'penetrar', 'penetrarte', 'penetracion', 'eyacular', 'eyaculacion', 'condon', 'condones', 'lubricante',
   'cachondo', 'cachonda', 'cachondos', 'cachondas', 'arrecho', 'arrecha', 'arrechos', 'arrechas', 'arrechera',
-  'mamada', 'mamadas', 'chupamela', 'chupamelo',
+  'chupamela', 'chupamelo',
   'desnudo', 'desnuda', 'desnudos', 'desnudas', 'desnudarte', 'desnudarme', 'desnudate', 'desnudame',
 ])
 const EXPLICIT_PHRASES = [/\b(?:hacer|hacerte|hacernos|hagamos|haciendo|hicimos|hacemos|hago|haga)(?:lo)?\s+el\s+amor\b/]
@@ -45,9 +47,12 @@ export function isExplicit(text) {
 // What the sanitizing removes (CLAUDE.md, point 4): emails, links, and any run
 // of digits (with spaces, dots, dashes or brackets between them) that holds six
 // or more digits: phone numbers, accounts, cards. Shorter numbers (a date, an
-// age, "10.000" pesos) stay.
+// age, "10.000" pesos) stay. A bare domain needs its ending in lower case, and
+// the two endings that are Spanish words ("me", "es") need a path after them,
+// so "mucho.Me haces falta" or "amor.es lo más lindo" are not taken for links.
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu
-const LINK = /(?:\bhttps?:\/\/|\bwww\.)\S+|\b[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.(?:com|co|net|org|io|me|app|ly|gl|tv|es|info|link)\b(?:\/\S*)?/giu
+const WEB_ADDRESS = /(?:\bhttps?:\/\/|\bwww\.)\S+/giu
+const BARE_DOMAIN = /\b[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.(?:(?:com|co|net|org|io|app|ly|gl|tv|info|link)\b(?:\/\S*)?|(?:me|es)\/\S*)/gu
 const DIGIT_RUN = /\+?\d(?:[\s.\-()]*\d)+/g
 const MIN_HIDDEN_DIGITS = 6
 
@@ -55,7 +60,8 @@ const MIN_HIDDEN_DIGITS = 6
 export function scrubContacts(text) {
   return text
     .replace(EMAIL, ' ')
-    .replace(LINK, ' ')
+    .replace(WEB_ADDRESS, ' ')
+    .replace(BARE_DOMAIN, ' ')
     .replace(DIGIT_RUN, (run) => (run.replace(/\D/g, '').length >= MIN_HIDDEN_DIGITS ? ' ' : run))
     .replace(/[^\S\n]+/g, ' ')
     .replace(/ *\n */g, '\n')
@@ -123,16 +129,16 @@ export function restoreNames(reply, people) {
 export const HINTS_MAX = 1000
 
 /**
- * The builder's hints ("pistas") as they may be sent (points 1 and 3): split
- * into pieces at line breaks and at , ; . and each explicit piece left out
- * (layer 1), contacts scrubbed. Null when nothing is left.
+ * The builder's hints ("pistas") as they may be sent (points 1 and 3):
+ * contacts scrubbed first (a split at the dots would break an email or a link
+ * apart), then split into pieces at line breaks and at , ; . and each explicit
+ * piece left out (layer 1). Null when nothing is left.
  */
 export function hintsForPrompt(hints) {
   if (typeof hints !== 'string') return null
-  const pieces = hints
-    .slice(0, HINTS_MAX)
+  const pieces = scrubContacts(hints.slice(0, HINTS_MAX))
     .split(/[\n,;.]+/)
-    .map((piece) => scrubContacts(piece))
+    .map((piece) => piece.trim())
     .filter((piece) => piece !== '' && !isExplicit(piece))
   return pieces.length > 0 ? pieces.join('; ') : null
 }

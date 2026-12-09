@@ -20,7 +20,7 @@ import * as logger from 'firebase-functions/logger'
 import { defineSecret } from 'firebase-functions/params'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { DEFAULT_TIME_ZONE, TYPES, dayBasis, localDate, prepareDay, streamOtherIdeas, suggestReplies } from './aiModel.js'
-import { isExplicit } from './aiText.js'
+import { isExplicit, scrubContacts } from './aiText.js'
 import { isFilled } from './emptyDays.js'
 
 const anthropicKey = defineSecret('ANTHROPIC_API_KEY')
@@ -149,6 +149,11 @@ function typesFrom(ideas, source) {
   return Object.fromEntries(Object.entries(types).filter(([, entry]) => entry?.source === source))
 }
 
+// The options of the three callables. maxInstances repeats index.js's global
+// bound: index.js's imports, this file among them, are evaluated before its
+// setGlobalOptions runs, and onCall reads the global options when it is called.
+const CALLABLE = { secrets: [anthropicKey], maxInstances: 5 }
+
 /**
  * Point 1. The builder's app calls it, without waiting, while the month is being
  * filled: `{ calendarId, dayId? }`. It prepares the next PREPARE_BATCH days that
@@ -157,7 +162,7 @@ function typesFrom(ideas, source) {
  * `{ prepared: [dayId], remaining }`; the app calls again while remaining > 0
  * and the call prepared something.
  */
-export const prepareIdeas = onCall({ secrets: [anthropicKey], timeoutSeconds: 300 }, async (request) => {
+export const prepareIdeas = onCall({ ...CALLABLE, timeoutSeconds: 300 }, async (request) => {
   const uid = callerUid(request)
   const calendarId = idParam(request.data, 'calendarId')
   const onlyDay = request.data?.dayId == null ? null : idParam(request.data, 'dayId', DAY_ID)
@@ -215,9 +220,10 @@ export const prepareIdeas = onCall({ secrets: [anthropicKey], timeoutSeconds: 30
  * streams new lines of that type; the first one replaces the day's lines of the
  * type and each next one is added as it finishes, so the app draws them in
  * pencil as they arrive. Returns `{ count }`: 0 means no new idea came (the app
- * shows its error line), and a dropped call leaves the lines already written.
+ * shows its error line). A dropped call leaves the lines already written; a
+ * refusal (layer 3) takes them back, and the type is again as it was.
  */
-export const otherIdeas = onCall({ secrets: [anthropicKey], timeoutSeconds: 150 }, async (request) => {
+export const otherIdeas = onCall({ ...CALLABLE, timeoutSeconds: 150 }, async (request) => {
   const uid = callerUid(request)
   const calendarId = idParam(request.data, 'calendarId')
   const dayId = idParam(request.data, 'dayId', DAY_ID)
@@ -232,21 +238,36 @@ export const otherIdeas = onCall({ secrets: [anthropicKey], timeoutSeconds: 150 
   if ((await takeQuota(db, uid, 'otherIdeas', 1)) === 0) throw capReached()
 
   const current = (ideas.get(`types.${type}.items`) ?? []).filter((line) => typeof line === 'string')
-  let first = true
-  const writeLine = async (line) => {
-    if (first) {
-      first = false
-      await ideasRef.set({ types: { [type]: { items: [line], at: FieldValue.serverTimestamp(), source: 'otherIdeas' } } }, { merge: true })
-    } else {
-      await ideasRef.update({ [`types.${type}.items`]: FieldValue.arrayUnion(line) })
-    }
-  }
+  const writer = ideaWriter(ideasRef, type, ideas.get(`types.${type}`))
   // Two tries of 60 s stay within the function's 150 s.
   const client = anthropic({ timeout: 60_000, maxRetries: 1 })
-  const { count, declined } = await aiCall('otherIdeas', () => streamOtherIdeas(client, dayFacts(calendar, day, hints), type, current, writeLine))
+  const { count, declined } = await aiCall('otherIdeas', () => streamOtherIdeas(client, dayFacts(calendar, day, hints), type, current, writer.write))
+  if (declined) await writer.undo()
   logger.info('Other ideas written', { calendarId, dayId, type, count, declined })
-  return { count }
+  return { count: declined ? 0 : count }
 })
+
+/**
+ * Point 3's writes into the day's ideas document [ideasRef]: the first line
+ * replaces the lines of [type], each next one is added; undo() puts the type
+ * back as it was ([previous], or no such type), if anything was written.
+ */
+export function ideaWriter(ideasRef, type, previous) {
+  let first = true
+  return {
+    write: async (line) => {
+      if (first) {
+        first = false
+        await ideasRef.set({ types: { [type]: { items: [line], at: FieldValue.serverTimestamp(), source: 'otherIdeas' } } }, { merge: true })
+      } else {
+        await ideasRef.update({ [`types.${type}.items`]: FieldValue.arrayUnion(line) })
+      }
+    },
+    undo: async () => {
+      if (!first) await ideasRef.update({ [`types.${type}`]: previous ?? FieldValue.delete() })
+    },
+  }
+}
 
 /**
  * The text a quick reply answers: the message [messageId] of the day's
@@ -283,7 +304,7 @@ async function displayNames(uids) {
  * explicit message is never sent (and costs no cap), and the person writes
  * their own (CLAUDE.md, "Sexual content").
  */
-export const quickReplies = onCall({ secrets: [anthropicKey], timeoutSeconds: 150 }, async (request) => {
+export const quickReplies = onCall({ ...CALLABLE, timeoutSeconds: 150 }, async (request) => {
   const uid = callerUid(request)
   const calendarId = idParam(request.data, 'calendarId')
   const dayId = idParam(request.data, 'dayId', DAY_ID)
@@ -291,7 +312,8 @@ export const quickReplies = onCall({ secrets: [anthropicKey], timeoutSeconds: 15
   const db = getFirestore()
   const calendar = await calendarOf(db, calendarId, uid, 'member')
   const text = await textToAnswer(calendar, dayId, messageId, uid)
-  if (text.trim() === '' || isExplicit(text)) return { replies: [] }
+  // Nothing to answer once the contacts are out: no call, and no cap taken.
+  if (scrubContacts(text) === '' || isExplicit(text)) return { replies: [] }
   if ((await takeQuota(db, uid, 'replies', 1)) === 0) throw capReached()
 
   const partnerUid = (calendar.get('memberUids') ?? []).find((member) => member !== uid)
