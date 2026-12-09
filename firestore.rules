@@ -9,6 +9,8 @@ rules_version = '2';
 //   calendars/{calendarId}/surprises/{dayId} unlockAt, type, title, body   (what is behind each day)
 //   calendars/{calendarId}/opens/{dayId}     seenAt   (the "seen" mark)
 //   calendars/{calendarId}/opens/{dayId}/messages/{messageId}   authorUid, text, sentAt   (the day's conversation)
+//   calendars/{calendarId}/ideas/{dayId}     basis, preparedAt, types   (the AI's lines; server only, the builder reads)
+//   hints/{uid}                              text, register   (the builder's hints for the AI)
 //
 // Days and surprises are separate collections on purpose: rules are not filters,
 // so the grid must be able to read every day, locked or not, while the surprise
@@ -445,6 +447,14 @@ service cloud.firestore {
               || (messageId != 'firstReply' && textSized(1, 1000) && (!isRecipient() || hasFirstReply())));
         }
       }
+
+      // The AI's lines for a day (CLAUDE.md, AI points 1 and 3): the quick
+      // messages and the ideas of each surprise type, written only by the Cloud
+      // Functions (functions/ai.js, through the Admin SDK) and read only by the
+      // calendar's builder, never by the recipient.
+      match /ideas/{dayId} {
+        allow read: if isBuilder(calendarId);
+      }
     }
 
     // users/{uid}   fcmIds   (the Firebase Installation IDs of the phones where
@@ -463,6 +473,26 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['fcmIds'])
         && request.resource.data.fcmIds is list
         && request.resource.data.fcmIds.size() <= 10;
+    }
+
+    // hints/{uid}   text, register   (the builder's hints for the AI, "pistas":
+    //                                 likes, inside jokes, places; and "tu" or
+    //                                 "usted", how they address their partner)
+    // Apart from users/{uid}, which the app rewrites whole for its push IDs.
+    // Only its owner reads or writes it; the Cloud Functions read it with the
+    // Admin SDK. aiUsage/{uid} (the daily caps) has no rule: only the server uses it.
+    match /hints/{uid} {
+      function isOwner() {
+        return signedIn() && request.auth.uid == uid;
+      }
+
+      allow read, delete: if isOwner();
+
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['text', 'register'])
+        && (!('text' in request.resource.data)
+          || (request.resource.data.text is string && request.resource.data.text.size() <= 1000))
+        && (!('register' in request.resource.data) || request.resource.data.register in ['tu', 'usted']);
     }
   }
 }
