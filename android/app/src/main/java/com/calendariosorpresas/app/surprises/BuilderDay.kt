@@ -50,11 +50,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.surprises.ideas.EditorIdeasLine
+import com.calendariosorpresas.app.surprises.ideas.EditorIdeasList
+import com.calendariosorpresas.app.surprises.ideas.IdeaTarget
+import com.calendariosorpresas.app.surprises.ideas.rememberEditorIdeas
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
@@ -457,7 +463,13 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
     val type = surprise.type ?: return
     val scope = rememberCoroutineScope()
     var title by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.title) }
-    var body by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.body) }
+    // The text with its cursor, where a chosen idea goes (answer 15); it starts at the end.
+    var bodyField by rememberSaveable(calendarId, dayId, stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(surprise.body, TextRange(surprise.body.length)))
+    }
+    val body = bodyField.text
+    val ideas = rememberEditorIdeas(calendarId, dayId, type)
+    val ideaTarget = remember(calendarId, dayId) { IdeaTarget() }
     var media by remember(calendarId, dayId) { mutableStateOf(surprise.media) }
     var photos by remember(calendarId, dayId) { mutableStateOf(surprise.photos) }
     // Epoch milliseconds, so it survives a rotation.
@@ -480,27 +492,41 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
             null -> Unit
             else -> SurpriseMediaEditor(calendarId, dayId, kind, media, onUploaded = { media = it })
         }
-        // A written message can be filled in one tap; the builder still saves it.
-        if (type == SurpriseType.MESSAGE) {
-            EditorQuickMessages(enabled = status != SaveStatus.Saving) { quick ->
-                body = quick
+        // The AI's ideas for the day and its type (the written message's are its quick
+        // messages): a tapped one goes into the text at the cursor; the builder still saves it.
+        EditorIdeasList(
+            state = ideas,
+            field = bodyField,
+            target = ideaTarget,
+            enabled = status != SaveStatus.Saving,
+            max = BODY_MAX,
+            onField = {
+                bodyField = it
                 status = SaveStatus.Idle
-            }
-        }
+            },
+        )
         NotebookField(
             value = title,
             onValueChange = {
                 title = it.take(TITLE_MAX)
                 status = SaveStatus.Idle
+                ideas.clearLine()
             },
             label = "Título (opcional)",
         )
         NotebookField(
-            value = body,
-            onValueChange = {
-                body = it.take(BODY_MAX)
-                status = SaveStatus.Idle
+            value = bodyField,
+            onValueChange = { next ->
+                // A moved cursor is not an edit: only a changed text unsaves the day.
+                if (next.text != bodyField.text) {
+                    status = SaveStatus.Idle
+                    ideas.clearLine()
+                }
+                bodyField = if (next.text.length > BODY_MAX) next.copy(text = next.text.take(BODY_MAX)) else next
             },
+            placeholder = ideas.placeholder,
+            onTextLayout = ideaTarget::onTextLayout,
+            onTextPositioned = ideaTarget::onTextPositioned,
             label = when {
                 type == SurpriseType.VOUCHER -> "¿Para qué es el vale?"
                 type == SurpriseType.CHALLENGE -> "¿Cuál es el reto?"
@@ -531,6 +557,7 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
                 enabled = canSaveSurprise(type, body, hasDeadline = deadline != null) && status != SaveStatus.Saving,
             ) {
                 status = SaveStatus.Saving
+                ideas.clearLine()
                 val dated = deadlineField?.let { field -> deadline?.let { field to Instant.ofEpochMilli(it) } }
                 scope.launch {
                     status = try {
@@ -557,6 +584,8 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
                 }
             }
         }
+        // How many ideas «Otras ideas» brought, or the daily cap (board Armar-Ideas).
+        EditorIdeasLine(ideas)
     }
 }
 
