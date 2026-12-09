@@ -295,7 +295,11 @@ must read every day, while the surprise content stays locked.
   and every third X opens or grows their debt. Then the recipient gets a push
   notice ("El día N quedó vacío"), so they do not wait for that day's gift. A
   day already marked is never judged again, so a second run changes nothing.
-  A calendar without `coupleId` gets `emptyAt` but no X.
+  A calendar without `coupleId` gets `emptyAt` but no X, and so does a
+  calendar in its grace month (answer 58): one created less than 15 days before
+  00:00 of its month's first day in its zone, or once the month began. Its
+  creation time is the document's `createTime`, which only the server sets; the
+  recipient's notice then names no X.
 - The album (requirement 11): once a calendar's month has ended in its zone,
   both members find it under "Álbum", the newest month first. Each day shows
   what it held (the surprise with its photos, the voucher's state, the

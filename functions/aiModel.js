@@ -26,6 +26,17 @@ export const REPLIER = '[QUIEN_RESPONDE]'
 /** Where the couple lives; a calendar without `timeZone` is read in it, as the app does. */
 export const DEFAULT_TIME_ZONE = 'America/Bogota'
 
+/** [zone] when it names a time zone this runtime knows; DEFAULT_TIME_ZONE otherwise. */
+export function zoneOrDefault(zone) {
+  if (typeof zone !== 'string') return DEFAULT_TIME_ZONE
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone })
+    return zone
+  } catch {
+    return DEFAULT_TIME_ZONE
+  }
+}
+
 // On a safety classifier's decline, the API runs the same request again on the
 // model Anthropic recommends for that decline's category (claude-api skill,
 // "fallbacks: default"). A request that ends declined anyway is discarded
