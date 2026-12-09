@@ -1,18 +1,35 @@
-// Loads two test Christmas calendars for the whole December 2026 into the cloud
-// Firestore, one in each direction: the test builder builds TEST_CALENDAR_ID for
-// the test recipient, and the test recipient builds TEST_SWAPPED_CALENDAR_ID for
-// the test builder. It signs in as the builder of each calendar and goes through
-// the security rules like the app does, so it needs no admin credentials.
-// Running it again overwrites what it wrote.
+// Pairs the two test accounts in TEST_COUPLE_ID and loads two test Christmas
+// calendars for the whole December 2026 into the cloud Firestore, one in each
+// direction: the test builder builds TEST_CALENDAR_ID for the test recipient,
+// and the test recipient builds TEST_SWAPPED_CALENDAR_ID for the test builder.
+// It signs in as each account and goes through the security rules like the app
+// does, so it needs no admin credentials. Running it again overwrites what it
+// wrote and leaves the couple as it is.
 import { deleteApp, initializeApp } from 'firebase/app'
-import { getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth'
-import { Timestamp, doc, getFirestore, serverTimestamp, setDoc } from 'firebase/firestore'
+import { getAuth } from 'firebase/auth'
 import {
+  Timestamp,
+  arrayUnion,
+  collection,
+  doc,
+  getDocs,
+  getFirestore,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore'
+import {
+  CHRISTMAS_DAY,
   TEST_CALENDAR_ID,
+  TEST_COUPLE_ID,
+  TEST_INVITER_BIRTHDAY,
   TEST_LAST_SURPRISE_DAY,
   TEST_SWAPPED_CALENDAR_ID,
   firebaseConfig,
   requireEnv,
+  signInAs,
 } from './cloud.mjs'
 
 const YEAR = 2026
@@ -26,14 +43,30 @@ const app = initializeApp(firebaseConfig())
 const auth = getAuth(app)
 const db = getFirestore(app)
 
-async function signInAs(account) {
-  await signOut(auth)
-  const { user } = await signInWithEmailAndPassword(
-    auth,
-    requireEnv(`${account}_EMAIL`),
-    requireEnv(`${account}_PASSWORD`),
+// Pairs the test accounts the way the app does: the test builder, signed in,
+// invites the test recipient's email, and the test recipient joins. A couple
+// that is already complete stays as it is.
+async function pairTestAccounts(builderUid, recipientUid) {
+  const coupleRef = doc(db, 'couples', TEST_COUPLE_ID)
+  const builderCouples = await getDocs(
+    query(collection(db, 'couples'), where('memberUids', 'array-contains', builderUid)),
   )
-  return user.uid
+  const couple = builderCouples.docs.find((found) => found.id === TEST_COUPLE_ID)
+  if (!couple) {
+    await setDoc(coupleRef, {
+      memberUids: [builderUid],
+      createdBy: builderUid,
+      inviterEmail: auth.currentUser.email,
+      invitedEmail: requireEnv('TEST_RECIPIENT_EMAIL').toLowerCase(),
+      inviterBirthday: TEST_INVITER_BIRTHDAY,
+      createdAt: serverTimestamp(),
+    })
+  }
+  if (!couple?.data().memberUids.includes(recipientUid)) {
+    await signInAs(auth, 'TEST_RECIPIENT')
+    await updateDoc(coupleRef, { memberUids: arrayUnion(recipientUid) })
+  }
+  console.log(`Paired the test accounts in couples/${TEST_COUPLE_ID}.`)
 }
 
 const unlockAt = (day) => Timestamp.fromDate(new Date(YEAR, MONTH, day))
@@ -45,11 +78,12 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays 
   await setDoc(doc(db, 'calendars', id), {
     occasion: 'christmas',
     title,
-    targetDate: Timestamp.fromDate(new Date(YEAR, MONTH, 25)),
+    targetDate: Timestamp.fromDate(new Date(YEAR, MONTH, CHRISTMAS_DAY)),
     timeZone: TIME_ZONE,
     builderUid,
     recipientUid,
     memberUids: [builderUid, recipientUid],
+    coupleId: TEST_COUPLE_ID,
     createdAt: serverTimestamp(),
   })
 
@@ -71,10 +105,13 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays 
   console.log(`Seeded calendars/${id}: ${DAYS_IN_MONTH} days, ${surpriseDays.length} surprises, zone ${TIME_ZONE}.`)
 }
 
-const recipientUid = await signInAs('TEST_RECIPIENT')
-const builderUid = await signInAs('TEST_BUILDER')
+const recipientUid = await signInAs(auth, 'TEST_RECIPIENT')
+const builderUid = await signInAs(auth, 'TEST_BUILDER')
+await pairTestAccounts(builderUid, recipientUid)
 
-// The create rule requires builderUid == auth.uid: write each calendar as its builder.
+// The create rule requires builderUid == auth.uid and a complete couple of the
+// builder and the recipient: write each calendar as its builder, after pairing.
+await signInAs(auth, 'TEST_BUILDER')
 await seedCalendar({
   id: TEST_CALENDAR_ID,
   title: `Navidad ${YEAR} (prueba)`,
@@ -83,7 +120,7 @@ await seedCalendar({
   surpriseDays: Array.from({ length: TEST_LAST_SURPRISE_DAY }, (_, index) => index + 1),
 })
 
-await signInAs('TEST_RECIPIENT')
+await signInAs(auth, 'TEST_RECIPIENT')
 await seedCalendar({
   id: TEST_SWAPPED_CALENDAR_ID,
   title: `Navidad ${YEAR}, de vuelta (prueba)`,
