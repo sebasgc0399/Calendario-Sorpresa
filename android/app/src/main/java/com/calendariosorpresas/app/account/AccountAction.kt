@@ -17,9 +17,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -34,6 +35,7 @@ import com.calendariosorpresas.app.ui.rememberMidnightSound
 import com.calendariosorpresas.app.ui.rememberPaletteChoice
 import com.calendariosorpresas.app.ui.theme.paletteById
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 
@@ -91,14 +93,16 @@ fun AccountAction(
     val colorChoice = built?.let { calendar ->
         rememberPaletteChoice(calendar.id, calendar.paletteId) { onPaletteChange(calendar.id, it) }
     }
-    // Read when the sheet opens, not at every start of the screen.
+    // The couple's document is on the phone already, through the ledger's listener, so its email
+    // is read from there at once and the line is in place when the sheet opens; the server's
+    // word comes when it opens. The last email known stays if a read fails.
     val coupleId = ledger?.coupleId
-    val partnerEmail by produceState<String?>(null, coupleId, open) {
-        if (coupleId == null) {
-            value = null
-        } else if (open) {
-            value = loadPartnerEmail(coupleId, user.email)
-        }
+    var partnerEmail by remember(coupleId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(coupleId) {
+        if (coupleId != null) loadPartnerEmail(coupleId, user.email, Source.CACHE)?.let { partnerEmail = it }
+    }
+    LaunchedEffect(coupleId, open) {
+        if (coupleId != null && open) loadPartnerEmail(coupleId, user.email)?.let { partnerEmail = it }
     }
     val ledgerLine = ledgerSummary(ledger, user.uid)
 
@@ -152,6 +156,8 @@ fun AccountAction(
                         ),
                         soundOn = sound.on,
                         colors = built?.let { paletteById(it.paletteId) },
+                        // Said on the colors page while it is open, here once it has closed.
+                        colorsProblem = colorChoice?.message?.takeIf { !colorsOpen },
                         ledger = ledgerLine,
                         albumMonth = albumMonth,
                         onClose = { close {} },

@@ -3,6 +3,7 @@ package com.calendariosorpresas.app.account
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 import java.util.Locale
 
@@ -26,13 +27,18 @@ internal fun partnerEmailOf(myEmail: String?, inviterEmail: String?, invitedEmai
 
 /**
  * Reads the partner's email from `couples/{coupleId}`, which both members may
- * read; it writes nothing. Null when the read fails: the sheet then shows only
- * the person's own email.
+ * read; it writes nothing. [source] [Source.CACHE] answers at once from the
+ * phone, where the ledger's listener keeps the couple. Null when the read
+ * fails (with the cache, when the couple is not there yet).
  */
-internal suspend fun loadPartnerEmail(coupleId: String, myEmail: String?): String? = try {
-    val couple = FirebaseFirestore.getInstance().collection("couples").document(coupleId).get().await()
+internal suspend fun loadPartnerEmail(coupleId: String, myEmail: String?, source: Source = Source.DEFAULT): String? = try {
+    val couple = FirebaseFirestore.getInstance().collection("couples").document(coupleId).get(source).await()
     partnerEmailOf(myEmail, couple.getString("inviterEmail"), couple.getString("invitedEmail"))
 } catch (e: FirebaseFirestoreException) {
-    Log.w(TAG, "Could not read the partner's email", e)
+    if (source == Source.CACHE) {
+        Log.d(TAG, "The partner's email is not on the phone yet", e)
+    } else {
+        Log.w(TAG, "Could not read the partner's email", e)
+    }
     null
 }
