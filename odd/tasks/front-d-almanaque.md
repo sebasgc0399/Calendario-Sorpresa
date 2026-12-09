@@ -24,7 +24,7 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
 | T2 | S1, S2, S8 (63) | inline, writer D | done | L8 |
 | T3 | S7 | split (L4): the `LedgerPanel` texts go in T4 (writer D); `StoredDay`'s `grace` and the album's text go in T9 (the parent) | the T9 part done (ed97b0b, L11); the `LedgerPanel` texts with T4 | |
 | T4 | S1, S2, S7 | writer D (context backstop): T4a static look and tabs; T4b motion, the grace wiring and the type glyph | T4a done, verified; T4b1 done, B1 and B2 rechecked (L44); T4b2 done, verified with 2 blockers (L44); correction batch done (L52), blocker recheck and emulator recheck pending | d1bf253, 0437c6d, e832d2e, 61267b5, 95ad39e; 3f6e6ea..7b2350b, 8692ed1, 5b5e507; d5cf502, 6a52ae6, 11ae15d; 2a9312b; c577e0e, e14be7c, 1c2be99, ef1ed06; L18, L24, L32, L35, L40, L52 |
-| T5 | S1, S2, S8 (63) | writer D per unit (L46): A, B1, B2, B3, B3b, B4, C1, C2, D1, D2; on `feat/almanaque-t5a`, worktree e (parallel units) | A, B1 done (L51, L54), verifier on A+B1 running; B2 (worktree e) and B3 (worktree f, `feat/almanaque-t5b3`) running | 2fa5101, 48cccd7, 1ff5505; 29d3165, 255782a, be7e9fa |
+| T5 | S1, S2, S8 (63) | writer D per unit (L46): A, B1, B2, B3, B3b, B4, C1, C2, D1, D2; on `feat/almanaque-t5a`, worktree e (parallel units) | A, B1 done (L51, L54), verified, no blockers (L57); B2 (worktree e) and B3 (worktree f, `feat/almanaque-t5b3`) running | 2fa5101, 48cccd7, 1ff5505; 29d3165, 255782a, be7e9fa |
 | T6 | S1, S2, S8 (62) | the parent's writers, after T2: T6a (roulette) in worktree b, branch `feat/almanaque-armar` from f09817c, then T6b (editors, deadlines) | T6a done, verified; T6b done, verifier pending; merge tip: the T6a follow-up | 67897c1, 9bcc082, 3ad3e6b; L10, L16, L22, L23 |
 | T7 | S1, S2 | the parent's writer, worktree `calendario-sorpresas-b`, branch `feat/almanaque-entrar` from e7c627f | done, verified; merge tip da03821 (merged after T4a) | f903160, da03821; L10, L15 |
 | T8 | S1, S2 | the parent, on `feat/almanaque-cuenta` from this tip, worktree a (L48) | open | |
@@ -291,3 +291,22 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - Screens are in the parent's scratch `emu/`.
   - **F1, a follow-up the parent suggested:** keep the last fill reading per `FillSource` (calendar and role). A second switch then shows the real states at once and refreshes behind them, and the neutral look stays for a calendar's first reading only. Queued after the merges; not a blocker.
 - **L56** (2026-12-09, night) A request from the user's partner after the partner saw the roulette, relayed by the user through the parent, verbatim: «Muy amor / Solo quitar eso de "lo que sale es ley"». The parent's `fix/roulette-ley` at a4f8546 (worktree d, branched from 6bc2c8c) changes one line in `surprises/Roulette.kt`: the prompt now reads «Gira la ruleta para saber qué sorpresa va este día.» Only the text changes. A drawn type still never changes, and the comments and rules that cite requirement 10 stay. The parent's checks: 304 tests, 0 failures; on `emulator-5554`, day 25 («Por llenar») shows the prompt without the sentence. Queued to merge after the second correction. The board Armar-Ruleta still has the sentence; the app follows the request, not the board.
+- **L57** (2026-12-09, night) The independent verifier on T5 units A and B1 (`9d41c88..be7e9fa`), static through git: **no blockers**.
+  - **Specs:** S1, S2 (motion met; the boards met as code), S8 (57, 62) and S9 are met.
+  - **Unit A:** its values match abrir-dia (O1-O6, B1-B5x, A0-A3), sorpresa (H1-H6), album (O0/L0) and otras-ideas.
+  - **The header:** it matches Armar-Ruleta, Abrir-Fotos, Abrir-Audio, Abrir-Estados and Armar-Visto. The special day's number staying ink matches sorpresa `SPEC.md:143-147`.
+  - **Contracts (item 3):** every caller compiles and keeps its behavior. L22 still holds. The recipient's seen-mark flow, `closedDayText` and `EmptyDayTest` are unchanged. `OpenedDays` is out of `prune`'s reach. The ideas branch's `BuilderDay` hunks don't overlap B1's.
+  - **The L4 behaviors:** no diff.
+  - **Item 6, by reading:** the dialog's insets (`safeDrawing`, the IME), the bar icons per palette, `Role.Button`, one close per back, and the veil's ink on dark palettes all look right. No test was weakened.
+  - **Needs a screen check after the wiring:** the bars on light and dark palettes with gesture and 3-button navigation; the keyboard over the editors and the conversation; the roulette's flight on 360x640 when the header has scrolled; 200 % font; the veil on Negro.
+  - **Advisories, and what happens with each:**
+    1. Wire the `CalendarScreen` call before any screen check. I do this at the merge.
+    2. The builder's header shows «Por llenar» while the day loads or after a read error, even when the day is filled. **F2**: no type line until the read.
+    3. The duplicate type line: B2's.
+    4. The 80 sp number grows with the font scale. **F3**: cap it like `dayNumberSp`.
+    5. Today's number is 80 (abrir-dia O3/O6 and otras-ideas) against Abrir-Mensaje's 96. This goes to the judge with B2's and B3's open questions.
+    6. The 11 unused imports: cleaned up after the ideas merge.
+    7. The writer's full run came 16 s before its last commit, which differs by 2 lines. The merge build covers it.
+    8. The content's top margin is 20 dp against the boards' 16-18: an advisory for B2.
+    9. `OpenedDays` never prunes; harmless.
+  - **For the user, by hand:** the verifier left `C:/Users/fuelc/AppData/Local/Temp/tmp.Ont6AalO4V` (an extracted `classes.jar`). The guard blocks recursive deletes outside the claude scratch, so it stays for you to delete.
