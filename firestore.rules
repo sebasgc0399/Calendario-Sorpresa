@@ -1,9 +1,12 @@
 rules_version = '2';
 
 // Data model:
-//   calendars/{calendarId}                  occasion, title, targetDate, builderUid, recipientUid, memberUids
-//   calendars/{calendarId}/days/{dayId}     number, unlockAt   (what the grid needs)
+//   couples/{coupleId}                       memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt
+//   calendars/{calendarId}                   occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId,
+//                                            optional timeZone, palette
+//   calendars/{calendarId}/days/{dayId}      number, unlockAt   (what the grid needs)
 //   calendars/{calendarId}/surprises/{dayId} unlockAt, type, title, body   (what is behind each day)
+//   calendars/{calendarId}/opens/{dayId}     seenAt, reaction { emoji | text, at }   (the "seen" mark and the reaction)
 //
 // Days and surprises are separate collections on purpose: rules are not filters,
 // so the grid must be able to read every day, locked or not, while the surprise
