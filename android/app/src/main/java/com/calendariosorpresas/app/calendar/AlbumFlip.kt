@@ -142,17 +142,19 @@ internal class AlbumFlip(initialId: String?, private val scope: CoroutineScope) 
             return
         }
         flips++
-        angle.stop()
-        val start = angle.value
         val follow = animatorsEnabled()
-        var last = start
-        var lastMs = 0L
         var velocity = 0f
         try {
+            // Inside the try: a gesture cancelled while this waits still brings the month down.
+            angle.stop()
+            val start = angle.value
+            var last = start
+            var lastMs = 0L
             progress.collect { event ->
                 if (event.swipeEdge == BackEventCompat.EDGE_NONE || !follow) return@collect
                 val target = backGestureAngle(start, event.progress)
-                val ms = SystemClock.uptimeMillis()
+                // The event's own frame time (API 36 and up): two events collected late together keep their real spacing.
+                val ms = if (event.frameTimeMillis > 0) event.frameTimeMillis else SystemClock.uptimeMillis()
                 if (lastMs in 1 until ms) velocity = (target - last) * 1000f / (ms - lastMs)
                 last = target
                 lastMs = ms

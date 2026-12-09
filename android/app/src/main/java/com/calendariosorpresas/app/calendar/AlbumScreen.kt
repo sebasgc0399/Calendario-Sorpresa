@@ -149,9 +149,8 @@ internal fun AlbumScreen(
         if (selected != null) {
             // Composed after the album's own back, so it gets the back first.
             PredictiveBackHandler { progress -> flip.followBack(progress) }
-            CalendarioTheme {
-                FlipShadow(theta = { flip.angle.value }, color = LocalPalette.current.almanac.shadow, modifier = Modifier.fillMaxSize())
-            }
+            // The list's own palette, read directly: another CalendarioTheme would also set the system bars' colors.
+            FlipShadow(theta = { flip.angle.value }, color = paletteById(null).almanac.shadow, modifier = Modifier.fillMaxSize())
             AlbumMonth(
                 entry = selected,
                 now = now,

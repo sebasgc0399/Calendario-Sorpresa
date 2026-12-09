@@ -53,7 +53,10 @@ class AlbumFlipStateTest {
         flip.until { angle.value == 0f && !angle.isRunning }
         flip.leave()
         flip.until { openId == null }
+        // Gone while the spring still runs toward 96°, not once it settles.
         assertTrue(flip.angle.value >= 90f)
+        assertTrue(flip.angle.isRunning)
+        assertTrue(flip.angle.value < FLIP_LEAVE_TARGET)
     }
 
     @Test
