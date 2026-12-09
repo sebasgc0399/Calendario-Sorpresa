@@ -106,7 +106,8 @@ zone of the machine that runs it, counting down to the 24th:
     cannot mark seen an unlocked day the recipient could mark.
 - The surprise type: the builder can write a surprise's stored type again but
   cannot change it.
-- Pairing: a member reads their couple but cannot add a third member; an
+- Pairing: a member reads their couple but cannot add a third member; the
+  invitee finds the invitations to their email with the app's query; an
   invitation cannot claim another email as its sender; nobody else reads or
   joins an invitation to another email.
 - Creation: a calendar needs a complete couple of its builder and its
@@ -138,8 +139,9 @@ must read every day, while the surprise content stays locked.
 - Pairing (`couples`): a user types the partner's Google email; the app stores
   it in lowercase in `invitedEmail`, with `memberUids` holding only the
   creator. When the partner signs in, the app shows the invitation and they
-  join with one tap, adding their own uid. Only a verified email can join (the
-  `@example.com` test accounts are the one exception), and two members at most.
+  join with one tap, adding their own uid. Only a verified email can invite or
+  join (the `@example.com` test accounts are the one exception), and two members
+  at most.
   `inviterBirthday` is the creator's birthday, `--11-03` or `--04-07`
   (`java.time.MonthDay`); the one who joins has the other one.
 - Creating calendars: once paired, each phone creates the calendars its user
@@ -148,7 +150,8 @@ must read every day, while the surprise content stays locked.
   anniversary for both, and the partner's birthday month only for the one who is
   not having the birthday. Each gets all its day documents. The rules accept a
   calendar only when `coupleId` names a complete couple of its builder and its
-  recipient.
+  recipient, and an update cannot change it. If one occasion fails, the others
+  are still created.
 
 - `occasion`: `christmas`, `valentines`, `anniversary` or `birthday`
   (`calendar/Occasions.kt`). A calendar covers the whole month of its
