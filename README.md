@@ -205,8 +205,9 @@ delete them at the end; the empty-day checks delete the surprise they write.
 The rules deny deleting a calendar or a day, so each run leaves two calendars
 titled "check:lock" in the test couple (the one the creation checks write, and
 the new-day checks' scratch calendar with its one day). The app lists them
-under "Álbum" once their month ends; delete them from the Firebase console when
-they get in the way.
+under "Álbum" once their month ends. The run ends with one `LEFT  calendars/<id>`
+line per calendar it wrote; delete those calendars, with their days, from the
+Firebase console when they get in the way.
 
 Deploy the rules before seeding: the seed and the app need the `couples` rules,
 and the seed's test photos need the Storage rules.

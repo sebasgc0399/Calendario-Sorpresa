@@ -19,8 +19,9 @@
 // two calendars titled "check:lock" in the test couple: the one the creation
 // checks write, and the scratch calendar of the new-day checks, with one day
 // document under it (the rules deny deleting a day too). The app shows them in
-// the test accounts' album once their month ends; remove them from the Firebase
-// console when they get in the way. The Storage section at the end reads the test
+// the test accounts' album once their month ends; the run ends with one LEFT line
+// per calendar it wrote, with its id, to remove it from the Firebase console
+// (with its days) when they get in the way. The Storage section at the end reads the test
 // photos the seed put in Storage, which follow the same lock, and adds and
 // deletes one spare file.
 import { deleteApp, initializeApp } from 'firebase/app'
@@ -97,6 +98,15 @@ async function deleteIfAllowed(ref) {
   } catch (error) {
     if (error.code !== 'permission-denied' && error.code !== 'not-found') throw error
   }
+}
+
+// The calendars this run wrote. The rules deny deleting a calendar, so the run
+// ends by printing their ids, to remove them from the Firebase console.
+const leftCalendars = []
+
+async function createCalendar(ref, data) {
+  await setDoc(ref, data)
+  leftCalendars.push(ref.id)
 }
 
 const userRef = (uid) => doc(db, 'users', uid)
@@ -566,7 +576,8 @@ try {
     ...(coupleId ? { coupleId } : {}),
   })
   async function expectCreate(label, data, expected) {
-    await expectWrite(label, () => setDoc(doc(collection(db, 'calendars')), data), expected)
+    // A denied creation that went through is left too, so it is listed with the rest.
+    await expectWrite(label, () => createCalendar(doc(collection(db, 'calendars')), data), expected)
   }
   await expectCreate('the recipient cannot create a calendar without a couple', calendarFor(builderUid), 'denied')
   await expectCreate('the recipient cannot create a calendar for someone else', calendarFor('not-a-partner', TEST_COUPLE_ID), 'denied')
@@ -734,7 +745,7 @@ try {
   const target = Date.now() - HOUR_MS / 2
   await expectWrite(
     'the builder creates a calendar for their partner',
-    () => setDoc(scratch, {
+    () => createCalendar(scratch, {
       occasion: 'christmas',
       title: 'check:lock',
       targetDate: Timestamp.fromMillis(target),
@@ -832,5 +843,6 @@ if (lockedPhoto) {
 for (const { label, ok } of results) console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`)
 for (const label of skipped) console.log(`SKIP  ${label}`)
 if (!openDay || !lockedDay) console.log('SKIP  the seeded dates leave no open or no locked day to compare')
+for (const id of leftCalendars) console.log(`LEFT  calendars/${id} (the rules deny deleting it: remove it from the Firebase console)`)
 await deleteApp(app)
 process.exitCode = results.every(({ ok }) => ok) ? 0 : 1
