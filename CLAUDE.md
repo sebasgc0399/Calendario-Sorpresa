@@ -199,23 +199,44 @@ The user chooses the stack: propose changes, never make them on your own.
   esta bien"; cost is not a concern: "no importa el gasto"): Claude through the
   Anthropic API, called only from Cloud Functions. The API key lives in Secret
   Manager, set by the user (`firebase functions:secrets:set ANTHROPIC_API_KEY`),
-  never in the app or the chat. Three points, all for the builder:
-  1. Ideas for empty days, in the background, with Claude Opus 5.5
+  never in the app or the chat. Re-planned 2026-12-09 after the design. The
+  user: "es mejor usar la IA, y de alguna manera personalizar esos 5 mensajes
+  rapidos no vale pena tener mensajes genericos"; "Me parece bien lo que
+  propones"; "Si manda el texto, pero se puede sanatizar". Four points:
+  1. Quick messages and ideas, in the background, with Claude Opus 5.5
      (`claude-opus-5-5`): while the builder fills the month, a function
-     prepares the 5 quick messages (requirement 10) for each empty day and
-     stores them in Firestore, so they are ready when the day is tapped.
-  2. The rescue before midnight, in the background, with Opus 5.5: when
-     tomorrow is still empty, the phone's evening job asks for ideas before it
-     shows the reminder, so the reminder arrives with ideas ready.
-  3. During the roulette spin, with Claude Sonnet 5.5 (`claude-sonnet-5-5`)
-     without thinking: the result is decided when the wheel starts, the
-     request goes out then, and the ideas stream in as the wheel stops.
+     prepares for each empty day the 5 quick messages (requirement 10, answer
+     52), personalized, and ideas for the other five types, from the occasion,
+     the date, the special day and the builder's hints. It stores them in
+     Firestore, readable only by that builder. Each line is written in the
+     sender's own register (tú or usted) and checked on the server to be
+     sendable (more than 60% text, answer 30). The fixed lines in
+     `QuickMessages.kt` are the fallback when the AI fails or the cap is hit.
+     The AI suggests; the message itself is written by the person.
+  2. The rescue before midnight: the 18-19 h reminder (answer 40) reads the
+     same stored ideas; it makes no call of its own.
+  3. "Otras ideas" in the editor, with Claude Sonnet 5.5
+     (`claude-sonnet-5-5`) without thinking: it replaces the day's ideas live.
+     The function streams from Anthropic and writes each finished idea to
+     Firestore; the app draws each one in pencil as it arrives (boards
+     Armar-Mensaje and Armar-Ideas; the motion is with Video Studio). The
+     roulette has no AI: it spins, the type flies to "Por llenar" and the
+     editor opens.
+  4. Quick replies in the conversation, for both (answer 52), personalized
+     from the text of the message being answered. Interpretation of
+     "se puede sanatizar": before the call the function replaces both names
+     with placeholders (and puts them back in the reply) and removes emails,
+     phone numbers, links and numbers of six or more digits (accounts,
+     cards); only the message being answered goes, never the history, and the
+     function does not log it.
 
-  Never for the roulette draw (random: "lo que sale es ley"), the lock or the
-  midnight opening, or photos, videos and audio. The function checks that the
-  caller is the builder of that calendar and caps requests per user per day;
-  only the occasion, type, date and the builder's hints go to Anthropic.
-  Measure the three models on a real 5-ideas request before tuning speed.
+  The builder's hints: a "pistas" field in the account sheet (likes, inside
+  jokes, places, tú or usted). Never for the roulette draw (random: "lo que
+  sale es ley"), the lock or the midnight opening, or photos, videos and
+  audio. The function checks that the caller is a member of that calendar
+  (its builder for points 1 and 3, either one for point 4) and caps requests
+  per user per day. Measure the two models on a real 5-ideas request before
+  tuning speed.
 - No emulators: development, the seed and the lock check run against the cloud
   project.
 - Build: Android Studio 2026.1 is installed with its JDK 21 (`jbr`) and the
@@ -252,7 +273,7 @@ The user chooses the stack: propose changes, never make them on your own.
     day, a countdown per occasion, both calendars of each user, the special days.
   - B, surprises: the roulette, the six types, voucher redemption, challenge
     proof, reactions and the "seen" mark (Storage for media), and the AI
-    points 1 and 3 (see AI above).
+    points 1, 3 and 4 (see AI above).
   - C, look and notices: colors chosen by the builder, the "surprise waiting"
     notification, the half-screen window in the app, the "seen" and reaction
     notices, and the reminder to fill the month (see Notifications above),
