@@ -179,4 +179,23 @@ class LedgerBoxesTest {
     fun `a screen reader hears both counts and the rule`() {
         assertEquals("Tienes 0 X y tu pareja 1. Cada tres X se debe el monto a la pareja.", xBoxesDescription(0, 1))
     }
+
+    @Test
+    fun `a box X no longer in a fully read owner's boxes is forgotten`() {
+        // x-lapiz: "Prune ids whose X no longer exist (erased after «Ya me pagó»)".
+        val shown = setOf("casilla/ana/2026-12-09")
+        assertEquals(false, keepsBoxMark("casilla/ana/2026-12-03", complete = setOf("ana"), shown = shown))
+        assertEquals(true, keepsBoxMark("casilla/ana/2026-12-09", complete = setOf("ana"), shown = shown))
+    }
+
+    @Test
+    fun `a box X of an owner still loading or partly read stays`() {
+        assertEquals(true, keepsBoxMark("casilla/luis/2026-12-05", complete = setOf("ana"), shown = emptySet()))
+    }
+
+    @Test
+    fun `the grid's and the debt card's seen marks are never the boxes' to forget`() {
+        assertEquals(true, keepsBoxMark("cuadricula/cal/2026-12-03", complete = setOf("ana"), shown = emptySet()))
+        assertEquals(true, keepsBoxMark("deuda/2026-12-03", complete = setOf("ana"), shown = emptySet()))
+    }
 }

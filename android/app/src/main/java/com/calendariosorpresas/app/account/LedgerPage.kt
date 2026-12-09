@@ -243,6 +243,14 @@ private fun XBoxesSection(uid: String, partnerUid: String, ledger: Ledger, modif
         // X that come while the page is open (a new day left empty) queue after the read delay.
         snapshotFlow { marks.value }.collect { later -> queue.play(effect, clock, later, clock.now() + PENCIL_READ_MS) }
     }
+    // Once the boxes' days are in, the box X no longer in them (erased after «Ya me pagó») are
+    // forgotten (x-lapiz: "Prune ids whose X no longer exist"); an owner read only in part keeps theirs.
+    LaunchedEffect(loaded) {
+        val boxes = loaded ?: return@LaunchedEffect
+        val complete = boxes.dates.filterValues { it.complete }.keys
+        val shown = boxes.owners.flatMap { boxMarks(xBoxes(it, boxes.dates[it.uid])) }.mapTo(mutableSetOf()) { it.id }
+        PencilSeen.of(context).prune(uid) { keepsBoxMark(it, complete, shown) }
+    }
     val focused = LocalWindowInfo.current.isWindowFocused
     SideEffect { queue.covered = !focused }
 

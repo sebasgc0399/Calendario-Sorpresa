@@ -122,6 +122,21 @@ internal fun xBoxes(owner: BoxOwner, dates: XDates?): List<XBox> =
 private fun boxMark(owner: String, date: LocalDate) =
     PendingMark(id = MarkIds.box(owner, date), date = date, surface = MarkSurface.CARD, draw = PencilDraw.X, owner = owner)
 
+private const val BOX_MARK_PREFIX = "casilla/"
+
+/**
+ * Whether a seen mark stays once the boxes are known (x-lapiz: "Prune ids
+ * whose X no longer exist (erased after «Ya me pagó»)"): a box X of an owner
+ * whose days were all read ([complete], their uids) stays only while it is
+ * among the boxes [shown]; a box X of an owner still loading or partly read
+ * stays, and so does every mark of another surface.
+ */
+internal fun keepsBoxMark(id: String, complete: Set<String>, shown: Set<String>): Boolean {
+    if (!id.startsWith(BOX_MARK_PREFIX)) return true
+    val owner = id.removePrefix(BOX_MARK_PREFIX).substringBefore('/')
+    return owner !in complete || id in shown
+}
+
 /** The pencil marks among [boxes], for the queue that draws the new ones in date order. */
 internal fun boxMarks(boxes: List<XBox>): List<PendingMark> = boxes.filterIsInstance<XBox.Marked>().map { it.mark }
 
