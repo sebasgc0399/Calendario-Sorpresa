@@ -360,15 +360,27 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // paid since: until the server confirms one ledger on this screen, or the wait
     // ends (offline, the cache is trusted), the debt is provisional
     // ([debtProvisional]). Once confirmed it stays so, even if the phone goes
-    // offline and the cache answers again.
-    var ledgerConfirmed by remember(user.uid) { mutableStateOf(false) }
+    // offline and the cache answers again, and across a configuration change,
+    // which re-attaches the listener so the cache answers first again (L60, N1);
+    // not after a process death, when the cache may be stale again: the saved
+    // confirmation is this process's token ([savedInThisProcess]).
+    var ledgerConfirmedBy by rememberSaveable(user.uid) { mutableStateOf<String?>(null) }
+    val ledgerConfirmed = savedInThisProcess(ledgerConfirmedBy)
     val serverLedger = ledger?.fromCache == false
-    LaunchedEffect(serverLedger) { if (serverLedger) ledgerConfirmed = true }
+    LaunchedEffect(serverLedger) { if (serverLedger) ledgerConfirmedBy = ThisProcess.token }
     val provisionalDebt = debtProvisional(owesDebt, ledger?.fromCache == true, ledgerConfirmed, waited)
     // The card's X ([debtCardView]): each place's mark once its dates are in; while
     // they load, the X seen of this very debt whole, the oldest first (A3); while
     // the debt is provisional, none whole nor drawn. «Las X» waits for the rest.
-    val debtView = debtCardView(marks, debtKey?.since, debtKey?.marks ?: 0, debtDates?.dates, user.uid, provisionalDebt)
+    val debtView = debtCardView(
+        marks,
+        debtKey?.since,
+        debtKey?.marks ?: 0,
+        debtDates?.dates,
+        user.uid,
+        provisionalDebt,
+        xCount = ledger?.xCount(user.uid) ?: 0,
+    )
     val debtSlots = debtView.slots
     val waitingInk = remember(marks) { MarkInk(PencilDraw.X, drawn = !marks.animate) }
     val seenInk = remember(marks) { MarkInk(PencilDraw.X, drawn = true) }
@@ -835,9 +847,10 @@ internal class DebtCardView(val slots: List<PendingMark?>?, val seen: Int, val u
 
 /**
  * [queue]'s debt card for the debt opened at [since], with [marks] places and its [dates] (null while
- * they load), for [owner]. While the debt is [provisional] ([debtProvisional]) no X is whole nor
- * drawn, whatever the dates: the card waits, as the page does, and «Las X» waits for all its X, so
- * «Tú» only goes up once the debt is settled.
+ * they load), for [owner], whose X count is [xCount]. While the debt is [provisional]
+ * ([debtProvisional]) no X is whole nor drawn, whatever the dates: the card waits, as the page does,
+ * and «Las X» waits for the larger of its X and [xCount] (L60, R2: the cache may count more X than
+ * the server's answer), so «Tú» shows 0 and only goes up once the debt is settled.
  */
 internal fun debtCardView(
     queue: MarkQueue,
@@ -846,10 +859,16 @@ internal fun debtCardView(
     dates: List<LocalDate>?,
     owner: String,
     provisional: Boolean,
+    xCount: Long,
 ): DebtCardView {
     val slots = dates?.takeIf { !provisional }?.let { debtCardSlots(it, marks, owner) }
     val seen = if (provisional) 0 else queue.seenDebtX(since)
-    return DebtCardView(slots, seen, if (slots == null && queue.animate) debtXUnplaced(marks, seen) else 0)
+    val unplaced = when {
+        slots != null || !queue.animate -> 0
+        provisional -> maxOf(debtXUnplaced(marks, seen), xCount.toInt())
+        else -> debtXUnplaced(marks, seen)
+    }
+    return DebtCardView(slots, seen, unplaced)
 }
 
 /**

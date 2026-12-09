@@ -46,21 +46,29 @@ class StaleDebtXTest {
         card.forEach { markSeen("ana", it) }
     }
 
-    /** A ledger's answer: the debt opened at [since], the days of its card's three X, and whether the cache gave it. */
-    private data class Answer(val since: Instant, val dates: List<LocalDate>, val fromCache: Boolean)
+    /**
+     * A ledger's answer: the debt opened at [since], the days of its card's three X, whether the cache
+     * gave it, and the person's X count, which «Tú» shows.
+     */
+    private data class Answer(val since: Instant, val dates: List<LocalDate>, val fromCache: Boolean, val xCount: Long = 3)
 
     /**
      * One opening of the debtor's page, as CalendarScreen wires it, its inputs
      * arriving one at a time: the ledger's answers, the end of the page's wait
      * (MOTION_WAIT_MS), the card's dates (complete). Each step adds a frame. The
-     * debt has three X and «Tú» counts 3.
+     * debt has three X and «Tú» counts the answer's X. [restored]: the server's
+     * confirmation the page's saved state held when it was recreated.
      */
-    private class Opening(private val seen: PencilSeen) {
+    private class Opening(private val seen: PencilSeen, restored: String? = null) {
         private val queue = MarkQueue("ana", seen, animate = true)
         private val keeper = DebtCardKeeper(seen, "ana")
         private val waitingInk = MarkInk(PencilDraw.X, drawn = false)
         private var answer: Answer? = null
-        private var confirmed = false
+
+        /** The saved state's confirmation, which a recreated page restores. */
+        var confirmedBy: String? = restored
+            private set
+        private val confirmed get() = savedInThisProcess(confirmedBy)
         private var waited = false
         private var datesIn = false
         private var started = false
@@ -70,7 +78,7 @@ class StaleDebtXTest {
         fun ledger(next: Answer) = apply {
             if (next.since != answer?.since) datesIn = false
             answer = next
-            if (!next.fromCache) confirmed = true
+            if (!next.fromCache) confirmedBy = ThisProcess.token
             frame()
         }
 
@@ -99,7 +107,7 @@ class StaleDebtXTest {
         private fun provisional() = debtProvisional(owesDebt = true, fromCache = answer!!.fromCache, confirmed = confirmed, waited = waited)
 
         private fun view(): DebtCardView =
-            debtCardView(queue, answer!!.since, 3, answer!!.dates.takeIf { datesIn }, "ana", provisional())
+            debtCardView(queue, answer!!.since, 3, answer!!.dates.takeIf { datesIn }, "ana", provisional(), xCount = answer!!.xCount)
 
         private fun planned(view: DebtCardView): List<Pair<PendingMark, MarkInk>> =
             view.slots.orEmpty().filterNotNull().map { it to queue.ink(it) }
@@ -128,7 +136,7 @@ class StaleDebtXTest {
                         else -> waitingInk.landed
                     }
                 },
-                mine = countBefore(3, xWaiting(planned(view), "ana", view.unplaced)),
+                mine = countBefore(answer!!.xCount, xWaiting(planned(view), "ana", view.unplaced)),
             )
         }
     }
@@ -176,6 +184,44 @@ class StaleDebtXTest {
             .ledger(Answer(december, decemberX, fromCache = false))
         assertEquals(listOf(blank, blank, whole), opening.frames)
         assertEquals(0, opening.toDraw())
+    }
+
+    @Test
+    fun `while the debt is provisional «Las X» waits for the cache's larger count too, so «Tú» never steps down (L60, R2)`() {
+        val seen = PencilSeen(MemoryPreferences())
+        // The phone's cache counts a fourth X; the server's answer holds three.
+        val opening = Opening(seen)
+            .ledger(Answer(december, decemberX, fromCache = true, xCount = 4))
+            .datesLoad()
+            .ledger(Answer(december, decemberX, fromCache = false))
+            .datesLoad()
+            .xDraw()
+        // «Tú»: 0, 0, 0, 0, 3; never 1 before the 0.
+        assertEquals(listOf(blank, blank, blank, blank, whole), opening.frames)
+    }
+
+    @Test
+    fun `after a configuration change the server's confirmation holds, so the cache's first answer shows the seen X whole (L60, N1)`() {
+        val seen = PencilSeen(MemoryPreferences())
+        val first = Opening(seen).ledger(Answer(december, decemberX, fromCache = false)).datesLoad().xDraw()
+        // The page is recreated in the same process: the listener re-attaches and the cache answers first.
+        val recreated = Opening(seen, restored = first.confirmedBy)
+            .ledger(Answer(december, decemberX, fromCache = true))
+            .datesLoad()
+        assertEquals(listOf(whole, whole), recreated.frames)
+        assertEquals(0, recreated.toDraw())
+    }
+
+    @Test
+    fun `after a process death a restored confirmation does not count, so the cache's answer waits for the server's (L60, N1)`() {
+        val seen = PencilSeen(MemoryPreferences())
+        seen.sawDebtCard(december, decemberX)
+        val restarted = Opening(seen, restored = "an earlier process's token")
+            .ledger(Answer(december, decemberX, fromCache = true))
+            .datesLoad()
+            .ledger(Answer(december, decemberX, fromCache = false))
+        assertEquals(listOf(blank, blank, whole), restarted.frames)
+        assertEquals(0, restarted.toDraw())
     }
 
     @Test
