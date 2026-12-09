@@ -12,7 +12,9 @@
 //
 // Answer 58, "A": the first month is a grace month. In a calendar created less
 // than 15 days before its month, or once its month began, an empty day is still
-// marked and its recipient told, but its builder gets no X ([isGraceMonth]).
+// marked and its recipient told, but its builder gets no X ([isGraceMonth]). The
+// day also gets grace: true, so the app can say it cost no X: the phone cannot
+// read the calendar's createTime, and its createdAt field is not reliable.
 //
 // Running it again changes nothing: a day with emptyAt is never judged twice.
 // firestore.rules keep the rest: a surprise is created or filled only before its
@@ -261,7 +263,7 @@ export async function judgeDay(db, calendar, dayRef, now) {
     const [day, surprise, couple] = await transaction.getAll(...refs)
     if (!day.exists || isFilled(surprise.data()) || !isDue(dayTimes(day), now.toMillis())) return null
     const number = day.get('number') ?? Number.parseInt(day.id, 10)
-    transaction.update(dayRef, { emptyAt: now })
+    transaction.update(dayRef, grace ? { emptyAt: now, grace: true } : { emptyAt: now })
     if (grace) {
       logger.info('An empty day in a grace month: no X', { calendarId: calendar.id, dayId: day.id })
       return { number, x: null, debt: null }

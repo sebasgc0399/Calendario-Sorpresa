@@ -171,9 +171,10 @@ async function judgeDayTen(createdAt) {
   return { outcome, writes: db.writes, now }
 }
 
-test('answer 58: in a grace month an empty day is still marked and its recipient told, without an X or a debt', async () => {
+test('answer 58: in a grace month an empty day is still marked, as a grace day, and its recipient told, without an X or a debt', async () => {
   const { outcome, writes, now } = await judgeDayTen(GRACE_LINE + 1)
-  assert.deepEqual(writes, [{ path: 'calendars/c/days/10', data: { emptyAt: now } }], 'the couple is not written')
+  // grace: true tells the app the day cost no X (the phone cannot read the calendar's createTime).
+  assert.deepEqual(writes, [{ path: 'calendars/c/days/10', data: { emptyAt: now, grace: true } }], 'the couple is not written')
   assert.deepEqual(outcome, { number: 10, x: null, debt: null })
   assert.equal(emptyDayNotice(outcome).body.includes('X'), false, 'the notice names no X')
 })

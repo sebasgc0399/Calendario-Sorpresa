@@ -225,7 +225,7 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
 | `couples/{id}`                     | memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt; the ledger (below)          | both members; the invitee                 |
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette, scratch | both members                        |
-| `calendars/{id}/days/{dayId}`      | number, unlockAt; emptyAt (server only)                                                       | both members, always (the grid)           |
+| `calendars/{id}/days/{dayId}`      | number, unlockAt; emptyAt, grace (server only)                                                | both members, always (the grid)           |
 | `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body; optional media, redeemedAt                                       | builder always; recipient from `unlockAt` |
 | `calendars/{id}/opens/{dayId}`     | seenAt                                                                                        | both members                              |
 | `calendars/{id}/opens/{dayId}/messages/{messageId}` | authorUid, text, sentAt                                                      | both members                              |
