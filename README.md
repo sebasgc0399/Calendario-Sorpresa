@@ -88,7 +88,9 @@ zone of the machine that runs it, counting down to the 24th:
 - `calendars/christmas-2026-test`: the test builder builds it for the test
   recipient. Days 1 to 24 hold a test surprise; days 25 to 31 are empty, for the
   builder to fill. Days 1 and 24 hold a test photo (a small PNG in Storage)
-  instead of a written message. Each test surprise is deleted and written
+  instead of a written message. Days 2, 3 and 22 hold vouchers (day 2's expired
+  on December 2, the others last until the end of 2027) and day 23 a challenge
+  due by December 30. Each test surprise is deleted and written
   again, because the rules keep a stored type and freeze a seen surprise.
 - `calendars/christmas-2026-test-swapped`: the same month with the roles
   swapped (the test recipient builds it for the test builder), with a few
@@ -129,6 +131,13 @@ zone of the machine that runs it, counting down to the 24th:
   list, but not 16, not an empty list, not the same photo twice, not a photo of
   another day or another calendar, and not something that is not a path; the
   last write puts back the test photo. A day of another type takes no photos.
+- Deadlines, on the test voucher and challenge not seen yet: the builder sets
+  `expiresAt` (voucher) and `dueAt` (challenge) a month after the day opens,
+  but not before it opens nor as text, and writes the seed's value back; a
+  message day takes neither. Redeeming: the recipient marks the open test
+  vouchers seen if needed; the builder cannot redeem the expired one (day 2),
+  and redeems the one not expired (day 3) once per seed, then is denied a second
+  time.
 - Pairing: a member reads their couple but cannot add a third member; the
   invitee finds the invitations to their email with the app's query; an
   invitation cannot claim another email as its sender; nobody else reads or
@@ -213,8 +222,16 @@ must read every day, while the surprise content stays locked.
   check all three). The phone turns each photo into a JPEG of at most 2048 px.
   The builder adds photos and takes them out until the recipient sees the day.
 - `redeemedAt` (vouchers): the server time when the builder marked it redeemed,
-  after a confirmation, and only once the recipient has seen it. It is set once
-  and never removed; both see it.
+  after a confirmation, and only once the recipient has seen it and before it
+  expires. It is set once and never removed; both see it.
+- `expiresAt` (vouchers) and `dueAt` (challenges): the moment the voucher
+  stops being redeemable and the challenge's deadline, set by the builder when
+  building it ("depende del creador", "El plazo lo pone el creador"). The app
+  asks for a date and stores the start of the next day in the phone's zone, so
+  the date picked is the last valid one; the rules want it later than the day's
+  `unlockAt`. There is no warning before a voucher expires; an expired one
+  shows as "Vencido". A proof sent after the deadline is still accepted and
+  shows as late.
 - Once the recipient has seen a surprise (`opens/{dayId}` exists), the builder
   can only redeem it: the rules refuse any other change, and the app shows the
   surprise as sent instead of the editor.

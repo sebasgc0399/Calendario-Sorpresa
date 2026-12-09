@@ -91,8 +91,22 @@ async function writeSurprise(ref, data) {
   await setDoc(ref, data)
 }
 
-function testSurprise(day, photoDays) {
+// Vouchers and a challenge of TEST_CALENDAR_ID, with the date each one ends:
+// day 2's voucher expired on December 2, day 3's and day 22's last until the end
+// of 2027, and day 23's challenge is due by December 30. check:lock finds them
+// by their type.
+const AFTER_2027 = Timestamp.fromDate(new Date(YEAR + 2, 0, 1))
+const TEST_VOUCHERS = { 2: unlockAt(3), 3: AFTER_2027, 22: AFTER_2027 }
+const TEST_CHALLENGES = { 23: unlockAt(31) }
+
+function testSurprise(day, photoDays, withDeadlines) {
   const text = { unlockAt: unlockAt(day), title: `Sorpresa del día ${day}` }
+  if (withDeadlines && TEST_VOUCHERS[day]) {
+    return { ...text, type: 'voucher', body: `Vale de prueba del día ${day}.`, expiresAt: TEST_VOUCHERS[day] }
+  }
+  if (withDeadlines && TEST_CHALLENGES[day]) {
+    return { ...text, type: 'challenge', body: `Reto de prueba del día ${day}.`, dueAt: TEST_CHALLENGES[day] }
+  }
   if (!photoDays.includes(day)) {
     return { ...text, type: 'message', body: `Mensaje de prueba. Aquí va la sorpresa real del día ${day}.` }
   }
@@ -108,8 +122,9 @@ function testSurprise(day, photoDays) {
 // Writes the calendar, a day document for every day of the month, and a test
 // surprise for each day in surpriseDays; the other days stay empty. The days in
 // photoDays get a photo surprise, and its file goes to Storage after the
-// surprise exists (storage.rules reads the surprise's type).
-async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays, photoDays = [] }) {
+// surprise exists (storage.rules reads the surprise's type). withDeadlines adds
+// the test vouchers and challenge.
+async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays, photoDays = [], withDeadlines = false }) {
   // The calendar goes first: the rules for days and surprises read it.
   await setDoc(doc(db, 'calendars', id), {
     occasion: 'christmas',
@@ -127,7 +142,7 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
     const dayId = String(day).padStart(2, '0')
     const writes = [setDoc(doc(db, 'calendars', id, 'days', dayId), { number: day, unlockAt: unlockAt(day) })]
     if (surpriseDays.includes(day)) {
-      writes.push(writeSurprise(doc(db, 'calendars', id, 'surprises', dayId), testSurprise(day, photoDays)))
+      writes.push(writeSurprise(doc(db, 'calendars', id, 'surprises', dayId), testSurprise(day, photoDays, withDeadlines)))
     }
     await Promise.all(writes)
   }
@@ -164,6 +179,7 @@ await seedCalendar({
   recipientUid,
   surpriseDays: Array.from({ length: TEST_LAST_SURPRISE_DAY }, (_, index) => index + 1),
   photoDays: TEST_PHOTO_DAYS,
+  withDeadlines: true,
 })
 
 await signInAs(auth, 'TEST_RECIPIENT')

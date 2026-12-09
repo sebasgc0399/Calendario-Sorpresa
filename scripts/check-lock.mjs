@@ -267,6 +267,66 @@ if (typedDay) {
   }
 }
 
+// Deadlines: a voucher's expiresAt and a challenge's dueAt, each a timestamp
+// after the day's unlockAt, each only on its own type. The seed writes vouchers
+// (one already expired) and a challenge; they are found by their type. Each
+// allowed change writes back the value it found.
+const surprisesNow = (await getDocs(collection(db, calendarPath, 'surprises'))).docs
+const marks = new Map(await Promise.all(surprisesNow.map(async (found) => [found.id, await hasMark(found)])))
+const ofType = (type) => surprisesNow.filter((found) => found.data().type === type)
+const unseenVoucher = ofType('voucher').find((found) => !marks.get(found.id))
+const unseenChallenge = ofType('challenge').find((found) => !marks.get(found.id))
+// Day ids are the zero-padded day number.
+const dayLabel = (found) => `day ${Number.parseInt(found.id, 10)}`
+async function checkDeadline(found, field) {
+  const label = dayLabel(found)
+  const stored = found.data()[field]
+  const opensAt = found.data().unlockAt
+  const set = (value) => () => updateDoc(found.ref, { [field]: value })
+  await expectWrite(`the builder sets the ${field} of ${label} a month after it opens`, set(Timestamp.fromMillis(opensAt.toMillis() + 30 * DAY_MS)), 'allowed')
+  await expectWrite(`the builder cannot set the ${field} of ${label} before it opens`, set(Timestamp.fromMillis(opensAt.toMillis() - DAY_MS)), 'denied')
+  await expectWrite(`the builder cannot set the ${field} of ${label} as text`, set('31 de diciembre'), 'denied')
+  if (stored) await expectWrite(`the builder writes back the ${field} of ${label}`, set(stored), 'allowed')
+}
+if (unseenVoucher) await checkDeadline(unseenVoucher, 'expiresAt')
+else skipped.push('the expiry of a voucher: no test voucher without a seen mark')
+if (unseenChallenge) await checkDeadline(unseenChallenge, 'dueAt')
+else skipped.push('the deadline of a challenge: no test challenge without a seen mark')
+if (typedDay && (await getDoc(surpriseRef(typedDay))).data()?.type === 'message') {
+  const later = Timestamp.fromMillis(typedDay.data().unlockAt.toMillis() + 30 * DAY_MS)
+  await expectWrite(`the builder cannot give message day ${typedDay.data().number} an expiry`, () => updateDoc(surpriseRef(typedDay), { expiresAt: later }), 'denied')
+  await expectWrite(`the builder cannot give message day ${typedDay.data().number} a deadline`, () => updateDoc(surpriseRef(typedDay), { dueAt: later }), 'denied')
+}
+
+// Redeeming: never after the voucher expired. Both kinds need the seen mark,
+// which the recipient writes here when it is missing (they are unlocked).
+const openVouchers = ofType('voucher').filter((found) => found.data().unlockAt.toMillis() <= now)
+const expiredVoucher = openVouchers.find((found) => found.data().expiresAt?.toMillis() <= now && !found.data().redeemedAt)
+const validVoucher = openVouchers.find((found) => found.data().expiresAt?.toMillis() > now)
+const toMark = [expiredVoucher, validVoucher].filter((found) => found && !marks.get(found.id))
+if (toMark.length > 0) {
+  await signInAs(auth, 'TEST_RECIPIENT')
+  for (const found of toMark) {
+    await expectWrite(`the recipient marks voucher ${dayLabel(found)} seen`, () => setDoc(doc(db, calendarPath, 'opens', found.id), seenMark()), 'allowed')
+  }
+  await signInAs(auth, 'TEST_BUILDER')
+}
+const redeem = (found) => () => updateDoc(found.ref, { redeemedAt: serverTimestamp() })
+if (expiredVoucher) {
+  await expectWrite(`the builder cannot redeem voucher ${dayLabel(expiredVoucher)}, already expired`, redeem(expiredVoucher), 'denied')
+} else {
+  skipped.push('redeeming an expired voucher: no open test voucher has expired')
+}
+if (validVoucher && !validVoucher.data().redeemedAt) {
+  await expectWrite(`the builder redeems voucher ${dayLabel(validVoucher)}, not expired`, redeem(validVoucher), 'allowed')
+} else if (validVoucher) {
+  // Redeemed on an earlier run; `npm run seed` writes it again unredeemed.
+  await expectWrite(`the builder cannot redeem voucher ${dayLabel(validVoucher)} twice`, redeem(validVoucher), 'denied')
+  skipped.push(`redeeming a voucher not expired: ${dayLabel(validVoucher)} was redeemed on an earlier run`)
+} else {
+  skipped.push('redeeming a voucher not expired: no open test voucher')
+}
+
 // Once the recipient has seen a surprise, the builder may only redeem it.
 if (openDay && (await hasMark(openDay))) {
   const number = openDay.data().number
