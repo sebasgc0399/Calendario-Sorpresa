@@ -16,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,21 +69,10 @@ fun buildBlockedNotice(ledger: Ledger, uid: String): String {
  */
 @Composable
 fun rememberLedger(uid: String, reloadKey: Any?): Ledger? {
-    var coupleId by remember(uid) { mutableStateOf<String?>(null) }
     var ledger by remember(uid) { mutableStateOf<Ledger?>(null) }
-    LaunchedEffect(uid, reloadKey) {
-        coupleId = try {
-            loadPairedCouple(uid)?.id
-        } catch (e: FirebaseFirestoreException) {
-            Log.w(TAG, "Could not load the couple", e)
-            null
-        }
-    }
-    DisposableEffect(coupleId) {
-        val id = coupleId
-        if (id == null) ledger = null
-        val registration = id?.let { listenToLedger(it) { found -> ledger = found } }
-        onDispose { registration?.remove() }
+    DisposableEffect(uid, reloadKey) {
+        val registration = listenToPairedLedger(uid) { found -> ledger = found }
+        onDispose { registration.remove() }
     }
     return ledger
 }

@@ -54,6 +54,8 @@ import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -83,8 +85,12 @@ private sealed interface ScreenState {
     data object Loading : ScreenState
     data object Error : ScreenState
 
-    /** At most one calendar per role: the one [currentAt] picks. */
-    data class Ready(val shown: Map<Role, LoadedCalendar>) : ScreenState
+    /**
+     * At most one calendar per role: the one [currentAt] picks. [provisional]:
+     * from the phone's cache, not yet confirmed by the server, so a calendar
+     * may still be missing (see [loadVerdict]).
+     */
+    data class Ready(val shown: Map<Role, LoadedCalendar>, val provisional: Boolean) : ScreenState
 }
 
 /** The day whose surprise is open, with what the surprise dialog may need. */
@@ -102,12 +108,30 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val now by rememberMinuteClock()
     var reloads by remember { mutableIntStateOf(0) }
 
+    // The cache shows at once, marked as provisional; the server's answer
+    // replaces it. Creating the missing calendars waits for the server's
+    // complete list and runs beside the screen: the listener shows each new one.
     LaunchedEffect(user.uid, reloads) {
-        state = try {
-            ScreenState.Ready(loadShownCalendars(user.uid, Instant.now()))
+        val effect = this
+        var creationStarted = false
+        try {
+            userCalendarUpdates(user.uid).collectLatest { update ->
+                val now = Instant.now()
+                val found = Role.entries.any { update.calendars.of(it).isNotEmpty() }
+                val verdict = loadVerdict(calendarsFound = found, fromCache = update.fromCache)
+                if (verdict.mayWrite && !creationStarted) {
+                    creationStarted = true
+                    effect.launch { createOwnCalendars(user.uid, update.calendars.building, now) }
+                }
+                if (verdict == LoadVerdict.KEEP_LOADING) return@collectLatest
+                state = ScreenState.Ready(
+                    shown = loadShownCalendars(update.calendars, now, verdict),
+                    provisional = verdict == LoadVerdict.PROVISIONAL,
+                )
+            }
         } catch (e: FirebaseFirestoreException) {
             Log.w("CalendarScreen", "Could not load the calendars", e)
-            ScreenState.Error
+            state = ScreenState.Error
         }
     }
 
@@ -144,6 +168,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             .padding(horizontal = 16.dp),
     ) {
         Header(title = current?.calendar?.title ?: DEFAULT_TITLE)
+        if ((state as? ScreenState.Ready)?.provisional == true) UpdatingHint()
         when (state) {
             ScreenState.Loading -> Status("Cargando…")
             ScreenState.Error -> Status("No se pudo cargar el calendario.")
@@ -265,6 +290,17 @@ private fun Header(title: String) {
         )
         SignOutButton()
     }
+}
+
+/** While the screen shows the phone's cache: something may still be missing. */
+@Composable
+private fun UpdatingHint() {
+    Text(
+        text = "Actualizando…",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 @Composable

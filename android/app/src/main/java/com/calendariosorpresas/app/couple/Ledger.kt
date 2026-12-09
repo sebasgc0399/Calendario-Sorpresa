@@ -61,18 +61,25 @@ data class Ledger(
 private fun coupleRef(coupleId: String) = FirebaseFirestore.getInstance().collection("couples").document(coupleId)
 
 /**
- * Calls [onChange] with the couple's ledger now and on every change, so a debt
- * shows, and lifts, while the screen is open. Remove the returned registration
- * to stop listening.
+ * Calls [onChange] with the ledger of [uid]'s complete couple (null while there
+ * is none) now, from the phone's cache, and again when the server answers and on
+ * every change, so a debt shows, and lifts, while the screen is open. One
+ * listener on the user's couples, so a cold start that answers from the cache
+ * still gets the server's word later. Remove the returned registration to stop
+ * listening.
  */
-fun listenToLedger(coupleId: String, onChange: (Ledger) -> Unit): ListenerRegistration =
-    coupleRef(coupleId).addSnapshotListener { snapshot, error ->
-        if (error != null) {
-            Log.w(TAG, "Stopped listening to the ledger of couple $coupleId", error)
-            return@addSnapshotListener
+fun listenToPairedLedger(uid: String, onChange: (Ledger?) -> Unit): ListenerRegistration =
+    FirebaseFirestore.getInstance().collection("couples")
+        .whereArrayContains("memberUids", uid)
+        .addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                Log.w(TAG, "Stopped listening to the couples of $uid", error)
+                return@addSnapshotListener
+            }
+            if (snapshot == null) return@addSnapshotListener
+            // Two members: a complete couple (an invitation has only its creator).
+            onChange(snapshot.documents.mapNotNull(::toLedger).firstOrNull { it.memberUids.size == 2 })
         }
-        snapshot?.takeIf { it.exists() }?.let(::toLedger)?.let(onChange)
-    }
 
 /**
  * Saves what changed of the user's own settings: [account], where they get
