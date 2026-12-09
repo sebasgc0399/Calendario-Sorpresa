@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -92,6 +93,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import androidx.compose.ui.semantics.Role as SemanticsRole
@@ -103,8 +105,8 @@ private val dayFormat = DateTimeFormatter.ofPattern("d 'de' MMMM", spanish)
 private val monthFormat = DateTimeFormatter.ofPattern("MMMM 'de' yyyy", spanish)
 private val monthNameFormat = DateTimeFormatter.ofPattern("MMMM", spanish)
 
-/** The tabs, in this order; only the roles the user has show up. */
-private val roleLabels = listOf(Role.BUILDER to "El que armo", Role.RECIPIENT to "El que abro")
+/** The tabs, in the boards' order (Main, Cal-Armo): opening first; only the roles the user has show up. */
+internal val roleLabels = listOf(Role.RECIPIENT to "El que abro", Role.BUILDER to "El que armo")
 
 /** The builder's line on the countdown's sheet (board Cal-Armo; its phrases are answer 65's). */
 private const val BUILDER_HINT = "Tú lo armas: ves todos los días"
@@ -195,16 +197,18 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val ledger = rememberLedger(user.uid, reloads)
     val owesDebt = ledger?.owes(user.uid) == true
     val owingCalendarId = current?.calendar?.id?.takeIf { owesDebt }
-    val seenDayIds by produceState<Set<String>?>(null, owingCalendarId, now) {
+    val loadedSeenDays by produceState<SeenDays?>(null, owingCalendarId, now) {
         value = owingCalendarId?.let { id ->
-            try {
+            val ids = try {
                 loadSeenDayIds(id)
             } catch (e: FirebaseFirestoreException) {
                 Log.w("CalendarScreen", "Could not load the seen days", e)
                 emptySet()
             }
+            SeenDays(id, ids)
         }
     }
+    val seenDayIds = seenDaysFor(loadedSeenDays, owingCalendarId)
 
     // The calendars whose month has ended (requirement 11), from both sides.
     val album = (state as? ScreenState.Ready)?.all?.let { albumEntries(it, now) }.orEmpty()
@@ -237,7 +241,6 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                     ScreenState.Loading -> Status("Cargando…")
                     ScreenState.Error -> Status("No se pudo cargar el calendario.")
                     is ScreenState.Ready -> if (role == null || current == null) {
-                        Status("Todavía no hay ningún calendario.")
                         // The only call site of pairing: once paired, reload to create and show the calendars.
                         CoupleSetup(
                             user = user,
@@ -261,7 +264,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             )
                         }
                         ledger?.let { DebtCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 22.dp)) }
-                        CalendarInfo(current.calendar, isBuilder, now)
+                        CalendarInfo(current.calendar, isBuilder, owesDebt, now)
                         MonthLine(
                             calendar = current.calendar,
                             action = if (isBuilder) {
@@ -281,8 +284,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             loaded = current,
                             isBuilder = isBuilder,
                             now = now,
-                            // Cal-Deuda: the days the debt keeps closed, once the seen marks are in.
-                            blocked = { day -> seen != null && debtBlocksDay(owesDebt, day.id in seen, day.emptyAt) },
+                            blocked = { day -> gridBlocked(owesDebt, seen, day) },
                             onDayClick = { day, locked ->
                                 val seenDay = seenDayIds?.contains(day.id) == true
                                 if (locked) {
@@ -370,6 +372,38 @@ internal fun debtBlocksDay(
     emptyAt: Instant?,
     pastForBuilder: Boolean = false,
 ): Boolean = owesDebt && !seen && emptyAt == null && !pastForBuilder
+
+/** The seen days the screen loaded, with the calendar they belong to. */
+internal data class SeenDays(val calendarId: String, val ids: Set<String>)
+
+/**
+ * The seen days of [calendarId] (the calendar of a member who owes; null when
+ * nobody owes), or null while they load: after a role switch the other
+ * calendar's days never stand in for them.
+ */
+internal fun seenDaysFor(loaded: SeenDays?, calendarId: String?): Set<String>? =
+    loaded?.takeIf { calendarId != null && it.calendarId == calendarId }?.ids
+
+/**
+ * Whether the grid shows [day] as kept closed by the debt (Cal-Deuda's tint):
+ * only once the [seen] days are in, so no day looks blocked while they load.
+ */
+internal fun gridBlocked(owesDebt: Boolean, seen: Set<String>?, day: CalendarDay): Boolean =
+    seen != null && debtBlocksDay(owesDebt, day.id in seen, day.emptyAt)
+
+/** What the countdown's place shows: the [sheet], with the builder's [hint] on it or alone. */
+internal data class InfoContent(val sheet: CountdownSheet?, val hint: String?)
+
+/**
+ * The countdown's place: the [sheet], except while the person owes (L21: board
+ * Cal-Deuda shows none), and for the builder their line (board Cal-Armo).
+ */
+internal fun calendarInfo(sheet: CountdownSheet?, isBuilder: Boolean, owesDebt: Boolean): InfoContent =
+    InfoContent(sheet = sheet.takeUnless { owesDebt }, hint = BUILDER_HINT.takeIf { isBuilder })
+
+/** Today's week in [month]'s grid, counted from 1 (weeks start on Monday); null in another month. */
+internal fun todayRow(month: YearMonth, today: LocalDate): Int? =
+    if (YearMonth.from(today) != month) null else (leadingBlanks(month) + today.dayOfMonth - 1) / 7 + 1
 
 /** A day number's color in the grid. */
 internal enum class DayTone {
@@ -626,11 +660,10 @@ private fun Modifier.tabUnderline(): Modifier = layout { measurable, constraints
     }
 }
 
-/** The countdown on its sheet, with the builder's line on it (board Cal-Armo). */
+/** The countdown on its sheet, with the builder's line on it (board Cal-Armo); no sheet while owing. */
 @Composable
-private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, now: Instant) {
-    val hint = BUILDER_HINT.takeIf { isBuilder }
-    val sheet = countdownSheet(calendar, now)
+private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, owesDebt: Boolean, now: Instant) {
+    val (sheet, hint) = calendarInfo(countdownSheet(calendar, now), isBuilder, owesDebt)
     if (sheet != null) {
         CountdownOnSheet(sheet, hint)
     } else if (hint != null) {
@@ -899,9 +932,12 @@ private fun DayCell(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .then(if (look.tinted) Modifier.background(colors.primary.copy(alpha = 0.07f)) else Modifier)
-            .clickable(role = SemanticsRole.Button, onClick = onClick)
-            .semantics { contentDescription = description },
+            // As the baseline's tiles: no role, so a screen reader says the day without «botón»,
+            // and a touch target at least 48 dp wide, past the 45.7 dp a 360 dp phone gives a cell.
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description }
+            .minimumInteractiveComponentSize()
+            .then(if (look.tinted) Modifier.background(colors.primary.copy(alpha = 0.07f)) else Modifier),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

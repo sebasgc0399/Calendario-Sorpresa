@@ -90,6 +90,12 @@ class DayLookTest {
     }
 
     @Test
+    fun `a special day loses its gold once left empty or blocked by the debt`() {
+        assertEquals(DayLook(DayTone.MUTED, overlay = DayOverlay.X), look(4, special = true, emptyAt = emptied))
+        assertEquals(DayLook(DayTone.PRIMARY, lock = true, tinted = true), look(4, special = true, blocked = true))
+    }
+
+    @Test
     fun `a closed day stays closed under a debt, and the builder's grid shows no debt tint`() {
         assertEquals(look(24), look(24, blocked = true))
         assertEquals(look(9, isBuilder = true), look(9, isBuilder = true, blocked = true))
