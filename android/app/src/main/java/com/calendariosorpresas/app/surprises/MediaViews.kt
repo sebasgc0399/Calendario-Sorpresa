@@ -20,6 +20,7 @@ import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -50,18 +53,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -75,7 +86,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.ExportException
 import androidx.media3.ui.PlayerView
+import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.ui.theme.Ink
 import com.calendariosorpresas.app.ui.theme.LocalPalette
+import com.calendariosorpresas.app.ui.theme.Paper
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.storage.StorageException
 import kotlinx.coroutines.CancellationException
@@ -329,14 +343,19 @@ private fun AudioRecorderPanel(enabled: Boolean, onRecorded: (Uri) -> Unit) {
     }
 }
 
-/** A surprise's or a proof's file, read from Storage: the photo, or a player for video and audio. */
+/**
+ * A surprise's or a proof's file, read from Storage: the photo, or a player
+ * for video and audio. An audio plays on the cassette (board Abrir-Audio),
+ * with [title] on its label and, on a [special] day, the label's ★; a video
+ * plays in the film frame (board Abrir-Video).
+ */
 @Composable
-internal fun RemoteMedia(media: SurpriseMedia, description: String) {
+internal fun RemoteMedia(media: SurpriseMedia, description: String, title: String = "", special: Boolean = false) {
     key(media.path) {
         when {
             media.contentType.startsWith("image/") -> RemotePhoto(media.path, description)
-            media.contentType.startsWith("video/") -> RemoteStream(media.path, isVideo = true)
-            else -> RemoteStream(media.path, isVideo = false)
+            media.contentType.startsWith("video/") -> RemoteStream(media.path, isVideo = true, description, title, special)
+            else -> RemoteStream(media.path, isVideo = false, description, title, special)
         }
     }
 }
@@ -516,7 +535,7 @@ private fun decodeForDisplay(bytes: ByteArray, maxSide: Int = 1440): Bitmap? {
 }
 
 @Composable
-private fun RemoteStream(path: String, isVideo: Boolean) {
+private fun RemoteStream(path: String, isVideo: Boolean, description: String, title: String, special: Boolean) {
     var url by remember { mutableStateOf<Uri?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(path) {
@@ -529,16 +548,23 @@ private fun RemoteStream(path: String, isVideo: Boolean) {
     }
     val current = url
     when {
-        current != null -> StreamPlayer(current, isVideo)
-        failed -> Text(if (isVideo) "No se pudo cargar el vídeo." else "No se pudo cargar el audio.")
-        else -> Text(if (isVideo) "Cargando el vídeo…" else "Cargando el audio…")
+        current != null -> StreamPlayer(current, isVideo, description, title, special)
+        isVideo -> MediaStatusLine(
+            if (failed) StatusMark.Problem else StatusMark.Working,
+            if (failed) "No se pudo cargar el vídeo." else "Cargando el vídeo…",
+        )
+        else -> CassettePlaceholder(if (failed) "No se pudo cargar el audio." else "Cargando el audio…", failed)
     }
 }
 
-/** ExoPlayer with its standard controls. For audio the controls stay on screen. */
+/**
+ * One ExoPlayer per file, created once and released when it leaves the
+ * screen, under the board's controls: the cassette for audio, the film frame
+ * for video.
+ */
 @OptIn(UnstableApi::class)
 @Composable
-private fun StreamPlayer(url: Uri, isVideo: Boolean) {
+private fun StreamPlayer(url: Uri, isVideo: Boolean, description: String, title: String, special: Boolean) {
     val context = LocalContext.current
     val player = remember(url) {
         ExoPlayer.Builder(context).build().apply {
@@ -546,6 +572,7 @@ private fun StreamPlayer(url: Uri, isVideo: Boolean) {
             prepare()
         }
     }
+    val playback = remember(player) { Playback(player) }
     var aspectRatio by remember(url) { mutableFloatStateOf(16f / 9f) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -554,28 +581,209 @@ private fun StreamPlayer(url: Uri, isVideo: Boolean) {
                     aspectRatio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
                 }
             }
+
+            // Playing, paused, ended, an error, the length known: the controls show each.
+            override fun onEvents(player: Player, events: Player.Events) {
+                playback.refresh()
+            }
         }
         player.addListener(listener)
+        playback.refresh()
         onDispose {
             player.removeListener(listener)
             player.release()
         }
     }
-    AndroidView(
-        factory = { viewContext ->
-            PlayerView(viewContext).apply {
-                if (!isVideo) {
-                    controllerShowTimeoutMs = 0
-                    controllerHideOnTouch = false
+    // While it plays, the position is read every frame: the reels and the slider follow the tape.
+    LaunchedEffect(playback.isPlaying) {
+        while (playback.isPlaying) {
+            withFrameNanos { }
+            playback.refreshPosition()
+        }
+    }
+    if (isVideo) {
+        FilmPlayer(player, playback, aspectRatio, description)
+    } else {
+        CassettePlayer(playback, title, special)
+    }
+}
+
+/** The film frame's chip: the length until it plays, «1:24», then «0:12 / 1:24». */
+internal fun videoChip(positionMs: Long, durationMs: Long, started: Boolean): String? = when {
+    !started -> if (durationMs > 0) playerTime(durationMs) else null
+    durationMs > 0 -> "${playerTime(positionMs)} / ${playerTime(durationMs)}"
+    else -> playerTime(positionMs)
+}
+
+/** How long the film frame's controls stay after a tap while the video plays. */
+private const val CONTROLS_SHOWN_MS = 3_000L
+
+/** The picture's ground before the first frame (board Abrir-Video). */
+private val FilmPoster = Brush.verticalGradient(0f to Color(0xFF6B4A3A), 0.7f to Color(0xFF3A2629))
+
+/**
+ * The video's player (board Abrir-Video): the picture in a dark film frame
+ * with sprocket holes on both sides, the round play button in the middle and
+ * the length in a chip. While it plays the controls hide; a tap on the picture
+ * brings them back, with the slider, for a few seconds.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+private fun FilmPlayer(player: Player, playback: Playback, aspectRatio: Float, description: String) {
+    val palette = LocalPalette.current
+    val tones = remember(palette) { cassetteTones(palette) }
+    var controlsShown by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val showsControls = playback.showsPlay || controlsShown || dragging != null
+    LaunchedEffect(controlsShown, playback.isPlaying, dragging) {
+        if (controlsShown && playback.isPlaying && dragging == null) {
+            delay(CONTROLS_SHOWN_MS)
+            controlsShown = false
+        }
+    }
+    val shownPosition = dragging?.let { (it * playback.durationMs).toLong() } ?: playback.positionMs
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .shadow(12.dp, RectangleShape, ambientColor = tones.shadow, spotColor = tones.shadow)
+                .background(tones.body)
+                .drawBehind { drawSprockets(tones.label) }
+                .padding(horizontal = 26.dp, vertical = 10.dp),
+        ) {
+            Box(
+                // A portrait video keeps a box no taller than 3:4; the player fits it inside.
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(aspectRatio.coerceIn(0.75f, 2.4f))
+                    .background(FilmPoster),
+            ) {
+                AndroidView(
+                    factory = { viewContext ->
+                        PlayerView(viewContext).apply {
+                            useController = false
+                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        }
+                    },
+                    update = { it.player = player },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClickLabel = if (showsControls) "Ocultar los controles" else "Mostrar los controles",
+                        ) { controlsShown = !controlsShown }
+                        .semantics { contentDescription = description },
+                )
+                if (showsControls) {
+                    PlayPauseButton(
+                        showsPlay = playback.showsPlay,
+                        playLabel = "Reproducir el vídeo",
+                        pauseLabel = "Pausar el vídeo",
+                        size = 68.dp,
+                        iconSize = 26.dp,
+                        onClick = {
+                            controlsShown = false
+                            playback.playOrPause()
+                        },
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (playback.started && playback.durationMs > 0) {
+                            PlayerSeekBar(
+                                fraction = dragging ?: playbackFraction(playback.positionMs, playback.durationMs),
+                                enabled = true,
+                                label = "Posición del vídeo",
+                                stateText = playerPositionText(shownPosition, playback.durationMs),
+                                inactive = Paper.copy(alpha = 0.35f),
+                                onDrag = { dragging = it },
+                                onDragEnd = {
+                                    dragging?.let(playback::seekTo)
+                                    dragging = null
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                        videoChip(shownPosition, playback.durationMs, playback.started)?.let { chip ->
+                            // Over the picture, the board's fixed ink and paper, whatever the palette.
+                            Text(
+                                chip,
+                                style = playerClockStyle(),
+                                color = Paper,
+                                modifier = Modifier
+                                    .background(Ink.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    .clearAndSetSemantics {},
+                            )
+                        }
+                    }
                 }
             }
-        },
-        update = { it.player = player },
-        modifier = if (isVideo) {
-            // A portrait video keeps a box no taller than 3:4; the player fits it inside.
-            Modifier.fillMaxWidth().aspectRatio(aspectRatio.coerceIn(0.75f, 2.4f))
-        } else {
-            Modifier.fillMaxWidth().height(120.dp)
-        },
-    )
+        }
+        if (playback.failed) {
+            MediaStatusLine(
+                StatusMark.Problem,
+                "No se pudo cargar el vídeo.",
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
+}
+
+/** The film's sprocket holes: 8 dp squares every 20 dp, 9 dp in from each side. */
+private fun DrawScope.drawSprockets(color: Color) {
+    val hole = Size(8.dp.toPx(), 8.dp.toPx())
+    val pitch = 20.dp.toPx()
+    val bottom = size.height - 10.dp.toPx()
+    for (x in listOf(9.dp.toPx(), size.width - 9.dp.toPx() - hole.width)) {
+        var y = 10.dp.toPx()
+        while (y + hole.height <= bottom) {
+            drawRect(color, Offset(x, y), hole)
+            y += pitch
+        }
+    }
+}
+
+/** What a media line shows beside its text (boards Abrir-Video, Abrir-Fotos): working, done or a problem. */
+internal enum class StatusMark { Working, Done, Problem }
+
+/**
+ * A media status line as the boards draw it: a spinner while loading or
+ * saving, the pencil check once done, the circled «!» on a problem.
+ */
+@Composable
+internal fun MediaStatusLine(mark: StatusMark, text: String, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val markModifier = Modifier.size(22.dp).clearAndSetSemantics {}
+        when (mark) {
+            StatusMark.Working -> CircularProgressIndicator(
+                modifier = markModifier.padding(1.5.dp),
+                color = scheme.onSurfaceVariant,
+                strokeWidth = 2.4.dp,
+                trackColor = scheme.onSurfaceVariant.copy(alpha = 0.3f),
+            )
+            StatusMark.Done -> Icon(painterResource(R.drawable.armar_check), contentDescription = null, modifier = markModifier, tint = scheme.primary)
+            StatusMark.Problem -> Icon(painterResource(R.drawable.armar_alert), contentDescription = null, modifier = markModifier, tint = scheme.error)
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = when (mark) {
+                StatusMark.Working -> scheme.onSurfaceVariant
+                StatusMark.Done -> scheme.onSurface
+                StatusMark.Problem -> scheme.error
+            },
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
 }
