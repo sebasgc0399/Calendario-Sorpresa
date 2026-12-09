@@ -12,15 +12,15 @@ locked until its date.
 - Two users only, for now ("solo para nosotros dos por ahora"): not public, not
   multi-tenant. Do not design for many users, but do not close that door.
 - Both phones are Android ("No se va usar en iphone").
-- Occasions are a fixed set of four: Christmas (December), birthday,
-  anniversary and Valentine's Day.
+- Occasions: Christmas, the two birthdays, the two anniversaries and
+  Valentine's Day; their dates are in requirement 2 (answer 20).
 - The idea comes from Tuadviento.es (named by the partner in writing), which
   charged after 3-4 free days. Build our own app; do not copy its look.
 - Sources, all ignored by git: the founding conversation
   `WhatsApp Video 2026-12-08 at 4.26.09 PM_deepgram.txt`, the partner's voice
   note `WhatsApp Ptt 2026-12-08 at 5.39.03 PM_deepgram.txt` (answers 1-3), and
-  two WhatsApp screenshots with answers 4-9 and 10-19 (summarized below; not
-  stored in the repo).
+  three WhatsApp screenshots with answers 4-9, 10-19 and 20-26 (summarized
+  below; not stored in the repo).
 
 ## Requirements from the partner (2026-12-08)
 
@@ -29,19 +29,33 @@ Quotes are hers, verbatim; the number in parentheses is the question.
 
 1. **Both build, both open.** "Ambos se preparan uno al otro" (1): each one is
    the builder of one calendar and the recipient of the other.
+   - Except in birthday months: "Meses de cumpleaños solo arma el creador y no
+     el receptor, en las otras fechas deben ser ambos (receptor y creador)"
+     (21). Interpretation: a birthday month has one calendar, built for the
+     person whose birthday it is; every other occasion month has two.
    - When a day is opened, the builder gets a notification "que diga que ya lo ha visto".
    - The recipient reacts "igual que WhatsApp": "se podrá responder con
-     cualquier emoji o mensaje de cierto número de caracteres" (16).
+     cualquier emoji o mensaje de cierto número de caracteres" (16). A text
+     reply has "máximo 200 / Mínimo 100" characters (23).
 2. **A roulette picks what goes behind each day**, so it is "algo diferente y
    que no siempre sea lo mismo" (2). Types: written message ("todo cuenta",
    11), photo, video, voucher ("vale"), audio and challenge ("reto").
    - "Lo que sale es ley" (10). The exception: "el único día en que se podrá
      elegir es el 3 de noviembre, 4 de diciembre, 24 de diciembre, 7 de abril,
      14 de febrero, etc... solos los días festivos/importantes para el receptor
-     y el creador". Interpretation: a list of special days, editable, where the
-     builder picks the type by hand.
+     y el creador". Interpretation: on these special days the builder picks
+     the type by hand.
+   - The special days (20), verbatim: "3 noviembre su cumpleaños", "7 abril mi
+     cumpleaños", "14 febrero san valentin", "24 diciembre navidad", "4
+     diciembre aniversario", "9 julio aniversario". Interpretation: "su" is
+     the developer (she writes to the developer as "usted") and "mi" is her;
+     December holds two special days (the 4th and the 24th) in one calendar.
    - A voucher can be marked as redeemed, and a challenge asks for proof
-     (photo or video) that it was done ("ambos", 17).
+     (photo or video) that it was done ("ambos", 17). Only the builder marks
+     a voucher as redeemed ("solo el creador", 26).
+   - Media length (24): "vídeo 1 a 10 minutos. Audio 5 a 15 minutos."
+     Interpretation: minimum and maximum per item; a 10-minute phone video is
+     large, so it is compressed before going to Storage.
 3. **A calendar covers the whole month of its occasion** ("es todo el mes",
    14): "si es diciembre 31 días, si es febrero 28 o 29 días, si es noviembre
    30 días" (4).
@@ -57,11 +71,20 @@ Quotes are hers, verbatim; the number in parentheses is the question.
 8. **The builder chooses the colors** ("quien arma es quien elige el color",
    18), for example "en tonos rosas o azules" (8); the recipient sees them.
 9. **No deadline:** "sin fecha exacta de entrega, sin prisa" (9).
+10. **Quick suggestions and a penalty for empty days** (15, confirmed in 22):
+    "sí, la app tendrá 5 respuestas/mensajes rápidas. Si llegan las 12 y el día
+    está vacío se acumulan "X" al tener 3 automáticamente deberá pagar a la
+    cuenta del otro cierta cantidad." Interpretation: the builder gets 5 ready
+    messages to fill a day; each day still empty at midnight adds an X to the
+    builder, and the third X means the builder owes the other an amount.
+11. **The calendar stays as an album** after its month: "Queda como álbum de
+    recuerdos" (25).
 
-Still open (ask her, in the playful format): answer 15 asked what happens when
-the builder does not fill a day in time, and she wrote "habrá sugerencias de
-respuestas". Interpretation: the app suggests ideas so no day stays empty.
-Confirm it before building it.
+Still open (ask her, in the playful format):
+- Which amount the third X costs, and whether the app only keeps the count
+  and announces the debt (interpretation: no real payments in the app).
+- Answer 23 sets a minimum of 100 characters for a text reply; confirm it is
+  a minimum and not a typo, since emoji replies stay free (16).
 
 ## Stack
 
@@ -133,13 +156,20 @@ The user chooses the stack: propose changes, never make them on your own.
 - Claude cannot write `.env*` files: the user writes `.env.local` (template in `README.md`).
 - Deploying, seeding and `check:lock` touch the cloud project: each needs the
   user's explicit OK for the project and their Firebase CLI session.
+- Firebase Admin SDK service account keys (`*-firebase-adminsdk-*.json`) never
+  enter the repo; `.gitignore` blocks them. The app does not need one, and the
+  scripts use the client SDK through the rules on purpose.
+- Stage files by explicit path, never a whole folder.
 
 ## Status (2026-12-08)
 
 - Commits: `a69ca7f` (web skeleton), `1514b43` (cloud instead of emulators),
   `8f7867f` (this file), `c85416a` (Google sign-in on the web), `a85e7ec`
-  (answers 1-9).
-- The Firebase project exists. Still pending: `.env.local`, the Google and
-  Email/Password providers, the test accounts, the Android app registration
-  (`google-services.json`), the rules deploy, the seed and the first `check:lock` run.
-- The partner answered questions 1-19; only answer 15 needs confirming.
+  (answers 1-9), `0006d3e` (answers 10-19), `5c6dc7e` (Android scaffold),
+  `40c4925` and `6b350a9` (Android sign-in), `000ce87` (notifications),
+  `3af2ec2` (Android grid and surprise dialog).
+- Firebase project `calendario-sorpresa`: the Android app is registered with
+  the debug SHA-1, and Google and Email/Password are enabled. Still pending:
+  `.env.local`, the test accounts, the rules deploy, the seed, the first
+  `check:lock` run and running the app on a phone; then T5 (remove the web).
+- The partner answered questions 1-26; two points remain open (see above).
