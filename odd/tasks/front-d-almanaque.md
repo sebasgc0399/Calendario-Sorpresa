@@ -283,3 +283,10 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - B2 in worktree e: the content per type, the states, the static stamps, Q4's lines with `grace` read in `isDayEmpty`'s existing read, and `showsType = false` at the builder's call.
     - B3 in worktree f (`feat/almanaque-t5b3`, from be7e9fa): the cassette and the photo and video looks; `MediaViews`' signatures only gain optional parameters.
   - **The parent's ideas branch:** tip 7539dfc in worktree b, 330 tests. Its `BuilderDay` commit 8a81394 changes the imports and the `SurpriseEditor` body only. Waiting for the parent's verifier and judge.
+- **L55** (2026-12-09, night) The parent's emulator recheck of 248827f on `emulator-5554` (L48). The first pass ran without DNS. Firestore logged «Unable to resolve host», so the reading came back partial, the card waited (L26), and the neutral look stretched to about 5 s. The second pass was online, after a restart with `-dns-server 8.8.8.8`.
+  - **Item 3 passes:** in «El que abro», opened days 1 and 8 show their glyph; unopened day 4 shows none and is spoken «Día 4, Aniversario».
+  - **Item 4 passes:** the «Por llenar» card reads «5 días» and «El próximo: viernes 25», at half width beside «Las X», with «Tú» and «Tu pareja» stacked.
+  - **Item 2 passes:** the neutral look shows with no flash of Lleno and no shift. It lasts about 2.75 s online on the emulator. Special days 4 and 24 lost their gold in it, which is fixed in the second correction's batch (I decided: gold at the faint strength; today stays faint, its circle marks it).
+  - **Items 1 and 5:** this account can't reach them (no past unfilled builder day, no ended month). Item 1 rests on its JVM tests and the static recheck (L53).
+  - Screens are in the parent's scratch `emu/`.
+  - **F1, a follow-up the parent suggested:** keep the last fill reading per `FillSource` (calendar and role). A second switch then shows the real states at once and refreshes behind them, and the neutral look stays for a calendar's first reading only. Queued after the merges; not a blocker.
