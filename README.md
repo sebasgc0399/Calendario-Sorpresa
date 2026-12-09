@@ -37,6 +37,7 @@ against the cloud project.
    FIREBASE_AUTH_DOMAIN=...
    FIREBASE_PROJECT_ID=...
    FIREBASE_APP_ID=...
+   FIREBASE_STORAGE_BUCKET=...   # storageBucket in the web app config, without gs://
 
    TEST_BUILDER_EMAIL=...
    TEST_BUILDER_PASSWORD=...
@@ -44,8 +45,12 @@ against the cloud project.
    TEST_RECIPIENT_PASSWORD=...
    ```
 
-5. Point the Firebase CLI at the project with `firebase use --add`, then deploy
-   the rules: `firebase deploy --only firestore:rules`.
+5. In Storage, create the default bucket (Get started). The photos, videos and
+   audio behind each day live there, behind the same lock.
+6. Point the Firebase CLI at the project with `firebase use --add`, then deploy
+   the rules: `firebase deploy --only firestore:rules,storage`. On the first
+   Storage deploy, the CLI asks to let Storage read Firestore: accept it, since
+   `storage.rules` reads each surprise's `unlockAt` from Firestore.
 
 Never put a Firebase Admin SDK service account key (`*-firebase-adminsdk-*.json`)
 in the repo: the app does not need one, and the scripts go through the rules on
@@ -79,7 +84,9 @@ in the time zone of the machine that runs it:
 
 - `calendars/christmas-2026-test`: the test builder builds it for the test
   recipient. Days 1 to 24 hold a test surprise; days 25 to 31 are empty, for the
-  builder to fill.
+  builder to fill. Days 1 and 24 hold a test photo (a small PNG in Storage)
+  instead of a written message. Each test surprise is deleted and written
+  again, because the rules keep a stored type and freeze a seen surprise.
 - `calendars/christmas-2026-test-swapped`: the same month with the roles
   swapped (the test recipient builds it for the test builder), with a few
   surprises (days 1, 4, 8, 15 and 24).
@@ -103,6 +110,11 @@ the reactions:
   cannot mark seen an unlocked day the recipient could mark.
 - The builder can write a surprise's stored type again but cannot change it.
 
+A last section checks Storage on the test photos (it only reads): the recipient
+downloads the photo of day 1, but cannot download the photo of day 24 nor get
+a download link to it before its date, and the builder downloads it. After
+December 24 no test photo is locked, and that part prints SKIP.
+
 Right after the first deploy on a new Firestore database, the rules can take
 several minutes to apply everywhere: the seed may fail with `permission-denied`
 or stop halfway. Wait and run it again; it overwrites what it wrote.
@@ -113,7 +125,7 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 | ---------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------- |
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids; optional timeZone, palette | both members                              |
 | `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                              | both members, always (the grid)           |
-| `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body                                                                   | builder always; recipient from `unlockAt` |
+| `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body; optional media, redeemedAt                                       | builder always; recipient from `unlockAt` |
 | `calendars/{id}/opens/{dayId}`     | seenAt, reaction (`emoji` or `text`, with `at`)                                               | both members                              |
 
 Days and surprises are separate because Firestore rules are not filters: the grid
@@ -133,7 +145,33 @@ must read every day, while the surprise content stays locked.
   adds the day to `days` if it is not there yet, so reopening the day never
   spins again; the rules refuse to change a stored type. On special days the
   builder picks it by hand. `title` and
-  `body` are the written part of a message, a voucher or a challenge.
+  `body` are the written part of a message, a voucher or a challenge, and an
+  optional caption for a photo, a video or an audio.
+- `media` (photo, video and audio): `path` of the file in Storage,
+  `contentType`, and `durationMs` for video and audio. A video lasts 1 to 10
+  minutes and an audio 5 to 15 (the app checks it); the phone
+  compresses a video to H.264 MP4 before uploading it.
+- `redeemedAt` (vouchers): the server time when the builder marked it redeemed.
+  It is set once and never removed.
+- Once the recipient has seen a surprise (`opens/{dayId}` exists), the builder
+  can only redeem it: the rules refuse any other change.
+- `opens/{dayId}` is written only by the recipient, and only from the
+  surprise's `unlockAt`: `seenAt` (server time) once, when the recipient first
+  opens a filled surprise, then `reaction`, an `emoji` or a `text` of 100 to
+  200 characters, with `at` (server time). The reaction can be changed later;
+  `seenAt` cannot, and nothing deletes the document. Its create ("seen") and
+  its updates (reaction) are what notify the builder.
+
+Files in Storage (`storage.rules`), behind the same lock as the surprise:
+
+| Path                                          | What                                   | Who writes                        | Who reads                                 |
+| --------------------------------------------- | -------------------------------------- | --------------------------------- | ----------------------------------------- |
+| `calendars/{id}/surprises/{dayId}/{fileName}` | the photo, video or audio of a surprise | builder; must match the type     | builder always; recipient from `unlockAt` |
+| `calendars/{id}/proofs/{dayId}/proof`         | the photo or video proving a challenge | recipient, from `unlockAt`        | builder always; recipient from `unlockAt` |
+
+Limits: photos up to 10 MB (JPEG, PNG or WebP), videos up to 200 MB (MP4),
+audio up to 50 MB. The surprise's `media.path` names the current file, so a
+file uploaded outside the app never replaces what the recipient sees.
 - `opens/{dayId}` is written only by the recipient, and only from the
   surprise's `unlockAt`: `seenAt` (server time) once, when the recipient first
   opens a filled surprise, then `reaction`, an `emoji` or a `text` of 100 to
@@ -144,5 +182,5 @@ must read every day, while the surprise content stays locked.
 ## Deploy
 
 ```sh
-firebase deploy --only firestore:rules
+firebase deploy --only firestore:rules,storage
 ```

@@ -33,3 +33,16 @@ export const TEST_CALENDAR_ID = 'christmas-2026-test'
 export const TEST_LAST_SURPRISE_DAY = 24
 // The same month with the roles swapped: the test recipient builds it for the test builder.
 export const TEST_SWAPPED_CALENDAR_ID = 'christmas-2026-test-swapped'
+
+// Only the scripts that touch Storage need the bucket: the web app config's
+// storageBucket, saved as FIREBASE_STORAGE_BUCKET in .env.local.
+export function storageBucket() {
+  return `gs://${requireEnv('FIREBASE_STORAGE_BUCKET')}`
+}
+
+// These days of TEST_CALENDAR_ID hold a test photo instead of a written message:
+// day 1 is open all month and day 24 stays locked until Christmas Eve, so
+// check:lock can prove the Storage lock on both sides.
+export const TEST_PHOTO_DAYS = [1, 24]
+export const testPhotoPath = (day) =>
+  `calendars/${TEST_CALENDAR_ID}/surprises/${String(day).padStart(2, '0')}/seed-photo.png`

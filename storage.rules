@@ -1,0 +1,81 @@
+rules_version = '2';
+
+// Files:
+//   calendars/{calendarId}/surprises/{dayId}/{fileName}   the photo, video or audio of a surprise
+//   calendars/{calendarId}/proofs/{dayId}/proof           the recipient's proof that a challenge was done
+//
+// The same lock as firestore.rules: the recipient reads a day's files only from
+// the surprise's unlockAt, measured with the server clock (request.time). The
+// surprise document says which file is current (its media.path), so a file
+// uploaded outside the app never replaces what the recipient sees.
+//
+// A Storage request may read at most two Firestore documents; every rule here
+// reads the same two: the calendar and the surprise of the day.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function calendarData(calendarId) {
+      return firestore.get(/databases/(default)/documents/calendars/$(calendarId)).data;
+    }
+
+    function surpriseData(calendarId, dayId) {
+      return firestore.get(/databases/(default)/documents/calendars/$(calendarId)/surprises/$(dayId)).data;
+    }
+
+    function isBuilder(calendarId) {
+      return request.auth != null && calendarData(calendarId).builderUid == request.auth.uid;
+    }
+
+    function isRecipient(calendarId) {
+      return request.auth != null
+        && calendarData(calendarId).recipientUid == request.auth.uid
+        && calendarData(calendarId).builderUid != request.auth.uid;
+    }
+
+    function isUnlocked(calendarId, dayId) {
+      return request.time >= surpriseData(calendarId, dayId).unlockAt;
+    }
+
+    function megabytes(count) {
+      return count * 1024 * 1024;
+    }
+
+    function isPhoto(maxMegabytes) {
+      return request.resource.contentType.matches('image/(jpeg|png|webp)')
+        && request.resource.size <= megabytes(maxMegabytes);
+    }
+
+    // Videos are compressed to H.264 MP4 on the phone before they are uploaded.
+    function isVideo(maxMegabytes) {
+      return request.resource.contentType == 'video/mp4'
+        && request.resource.size <= megabytes(maxMegabytes);
+    }
+
+    function isAudio(maxMegabytes) {
+      return request.resource.contentType.matches('audio/.+')
+        && request.resource.size <= megabytes(maxMegabytes);
+    }
+
+    // The builder uploads a file that matches the surprise's type.
+    match /calendars/{calendarId}/surprises/{dayId}/{fileName} {
+      allow read: if isBuilder(calendarId)
+        || (isRecipient(calendarId) && isUnlocked(calendarId, dayId));
+      allow create, update: if isBuilder(calendarId)
+        && ((surpriseData(calendarId, dayId).type == 'photo' && isPhoto(10))
+          || (surpriseData(calendarId, dayId).type == 'video' && isVideo(200))
+          || (surpriseData(calendarId, dayId).type == 'audio' && isAudio(50)));
+      allow delete: if isBuilder(calendarId);
+    }
+
+    // Only the recipient uploads the proof of a challenge, only from its unlockAt,
+    // as a photo or a video. Both members read it, the recipient from unlockAt.
+    match /calendars/{calendarId}/proofs/{dayId}/proof {
+      allow read: if isBuilder(calendarId)
+        || (isRecipient(calendarId) && isUnlocked(calendarId, dayId));
+      allow create, update: if isRecipient(calendarId)
+        && isUnlocked(calendarId, dayId)
+        && surpriseData(calendarId, dayId).type == 'challenge'
+        && (isPhoto(10) || isVideo(200));
+    }
+  }
+}

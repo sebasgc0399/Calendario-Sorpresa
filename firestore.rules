@@ -58,12 +58,35 @@ service cloud.firestore {
           return request.resource.data.type in ['message', 'photo', 'video', 'voucher', 'audio', 'challenge'];
         }
 
-        allow create: if isBuilder(calendarId) && hasKnownType();
+        function changedKeys() {
+          return request.resource.data.diff(resource.data).affectedKeys();
+        }
+
+        // The recipient has opened the day (opens/{dayId} exists).
+        function isSeen() {
+          return exists(/databases/$(database)/documents/calendars/$(calendarId)/opens/$(dayId));
+        }
+
+        // Only the builder redeems a voucher ("solo el creador"): once, at the server time.
+        function keepsRedemptionRules() {
+          return !changedKeys().hasAny(['redeemedAt'])
+            || (resource.data.type == 'voucher'
+              && !('redeemedAt' in resource.data)
+              && request.resource.data.redeemedAt == request.time);
+        }
+
+        allow create: if isBuilder(calendarId)
+          && hasKnownType()
+          && !('redeemedAt' in request.resource.data);
         // "Lo que sale es ley": once a type is stored, it never changes. (On create
-        // there is no stored document, so this check lives on update only.)
+        // there is no stored document, so this check lives on update only.) Once the
+        // recipient has seen the day, the surprise is part of the album: the builder
+        // may only redeem a voucher.
         allow update: if isBuilder(calendarId)
           && hasKnownType()
-          && (!('type' in resource.data) || request.resource.data.type == resource.data.type);
+          && (!('type' in resource.data) || request.resource.data.type == resource.data.type)
+          && keepsRedemptionRules()
+          && (!isSeen() || changedKeys().hasOnly(['redeemedAt']));
         allow delete: if isBuilder(calendarId);
       }
 

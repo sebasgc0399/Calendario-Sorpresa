@@ -3,7 +3,8 @@
 // Its writes stay on the test calendar: each run marks one more unlocked day
 // seen (until every unlocked day has a mark), rewrites the reaction of the
 // first unlocked day and always ends it with the same 200-character text, and
-// rewrites the type of the first surprise with the type it already has.
+// rewrites the type of the first surprise with the type it already has. The
+// Storage section at the end only reads.
 import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth'
 import {
@@ -17,6 +18,8 @@ import {
   updateDoc,
 } from 'firebase/firestore'
 import { TEST_CALENDAR_ID, TEST_LAST_SURPRISE_DAY, firebaseConfig, requireEnv } from './cloud.mjs'
+import { getBytes, getDownloadURL, getStorage, ref as storageRef } from 'firebase/storage'
+import { TEST_PHOTO_DAYS, storageBucket, testPhotoPath } from './cloud.mjs'
 
 const app = initializeApp(firebaseConfig())
 const auth = getAuth(app)
@@ -140,6 +143,47 @@ if (typedDay) {
   const other = stored === 'photo' ? 'video' : 'photo'
   await expectWrite(`the builder rewrites day ${number} with its own type (${stored})`, () => updateDoc(surpriseRef(typedDay), { type: stored }), 'allowed')
   await expectWrite(`the builder cannot change the type of day ${number} to ${other}`, () => updateDoc(surpriseRef(typedDay), { type: other }), 'denied')
+}
+
+// Storage: a day's files follow the same lock (storage.rules). The seed puts a
+// test photo behind TEST_PHOTO_DAYS; this section only reads.
+const storage = getStorage(app, storageBucket())
+
+async function expectDownload(label, download, expected) {
+  try {
+    await download()
+    results.push({ label, ok: expected === 'allowed' })
+  } catch (error) {
+    const denied = error.code === 'storage/unauthorized'
+    results.push({ label: denied ? label : `${label} (${error.code})`, ok: denied && expected === 'denied' })
+  }
+}
+
+async function signInAs(account) {
+  await signOut(auth)
+  await signInWithEmailAndPassword(auth, requireEnv(`${account}_EMAIL`), requireEnv(`${account}_PASSWORD`))
+}
+
+await signInAs('TEST_RECIPIENT')
+const photoDays = []
+for (const number of TEST_PHOTO_DAYS) {
+  const day = await getDoc(doc(db, calendarPath, 'days', String(number).padStart(2, '0')))
+  photoDays.push({ number, photo: storageRef(storage, testPhotoPath(number)), locked: day.data().unlockAt.toMillis() > Date.now() })
+}
+const openPhoto = photoDays.find((day) => !day.locked)
+const lockedPhoto = photoDays.find((day) => day.locked)
+if (openPhoto) {
+  await expectDownload(`the recipient downloads the photo of day ${openPhoto.number}, already unlocked`, () => getBytes(openPhoto.photo), 'allowed')
+}
+if (lockedPhoto) {
+  const number = lockedPhoto.number
+  await expectDownload(`the recipient cannot download the photo of day ${number} before its date`, () => getBytes(lockedPhoto.photo), 'denied')
+  // The app streams video and audio from a download link, so the link is locked too.
+  await expectDownload(`the recipient cannot get a link to the photo of day ${number} before its date`, () => getDownloadURL(lockedPhoto.photo), 'denied')
+  await signInAs('TEST_BUILDER')
+  await expectDownload(`the builder downloads the photo of day ${number} before its date`, () => getBytes(lockedPhoto.photo), 'allowed')
+} else {
+  skipped.push('the Storage lock before a date: no test photo day is still locked')
 }
 
 for (const { label, ok } of results) console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`)
