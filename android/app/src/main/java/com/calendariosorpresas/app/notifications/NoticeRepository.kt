@@ -44,8 +44,9 @@ suspend fun emptyDaysAhead(calendar: Calendar, now: Instant): Int = coroutineSco
 
 /**
  * Every local notice ahead for [uid], in time order: the notices of the days
- * that open in the calendars they open, and the evening reminders, in [zone],
- * of the calendars they build that still have empty days ahead.
+ * that open in the calendars they open, and the evening reminders and
+ * heads-ups ([fillReminders]), in [zone], of the calendars they build that
+ * still have empty days ahead.
  *
  * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when
  * Firestore fails.

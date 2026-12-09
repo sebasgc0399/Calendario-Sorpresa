@@ -65,15 +65,27 @@ fun postSurpriseNotice(context: Context, notice: Notice, surpriseReady: Boolean)
     showNotification(context, SURPRISES_CHANNEL, noticeId(notice), title, text)
 }
 
-/** Posts the builder's reminder; [emptyDays] is the count of days still to fill, null when unknown. */
+/**
+ * Posts the builder's daily reminder or early heads-up ([notice]'s kind);
+ * [emptyDays] is the count of days still to fill, null when unknown.
+ */
 fun postFillReminder(context: Context, notice: Notice, emptyDays: Int?) {
     val calendar = notice.calendarTitle.ifBlank { "tu calendario" }
-    val text = when (emptyDays) {
-        null -> "Revisa si a «$calendar» le faltan días por llenar."
-        1 -> "A «$calendar» le falta 1 día por llenar."
-        else -> "A «$calendar» le faltan $emptyDays días por llenar."
+    val (title, text) = if (notice.kind == NoticeKind.FILL_HEADS_UP) {
+        // Weeks ahead, with no rush ("sin fecha exacta de entrega, sin prisa", requirement 9).
+        "Ya se acerca «$calendar»" to when (emptyDays) {
+            null -> "Ve armándolo sin afán: revisa qué días le faltan."
+            1 -> "Le falta 1 día por llenar. Ve armándolo sin afán."
+            else -> "Le faltan $emptyDays días por llenar. Ve armándolo sin afán."
+        }
+    } else {
+        "Llena tu calendario" to when (emptyDays) {
+            null -> "Revisa si a «$calendar» le faltan días por llenar."
+            1 -> "A «$calendar» le falta 1 día por llenar."
+            else -> "A «$calendar» le faltan $emptyDays días por llenar."
+        }
     }
-    showNotification(context, REMINDERS_CHANNEL, noticeId(notice), "Llena tu calendario", text)
+    showNotification(context, REMINDERS_CHANNEL, noticeId(notice), title, text)
 }
 
 /**
