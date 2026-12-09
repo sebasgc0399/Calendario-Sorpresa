@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.calendar
 
+import com.calendariosorpresas.app.couple.debtXDates
 import com.calendariosorpresas.app.ui.almanac.MarkSurface
 import com.calendariosorpresas.app.ui.almanac.PencilDraw
 import com.calendariosorpresas.app.ui.almanac.PendingMark
@@ -31,9 +32,9 @@ class CalendarMotionTest {
 
     private val december = calendar("cal-dic", YearMonth.of(2026, 12))
 
-    private fun day(number: Int, emptyAt: Instant? = null): CalendarDay {
+    private fun day(number: Int, emptyAt: Instant? = null, grace: Boolean = false): CalendarDay {
         val date = LocalDate.of(2026, 12, number)
-        return CalendarDay(dayId(number), number, date, opensAt(date, zone), emptyAt)
+        return CalendarDay(dayId(number), number, date, opensAt(date, zone), emptyAt, grace)
     }
 
     private fun loaded(vararg days: CalendarDay) = LoadedCalendar(december, days.toList())
@@ -55,6 +56,29 @@ class CalendarMotionTest {
             ),
             marks,
         )
+    }
+
+    @Test
+    fun `a grace month's empty day gets no X on the grid`() {
+        val marks = gridXMarks(loaded(day(6, emptyAt = emptied, grace = true), day(7, emptyAt = emptied), day(8)))
+        assertEquals(listOf("cuadricula/cal-dic/2026-12-07"), marks.map { it.id })
+        assertEquals(emptyList<PendingMark>(), gridXMarks(loaded(day(7, emptyAt = emptied, grace = true))))
+    }
+
+    @Test
+    fun `the days that cost an X are the empty ones outside a grace month, with when they were emptied`() {
+        val fifth = Instant.parse("2026-12-06T05:00:00Z")
+        val days = listOf(day(5, emptyAt = fifth), day(6), day(7, emptyAt = emptied, grace = true))
+        assertEquals(listOf(LocalDate.of(2026, 12, 5) to fifth), xDays(days))
+    }
+
+    @Test
+    fun `a grace month's empty day gives the debt card no date`() {
+        val fifth = Instant.parse("2026-12-06T05:00:00Z")
+        val days = listOf(day(5, emptyAt = fifth), day(7, emptyAt = emptied, grace = true))
+        val dates = debtXDates(xDays(days), since = null, count = 2)
+        assertEquals(listOf(LocalDate.of(2026, 12, 5)), dates)
+        assertEquals(listOf(null, "deuda/2026-12-05"), debtCardSlots(dates, marks = 2, owner = "ana").map { it?.id })
     }
 
     @Test

@@ -264,9 +264,9 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val marks = remember(user.uid, calendarId, today) { MarkQueue(user.uid, pencilSeen, animatorsEnabled()) }
     val lastCount = remember(user.uid, calendarId, today) { calendarId?.let { ritualSeen.lastCount(user.uid, it) } }
 
-    // The debt card's X by the days they were earned: the debtor's empty days
-    // up to the debt's opening, which the third X opened. T4b2 leaves out a
-    // grace month's days (CalendarDay.costAnX).
+    // The debt card's X by the days they were earned: the debtor's days that
+    // cost an X up to the debt's opening, which the third X opened; a grace
+    // month's empty days cost none ([xDays]).
     val building = (state as? ScreenState.Ready)?.all?.building.orEmpty()
     val debtKey = ledger?.takeIf { owesDebt }?.let {
         DebtKey(it.debts[user.uid]?.since, debtCardMarks(it.xCount(user.uid)), building.map(Calendar::id))
@@ -563,11 +563,12 @@ internal fun todayRow(month: YearMonth, today: LocalDate): Int? =
     if (YearMonth.from(today) != month) null else (leadingBlanks(month) + today.dayOfMonth - 1) / 7 + 1
 
 /**
- * The grid's X the pencil draws on (x-lapiz): each empty day's, an X of the
- * calendar's builder. T4b2 leaves out a grace month's days here, which cost no X.
+ * The grid's X the pencil draws on (x-lapiz): each day that cost an X
+ * ([CalendarDay.costAnX]), an X of the calendar's builder. A grace month's
+ * empty day costs none, so it gets none (L9: «Sí, sin la ✕ en los dos»).
  */
 internal fun gridXMarks(loaded: LoadedCalendar): List<PendingMark> =
-    loaded.days.filter { it.emptyAt != null }.map { gridXMark(loaded.calendar, it) }
+    loaded.days.filter { it.costAnX }.map { gridXMark(loaded.calendar, it) }
 
 private fun gridXMark(calendar: Calendar, day: CalendarDay) = PendingMark(
     id = MarkIds.grid(calendar.id, day.date),
@@ -589,19 +590,27 @@ private data class DebtKey(val since: Instant?, val marks: Int, val calendarIds:
  * ends the search with what was found, not [DebtDates.complete].
  */
 private suspend fun loadDebtDates(key: DebtKey, building: List<Calendar>): DebtDates {
-    val xDays = mutableListOf<Pair<LocalDate, Instant>>()
+    val found = mutableListOf<Pair<LocalDate, Instant>>()
     for (calendar in debtMonths(building, key.since)) {
         val days = try {
             loadMonth(calendar)
         } catch (e: FirebaseFirestoreException) {
             Log.w("CalendarScreen", "Could not load the days of the debt's X", e)
-            return DebtDates(key, debtXDates(xDays, key.since, key.marks), complete = false)
+            return DebtDates(key, debtXDates(found, key.since, key.marks), complete = false)
         }
-        days.forEach { day -> day.emptyAt?.let { xDays += day.date to it } }
-        if (debtXDates(xDays, key.since, key.marks).size >= key.marks) break
+        found += xDays(days)
+        if (debtXDates(found, key.since, key.marks).size >= key.marks) break
     }
-    return DebtDates(key, debtXDates(xDays, key.since, key.marks), complete = true)
+    return DebtDates(key, debtXDates(found, key.since, key.marks), complete = true)
 }
+
+/**
+ * The [days] that cost their builder an X ([CalendarDay.costAnX]), each with
+ * when it was left empty: a grace month's empty days cost none, so they hold
+ * none of the debt card's X.
+ */
+internal fun xDays(days: List<CalendarDay>): List<Pair<LocalDate, Instant>> =
+    days.mapNotNull { day -> day.emptyAt?.takeIf { day.costAnX }?.let { day.date to it } }
 
 /** What the page's motion reads when it starts and as marks come in. */
 private class MotionInputs(
@@ -702,8 +711,8 @@ internal data class DayLook(
 
 /**
  * The look of [day] on [today], at [now]. In order: a day left empty is a
- * muted number under the pencil X, except in a grace month ([grace]), whose
- * empty days cost no X; a recipient's day not open yet is an outlined number
+ * muted number under the pencil X, except in a grace month ([CalendarDay.grace]),
+ * whose empty days cost no X; a recipient's day not open yet is an outlined number
  * with a lock, the same check that makes a tap say it is closed; a day the
  * debt keeps closed ([blocked], the recipient's only: Cal-Deuda) is primary
  * with a lock on a tint; today is primary in the pencil circle; the builder's
@@ -717,12 +726,11 @@ internal fun dayLook(
     today: LocalDate,
     special: Boolean,
     blocked: Boolean = false,
-    grace: Boolean = false,
 ): DayLook {
     val notOpen = day.unlockAt.isAfter(now)
     val closedTone = if (special) DayTone.ACCENT else DayTone.MUTED
     return when {
-        day.emptyAt != null -> DayLook(DayTone.MUTED, overlay = if (grace) null else DayOverlay.X)
+        day.emptyAt != null -> DayLook(DayTone.MUTED, overlay = if (day.costAnX) DayOverlay.X else null)
         notOpen && !isBuilder -> DayLook(closedTone, outlined = true, lock = true)
         blocked && !isBuilder -> DayLook(DayTone.PRIMARY, lock = true, tinted = true)
         day.date == today -> DayLook(DayTone.PRIMARY, overlay = DayOverlay.TODAY_CIRCLE)
@@ -1097,32 +1105,9 @@ private fun Notice(message: String) {
 }
 
 /**
- * The album's month grid (the calendar lays out [CalendarGrid] on its own page).
- * It scrolls inside the room the album gives it, so a short screen, a phone in
- * landscape, still reaches the last week.
- */
-@Composable
-internal fun MonthGrid(
-    loaded: LoadedCalendar,
-    isBuilder: Boolean,
-    now: Instant,
-    onDayClick: (day: CalendarDay, locked: Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    CalendarGrid(
-        loaded = loaded,
-        isBuilder = isBuilder,
-        now = now,
-        onDayClick = onDayClick,
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 8.dp),
-    )
-}
-
-/**
- * The weekdays and the weeks, each a row of 56 dp under a rule (board Main),
- * laid out whole: the page around it scrolls. [blocked]: the days the debt
+ * The calendar's month (the album draws its own, AlbumGrid): the weekdays and
+ * the weeks, each a row of 56 dp under a rule (board Main), laid out whole:
+ * the page around it scrolls. [blocked]: the days the debt
  * keeps closed. [inkFor]: how each pencil mark draws on; null draws it whole.
  * [unlockingDay]: today while the [ritual] unlocks it.
  */
@@ -1159,8 +1144,7 @@ private fun CalendarGrid(
                                 // This check only drives the UI; the real lock lives in firestore.rules.
                                 val locked = !isBuilder && day.unlockAt.isAfter(now)
                                 val special = specialDayOn(day.date)
-                                // T9 puts `grace` on the day: then pass it here.
-                                val look = dayLook(day, isBuilder, now, today, special != null, blocked(day), grace = false)
+                                val look = dayLook(day, isBuilder, now, today, special != null, blocked(day))
                                 val unlock = ritual?.takeIf { day.date == unlockingDay }
                                 DayCell(
                                     day = day,

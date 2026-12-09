@@ -20,11 +20,12 @@ class DayLookTest {
     private val now = Instant.parse("2026-12-09T15:00:00Z")
     private val emptied = Instant.parse("2026-12-08T05:00:00Z")
 
-    private fun day(number: Int, emptyAt: Instant? = null): CalendarDay {
+    private fun day(number: Int, emptyAt: Instant? = null, grace: Boolean = false): CalendarDay {
         val date = LocalDate.of(2026, 12, number)
-        return CalendarDay(dayId(number), number, date, opensAt(date, zone), emptyAt)
+        return CalendarDay(dayId(number), number, date, opensAt(date, zone), emptyAt, grace)
     }
 
+    // A grace month's mark rides on the day itself (CalendarDay.grace), as the grid reads it.
     private fun look(
         number: Int,
         isBuilder: Boolean = false,
@@ -32,7 +33,7 @@ class DayLookTest {
         blocked: Boolean = false,
         grace: Boolean = false,
         emptyAt: Instant? = null,
-    ) = dayLook(day(number, emptyAt), isBuilder, now, today, special, blocked, grace)
+    ) = dayLook(day(number, emptyAt, grace), isBuilder, now, today, special, blocked)
 
     @Test
     fun `a day not open yet is an outlined number with a lock, gold on a special day`() {
