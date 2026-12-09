@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.surprises.ideas
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -36,10 +37,26 @@ class IdeaInsertTest {
     }
 
     @Test
-    fun theFieldsLimitCutsTheEndAndKeepsTheCursorInside() {
+    fun atTheEndTheFieldsLimitCutsTheIdeaAndKeepsTheCursorInside() {
         val text = "x".repeat(1_998)
-        val inserted = insertIdea(text, 1_998, 1_998, idea, max = 2_000)
-        assertEquals(2_000, inserted.text.length)
-        assertEquals(2_000, inserted.cursor)
+        assertEquals(Inserted(text + " " + idea.take(1), 2_000), insertIdea(text, 1_998, 1_998, idea, max = 2_000))
+    }
+
+    @Test
+    fun nearTheLimitOnlyTheIdeaIsCutAndNothingWrittenIsLost() {
+        // "Insert, never replace … nothing already written is removed" (SPEC section 3).
+        val sentence = "Te escribo esto porque hoy pensé en ti todo el día. "
+        val letter = sentence.repeat(38) + "Te amo."
+        val room = 2_000 - letter.length
+        assertTrue(room in 1 until idea.length)
+        val inserted = insertIdea(letter, sentence.length, sentence.length, idea, max = 2_000)
+        assertTrue(inserted.text.endsWith("Te amo."))
+        assertEquals(Inserted(sentence + idea.take(room) + letter.substring(sentence.length), sentence.length + room), inserted)
+    }
+
+    @Test
+    fun aFullFieldTakesNothing() {
+        val text = "x".repeat(2_000)
+        assertEquals(Inserted(text, 1_000), insertIdea(text, 1_000, 1_000, idea, max = 2_000))
     }
 }

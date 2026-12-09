@@ -10,14 +10,15 @@ data class Inserted(val text: String, val cursor: Int)
  * direction) it goes after the range, which stays. A space goes before it when
  * the character before is not whitespace, and after it when the next one is
  * not (answer 4); a line start, a line break or the end take none. The cursor
- * lands just after the idea. The result keeps the field's [max] characters,
- * cutting the end, and the cursor stays inside it.
+ * lands just after the idea. Within the field's [max] characters only the
+ * idea is cut: nothing already written is removed or moved before it (SPEC
+ * section 3), and a full field takes nothing.
  */
 fun insertIdea(text: String, selectionStart: Int, selectionEnd: Int, idea: String, max: Int): Inserted {
     val at = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
     val before = if (at > 0 && !text[at - 1].isWhitespace()) " " else ""
     val after = if (at < text.length && !text[at].isWhitespace()) " " else ""
-    val joined = text.substring(0, at) + before + idea + after + text.substring(at)
-    val cursor = at + before.length + idea.length
-    return Inserted(joined.take(max), cursor.coerceAtMost(max))
+    val add = (before + idea + after).take((max - text.length).coerceAtLeast(0))
+    val cursor = at + minOf(add.length, before.length + idea.length)
+    return Inserted(text.substring(0, at) + add + text.substring(at), cursor)
 }
