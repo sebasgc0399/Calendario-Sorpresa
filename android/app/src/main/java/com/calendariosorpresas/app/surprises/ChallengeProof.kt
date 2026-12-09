@@ -22,8 +22,9 @@ import java.time.Instant
 
 // The proof of a challenge ("ambos", 17): the recipient uploads a photo or a
 // video, and the builder sees it, with no approval step ("basta con subirla",
-// 34). The builder sets the deadline ("El plazo lo pone el creador", 51); a
-// proof sent after it is still accepted and shows as late.
+// 34). The builder sets the deadline ("El plazo lo pone el creador", 51). Proof
+// after it is no longer accepted (Ticket #6, answer 51), nor once the day's month
+// has ended (answer 61); one sent late before that rule still shows as late.
 
 private sealed interface ProofState {
     data object Loading : ProofState
@@ -71,15 +72,30 @@ private fun ProofTiming(proof: ProofFile, dueAt: Instant?) {
     )
 }
 
-/** The recipient's side: the proof sent so far, and the buttons to send one or replace it. */
+/**
+ * Why the proof can no longer be sent at [now], or null while it can ([canSendProof]):
+ * the deadline passed (answer 51) or the month of the day ([unlockAt]) ended (answer 61).
+ */
+internal fun proofClosedText(unlockAt: Instant, dueAt: Instant?, now: Instant): String? = when {
+    canSendProof(unlockAt, dueAt, now) -> null
+    hasPassed(dueAt, now) -> "El plazo ya pasó: la prueba ya no se puede enviar."
+    else -> "Este mes ya se cerró: la prueba ya no se puede enviar."
+}
+
+/**
+ * The recipient's side: the proof sent so far, and the buttons to send one or
+ * replace it while it can still be sent ([proofClosedText]).
+ */
 @Composable
-internal fun ProofUpload(calendarId: String, dayId: String, dueAt: Instant?) {
+internal fun ProofUpload(calendarId: String, dayId: String, unlockAt: Instant, dueAt: Instant?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // The proof keeps one path, so a new upload bumps this to read and show it again.
     var revision by remember(calendarId, dayId) { mutableIntStateOf(0) }
     var work by remember(calendarId, dayId) { mutableStateOf<MediaWork>(MediaWork.Idle) }
     val state = rememberProof(calendarId, dayId, revision)
+    // The phone's clock only hides the buttons: storage.rules decide on the server clock.
+    val closedText = proofClosedText(unlockAt, dueAt, Instant.now())
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Tu prueba del reto", style = MaterialTheme.typography.titleSmall)
@@ -88,40 +104,40 @@ internal fun ProofUpload(calendarId: String, dayId: String, dueAt: Instant?) {
             ProofState.Loading -> Text("Buscando tu prueba…")
             ProofState.Error -> Text("No se pudo saber si ya enviaste una prueba.")
             is ProofState.Loaded -> if (proof == null) {
-                Text(
-                    "Cuando lo cumplas, envía una foto o un vídeo " +
-                        "(de ${MediaLimits.PROOF_VIDEO_MAX.minutesLabel()} como máximo).",
-                )
-                if (hasPassed(dueAt, Instant.now())) {
+                if (closedText == null) {
                     Text(
-                        "El plazo ya pasó, pero todavía puedes enviarla: quedará como enviada después del plazo.",
-                        style = MaterialTheme.typography.bodySmall,
+                        "Cuando lo cumplas, envía una foto o un vídeo " +
+                            "(de ${MediaLimits.PROOF_VIDEO_MAX.minutesLabel()} como máximo).",
                     )
                 }
             } else {
                 key(revision) { RemoteMedia(proof.media, description = "Tu prueba del reto") }
                 ProofTiming(proof, dueAt)
-                Text("Puedes cambiarla por otra.", style = MaterialTheme.typography.bodySmall)
+                if (closedText == null) Text("Puedes cambiarla por otra.", style = MaterialTheme.typography.bodySmall)
             }
         }
-        MediaWorkStatus(work, doneText = "¡Prueba enviada!")
-        MediaSources(
-            kinds = setOf(MediaKind.PHOTO, MediaKind.VIDEO),
-            enabled = !work.isBusy && state !is ProofState.Loading,
-            videoMax = MediaLimits.PROOF_VIDEO_MAX,
-        ) { uris ->
-            val uri = uris.first()
-            scope.launch {
-                prepareAndUpload(
-                    context,
-                    storageDenied = "No se pudo enviar la prueba. Inténtalo de nuevo más tarde.",
-                    report = { work = it },
-                    prepare = { onProgress -> prepareProof(context, uri, onProgress) },
-                    upload = { file, onProgress ->
-                        uploadProof(calendarId, dayId, file, onProgress)
-                        revision++
-                    },
-                )
+        if (closedText != null) {
+            Text(closedText, style = MaterialTheme.typography.bodySmall)
+        } else {
+            MediaWorkStatus(work, doneText = "¡Prueba enviada!")
+            MediaSources(
+                kinds = setOf(MediaKind.PHOTO, MediaKind.VIDEO),
+                enabled = !work.isBusy && state !is ProofState.Loading,
+                videoMax = MediaLimits.PROOF_VIDEO_MAX,
+            ) { uris ->
+                val uri = uris.first()
+                scope.launch {
+                    prepareAndUpload(
+                        context,
+                        storageDenied = "No se pudo enviar la prueba. Inténtalo de nuevo más tarde.",
+                        report = { work = it },
+                        prepare = { onProgress -> prepareProof(context, uri, onProgress) },
+                        upload = { file, onProgress ->
+                            uploadProof(calendarId, dayId, file, onProgress)
+                            revision++
+                        },
+                    )
+                }
             }
         }
     }
