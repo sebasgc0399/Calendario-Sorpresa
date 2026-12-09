@@ -107,7 +107,7 @@ internal fun BuilderDay(
         is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // When the mark cannot be read, the editor stays: the rules still refuse a change after seen.
             if ((current.seen as? SeenState.Loaded)?.open == null) {
-                SurpriseEditor(calendarId, dayId, current.surprise)
+                SurpriseEditor(calendarId, dayId, unlockAt, current.surprise)
             } else {
                 SeenSurprise(
                     calendarId = calendarId,
@@ -150,12 +150,14 @@ private fun SeenSurprise(
             style = MaterialTheme.typography.bodySmall,
         )
         SurpriseContent(surprise)
-        if (surprise.type == SurpriseType.VOUCHER && surprise.redeemedAt == null) {
+        // The phone's clock only hides the button: the rules refuse an expired voucher on the server clock.
+        val expired = hasPassed(surprise.expiresAt, Instant.now())
+        if (surprise.type == SurpriseType.VOUCHER && surprise.redeemedAt == null && !expired) {
             RedeemVoucherButton(calendarId, dayId, onRedeemed)
         }
         if (surprise.type == SurpriseType.CHALLENGE) {
             HorizontalDivider()
-            ProofView(calendarId, dayId)
+            ProofView(calendarId, dayId, surprise.dueAt)
         }
     }
 }
@@ -216,18 +218,22 @@ private fun TypePicker(
 }
 
 /**
- * The builder fills the surprise: the file of a photo, video or audio, and the
- * text, which is optional beside a file.
+ * The builder fills the surprise: the photos, or the file of a video or an
+ * audio, and the text, which is optional beside a file. A voucher needs its
+ * expiry date and a challenge its deadline ("depende del creador").
  */
 @Composable
-private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise) {
+private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant, surprise: Surprise) {
     val type = surprise.type ?: return
     val scope = rememberCoroutineScope()
     var title by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.title) }
     var body by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.body) }
     var media by remember(calendarId, dayId) { mutableStateOf(surprise.media) }
     var photos by remember(calendarId, dayId) { mutableStateOf(surprise.photos) }
+    // Epoch milliseconds, so it survives a rotation.
+    var deadline by rememberSaveable(calendarId, dayId) { mutableStateOf((surprise.expiresAt ?: surprise.dueAt)?.toEpochMilli()) }
     var status by remember { mutableStateOf(SaveStatus.Idle) }
+    val deadlineField = type.deadlineField
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -277,6 +283,20 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
             minLines = 4,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (deadlineField != null) {
+            val isVoucher = type == SurpriseType.VOUCHER
+            DeadlineField(
+                prompt = if (isVoucher) "¿Hasta cuándo vale? Elige su fecha de vencimiento." else "¿Hasta cuándo tiene para cumplirlo?",
+                chosen = { date -> if (isVoucher) "Vale hasta el $date." else "Plazo: hasta el $date." },
+                deadline = deadline?.let(Instant::ofEpochMilli),
+                firstDay = unlockAt.atZone(ZoneId.systemDefault()).toLocalDate(),
+                enabled = status != SaveStatus.Saving,
+                onPicked = {
+                    deadline = it.toEpochMilli()
+                    status = SaveStatus.Idle
+                },
+            )
+        }
         when (status) {
             SaveStatus.Saved -> Text(
                 text = "Guardado.",
@@ -290,12 +310,15 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
             SaveStatus.Idle, SaveStatus.Saving -> Unit
         }
         Button(
-            enabled = (type.hasMedia || body.isNotBlank()) && status != SaveStatus.Saving,
+            enabled = (type.hasMedia || body.isNotBlank()) &&
+                (deadlineField == null || deadline != null) &&
+                status != SaveStatus.Saving,
             onClick = {
                 status = SaveStatus.Saving
+                val dated = deadlineField?.let { field -> deadline?.let { field to Instant.ofEpochMilli(it) } }
                 scope.launch {
                     status = try {
-                        saveSurpriseText(calendarId, dayId, title.trim(), body.trim())
+                        saveSurpriseText(calendarId, dayId, title.trim(), body.trim(), dated)
                         SaveStatus.Saved
                     } catch (e: FirebaseFirestoreException) {
                         Log.w("SurpriseEditor", "Could not save surprise $dayId", e)

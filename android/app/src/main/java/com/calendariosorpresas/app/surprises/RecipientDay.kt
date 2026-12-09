@@ -76,7 +76,7 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
             if (open != null) {
                 if (current.surprise.type == SurpriseType.CHALLENGE) {
                     HorizontalDivider()
-                    ProofUpload(calendarId, dayId)
+                    ProofUpload(calendarId, dayId, current.surprise.dueAt)
                 }
                 HorizontalDivider()
                 DayConversation(calendarId, dayId, unlockAt, isRecipient = true)
@@ -111,6 +111,7 @@ internal fun SurpriseContent(surprise: Surprise) {
         if (surprise.body.isNotBlank()) {
             Text(text = surprise.body, modifier = Modifier.padding(top = 4.dp))
         }
-        if (surprise.type == SurpriseType.VOUCHER) VoucherState(surprise.redeemedAt)
+        if (surprise.type == SurpriseType.VOUCHER) VoucherState(surprise.redeemedAt, surprise.expiresAt)
+        if (surprise.type == SurpriseType.CHALLENGE) surprise.dueAt?.let { ChallengeDeadline(it) }
     }
 }

@@ -18,15 +18,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.firebase.storage.StorageException
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 // The proof of a challenge ("ambos", 17): the recipient uploads a photo or a
-// video, and the builder sees it. There is no approval step: whether the
-// builder must approve it is still open with the partner (ticket #4, question 34).
+// video, and the builder sees it, with no approval step ("basta con subirla",
+// 34). The builder sets the deadline ("El plazo lo pone el creador", 51); a
+// proof sent after it is still accepted and shows as late.
 
 private sealed interface ProofState {
     data object Loading : ProofState
     data object Error : ProofState
-    data class Loaded(val proof: SurpriseMedia?) : ProofState
+    data class Loaded(val proof: ProofFile?) : ProofState
 }
 
 /** Reads the proof of [dayId] once, and again whenever [revision] changes. */
@@ -44,9 +46,34 @@ private fun rememberProof(calendarId: String, dayId: String, revision: Int): Pro
     return state
 }
 
+/** A challenge's deadline, as both see it. */
+@Composable
+internal fun ChallengeDeadline(dueAt: Instant) {
+    Text(
+        // The phone's clock only picks the wording.
+        text = if (hasPassed(dueAt, Instant.now())) {
+            "El plazo era hasta el ${deadlineLabel(dueAt)}."
+        } else {
+            "Plazo: hasta el ${deadlineLabel(dueAt)}."
+        },
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.secondary,
+    )
+}
+
+/** Whether a proof came in time, when the challenge has a deadline. */
+@Composable
+private fun ProofTiming(proof: ProofFile, dueAt: Instant?) {
+    if (dueAt == null || proof.sentAt == null) return
+    Text(
+        text = if (isLate(proof.sentAt, dueAt)) "Enviada después del plazo." else "Enviada a tiempo.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
 /** The recipient's side: the proof sent so far, and the buttons to send one or replace it. */
 @Composable
-internal fun ProofUpload(calendarId: String, dayId: String) {
+internal fun ProofUpload(calendarId: String, dayId: String, dueAt: Instant?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // The proof keeps one path, so a new upload bumps this to read and show it again.
@@ -65,8 +92,15 @@ internal fun ProofUpload(calendarId: String, dayId: String) {
                     "Cuando lo cumplas, envía una foto o un vídeo " +
                         "(de ${MediaLimits.PROOF_VIDEO_MAX.minutesLabel()} como máximo).",
                 )
+                if (hasPassed(dueAt, Instant.now())) {
+                    Text(
+                        "El plazo ya pasó, pero todavía puedes enviarla: quedará como enviada después del plazo.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             } else {
-                key(revision) { RemoteMedia(proof, description = "Tu prueba del reto") }
+                key(revision) { RemoteMedia(proof.media, description = "Tu prueba del reto") }
+                ProofTiming(proof, dueAt)
                 Text("Puedes cambiarla por otra.", style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -95,7 +129,7 @@ internal fun ProofUpload(calendarId: String, dayId: String) {
 
 /** The builder's side: the proof, once the recipient has sent it. */
 @Composable
-internal fun ProofView(calendarId: String, dayId: String) {
+internal fun ProofView(calendarId: String, dayId: String, dueAt: Instant?) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Prueba del reto", style = MaterialTheme.typography.titleSmall)
         when (val state = rememberProof(calendarId, dayId, revision = 0)) {
@@ -106,7 +140,8 @@ internal fun ProofView(calendarId: String, dayId: String) {
                 if (proof == null) {
                     Text("Todavía no ha enviado la prueba.")
                 } else {
-                    RemoteMedia(proof, description = "La prueba del reto")
+                    RemoteMedia(proof.media, description = "La prueba del reto")
+                    ProofTiming(proof, dueAt)
                 }
             }
         }

@@ -28,14 +28,20 @@ import java.util.Locale
 
 private val redeemedFormat = DateTimeFormatter.ofPattern("d 'de' MMMM", Locale.forLanguageTag("es"))
 
-/** Whether a voucher was redeemed. Both see it; only the builder marks it ("solo el creador"). */
+/**
+ * Whether a voucher was redeemed, and until when it can be. Both see it; only
+ * the builder marks it ("solo el creador"). There is no warning before it
+ * expires (50); once expired it reads "Vencido" and cannot be redeemed.
+ */
 @Composable
-internal fun VoucherState(redeemedAt: Instant?) {
+internal fun VoucherState(redeemedAt: Instant?, expiresAt: Instant?) {
     Text(
-        text = if (redeemedAt == null) {
-            "Este vale todavía no se ha canjeado."
-        } else {
-            "Vale canjeado el ${redeemedFormat.format(redeemedAt.atZone(ZoneId.systemDefault()))}."
+        text = when {
+            redeemedAt != null -> "Vale canjeado el ${redeemedFormat.format(redeemedAt.atZone(ZoneId.systemDefault()))}."
+            expiresAt == null -> "Este vale todavía no se ha canjeado."
+            // The phone's clock picks the wording; the rules refuse redeeming it on the server clock.
+            hasPassed(expiresAt, Instant.now()) -> "Vencido: valía hasta el ${deadlineLabel(expiresAt)}. Ya no se puede canjear."
+            else -> "Vale hasta el ${deadlineLabel(expiresAt)}. Todavía no se ha canjeado."
         },
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.secondary,
@@ -61,7 +67,7 @@ internal fun RedeemVoucherButton(calendarId: String, dayId: String, onRedeemed: 
         ) { Text("Marcar como canjeado") }
         if (status == RedeemStatus.Failed) {
             Text(
-                text = "No se pudo marcar. Revisa tu conexión e inténtalo de nuevo.",
+                text = "No se pudo marcar. Revisa tu conexión e inténtalo de nuevo; un vale vencido ya no se puede canjear.",
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )

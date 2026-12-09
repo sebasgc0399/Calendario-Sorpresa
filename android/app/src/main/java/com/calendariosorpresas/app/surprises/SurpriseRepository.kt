@@ -28,6 +28,10 @@ data class Surprise(
     val photos: List<String> = emptyList(),
     /** When the builder marked a voucher redeemed (server time); null until then. */
     val redeemedAt: Instant? = null,
+    /** When a voucher stops being redeemable; null for none. */
+    val expiresAt: Instant? = null,
+    /** A challenge's deadline; null for none. */
+    val dueAt: Instant? = null,
 ) {
     /** Whether there is something to show yet: a photo, a file for video and audio, a body for the rest. */
     val isFilled: Boolean
@@ -86,6 +90,8 @@ suspend fun fetchSurprise(calendarId: String, dayId: String): SurpriseResult {
             // A photo surprise saved before `photos` existed names its one photo in `media`.
             photos = photos.ifEmpty { listOfNotNull(media?.takeIf { type == SurpriseType.PHOTO }?.path) },
             redeemedAt = snapshot.getTimestamp("redeemedAt")?.toInstant(),
+            expiresAt = snapshot.getTimestamp("expiresAt")?.toInstant(),
+            dueAt = snapshot.getTimestamp("dueAt")?.toInstant(),
         ),
     )
 }
@@ -124,15 +130,22 @@ suspend fun saveSurpriseType(
     }.await()
 }
 
-/** Saves the written part of a surprise whose type is already stored. */
-suspend fun saveSurpriseText(calendarId: String, dayId: String, title: String, body: String) {
-    surpriseRef(calendarId, dayId).update(mapOf("title" to title, "body" to body)).await()
+/**
+ * Saves the written part of a surprise whose type is already stored, and the
+ * deadline of a voucher or a challenge ([deadline], stored in the type's
+ * [deadlineField]).
+ */
+suspend fun saveSurpriseText(calendarId: String, dayId: String, title: String, body: String, deadline: Pair<String, Instant>? = null) {
+    val fields = mutableMapOf<String, Any>("title" to title, "body" to body)
+    deadline?.let { (field, at) -> fields[field] = Timestamp(at.epochSecond, at.nano) }
+    surpriseRef(calendarId, dayId).update(fields).await()
 }
 
 /**
- * Marks a voucher redeemed at the server time. Only the builder may, and only
- * once ("solo el creador"): `firestore.rules` refuses a second time, so when
- * another phone got there first this returns that phone's time.
+ * Marks a voucher redeemed at the server time. Only the builder may, only
+ * once ("solo el creador") and only before it expires: `firestore.rules`
+ * refuses a second time, so when another phone got there first this returns
+ * that phone's time.
  *
  * Returns the stored time. Throws [FirebaseFirestoreException].
  */

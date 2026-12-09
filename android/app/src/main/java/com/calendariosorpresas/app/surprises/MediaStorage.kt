@@ -9,6 +9,7 @@ import com.google.firebase.storage.StorageMetadata
 import com.google.firebase.storage.StorageReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
+import java.time.Instant
 import java.util.UUID
 
 // Files live in the project's default bucket (storage_bucket in google-services.json).
@@ -112,15 +113,20 @@ private suspend fun deleteQuietly(path: String) {
 
 private fun proofPath(calendarId: String, dayId: String) = "calendars/$calendarId/proofs/$dayId/proof"
 
+/** A challenge's proof, with when it was last sent (Storage's time); [sentAt] is null when unknown. */
+data class ProofFile(val media: SurpriseMedia, val sentAt: Instant?)
+
 /**
  * The recipient's proof that a challenge was done, or null when there is none
  * yet. The builder and, once the day opens, the recipient may read it.
  * Throws [StorageException] for any failure but a missing file.
  */
-suspend fun fetchProof(calendarId: String, dayId: String): SurpriseMedia? {
+suspend fun fetchProof(calendarId: String, dayId: String): ProofFile? {
     val path = proofPath(calendarId, dayId)
     return try {
-        storageRef(path).metadata.await().contentType?.let { SurpriseMedia(path, it) }
+        val metadata = storageRef(path).metadata.await()
+        val sentAt = metadata.updatedTimeMillis.takeIf { it > 0 }?.let(Instant::ofEpochMilli)
+        metadata.contentType?.let { ProofFile(SurpriseMedia(path, it), sentAt) }
     } catch (e: StorageException) {
         if (e.errorCode == StorageException.ERROR_OBJECT_NOT_FOUND) null else throw e
     }
