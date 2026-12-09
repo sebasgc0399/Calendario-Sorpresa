@@ -47,10 +47,9 @@ class MessageRulesTest {
     }
 
     @Test
-    fun everyQuickMessageCanBeSent() {
-        assertEquals(5, QUICK_MESSAGES.size)
-        QUICK_MESSAGES.forEach { assertNull(it, messageProblem(it, isFirstReply = false)) }
-        assertEquals("Hola. ${QUICK_MESSAGES[0]}", withQuickMessage("Hola. ", QUICK_MESSAGES[0]))
+    fun aQuickMessageGoesAfterTheDraft() {
+        assertEquals("Hola. Gracias, Ana.", withQuickMessage("Hola. ", "Gracias, Ana."))
+        assertEquals("Gracias, Ana.", withQuickMessage("  ", "Gracias, Ana."))
     }
 
     @Test

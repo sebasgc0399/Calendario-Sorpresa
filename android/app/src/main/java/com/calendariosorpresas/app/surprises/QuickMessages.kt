@@ -10,40 +10,53 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.surprises.ideas.QuickRepliesState
+import com.calendariosorpresas.app.surprises.ideas.quickRepliesLine
+
+/*
+ * The quick messages ("la app tendrá 5 respuestas/mensajes rápidas",
+ * requirement 10; "Creador y receptor pueden utilizarlos", 52) are the AI's
+ * (point 4): in the day's conversation, replies to the partner's last message
+ * (or, for the recipient, to the surprise), written by the server. With no AI
+ * there are no suggestions and no fixed fallback (L20). The builder's editor
+ * takes its own from the day's ideas (surprises/ideas).
+ */
 
 /**
- * The 5 quick messages ("la app tendrá 5 respuestas/mensajes rápidas",
- * requirement 10). "Creador y receptor pueden utilizarlos" (52): the builder
- * fills a written-message surprise with one, and both drop one into the day's
- * conversation. The wording is the developer's ("No voy a decir todo,
- * coopere") and waits for the user's approval: change it here, and only here.
- * Each one avoids "tú" and "usted", so it reads right whoever sends it.
+ * The quick replies as chips; [onPick] gets the one tapped. While they load,
+ * fail or hit the daily cap a line says so in their place; with nothing to
+ * answer, or no AI, nothing shows.
  */
-val QUICK_MESSAGES: List<String> = listOf(
-    "Hoy me acordé de nosotros y se me alegró el día.",
-    "Gracias por aguantarme y por hacerme reír tanto.",
-    "Va un abrazo bien apretado, de esos que duran.",
-    "Me encanta que seamos equipo, hasta para las bobadas.",
-    "Ojalá hoy salga todo bien. Aquí estoy pa' lo que sea.",
-)
-
-/** The quick messages as chips; [onPick] gets the one tapped. */
 @Composable
-internal fun QuickMessageChips(enabled: Boolean, onPick: (String) -> Unit) {
+internal fun QuickMessageChips(replies: QuickRepliesState, enabled: Boolean, onPick: (String) -> Unit) {
+    if (replies == QuickRepliesState.Hidden) return
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             "Mensajes rápidos",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-        ) {
-            QUICK_MESSAGES.forEach { message ->
-                SuggestionChip(enabled = enabled, onClick = { onPick(message) }, label = { Text(message) })
+        if (replies is QuickRepliesState.Ready) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
+                replies.replies.forEach { message ->
+                    SuggestionChip(enabled = enabled, onClick = { onPick(message) }, label = { Text(message) })
+                }
             }
+        }
+        quickRepliesLine(replies)?.let { line ->
+            Text(
+                line,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
     }
 }
