@@ -119,6 +119,10 @@ internal fun BuilderDay(
             }
             HorizontalDivider()
             SeenStatus(current.seen)
+            if ((current.seen as? SeenState.Loaded)?.open != null) {
+                HorizontalDivider()
+                DayConversation(calendarId, dayId, unlockAt, isRecipient = false)
+            }
         }
     }
 }
@@ -350,12 +354,12 @@ private fun mediaHint(kind: MediaKind, hasFile: Boolean): String = when (kind) {
     }
 }
 
-/** Whether the recipient has seen the day, and the reaction. */
+/** Whether the recipient has seen the day. */
 @Composable
 private fun SeenStatus(seen: SeenState) {
     when (val current = seen) {
         SeenState.Error -> Text("No se pudo saber si ya lo vio.")
-        is SeenState.Loaded -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        is SeenState.Loaded -> {
             val open = current.open
             Text(
                 when {
@@ -364,14 +368,6 @@ private fun SeenStatus(seen: SeenState) {
                     else -> "Lo vio el ${seenFormat.format(open.seenAt.atZone(ZoneId.systemDefault()))}."
                 },
             )
-            when (val reaction = open?.reaction) {
-                is Reaction.Emoji -> Text("Su reacción: ${reaction.value}")
-                is Reaction.Text -> {
-                    Text("Su respuesta:", style = MaterialTheme.typography.labelLarge)
-                    Text(reaction.value)
-                }
-                null -> Unit
-            }
         }
     }
 }
