@@ -41,6 +41,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.SignOutButton
 import com.calendariosorpresas.app.surprises.SurpriseDialog
+import com.calendariosorpresas.app.ui.PaletteAction
+import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.delay
@@ -87,6 +89,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     var chosenRole by rememberSaveable(user.uid) { mutableStateOf<Role?>(null) }
     var openDay by remember { mutableStateOf<OpenDay?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    // The builder's palette choices by calendar id, shown before any reload.
+    var chosenPalettes by remember(user.uid) { mutableStateOf(emptyMap<String, String>()) }
     val now by rememberMinuteClock()
 
     LaunchedEffect(user.uid) {
@@ -102,9 +106,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // Opening is the daily ritual, so it comes first when the user has both.
     val role = chosenRole?.takeIf { it in shown } ?: listOf(Role.RECIPIENT, Role.BUILDER).firstOrNull { it in shown }
     val current = role?.let { shown[it] }
+    val paletteId = current?.calendar?.let { chosenPalettes[it.id] ?: it.palette }
 
+    // The shown calendar's colors, chosen by its builder, for both members
+    // (requirement 8); the Surface paints its background and text color.
+    CalendarioTheme(paletteId = paletteId) {
+        Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     Column(
-        modifier = modifier
+                modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
     ) {
@@ -127,6 +136,13 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                     )
                 }
                 CalendarInfo(current.calendar, isBuilder, now)
+                        if (isBuilder) {
+                            PaletteAction(
+                                calendarId = current.calendar.id,
+                                paletteId = paletteId,
+                                onPaletteChange = { chosenPalettes = chosenPalettes + (current.calendar.id to it) },
+                            )
+                        }
                 MonthGrid(
                     loaded = current,
                     isBuilder = isBuilder,
@@ -155,6 +171,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             }
         }
     }
+        }
 
     // The only call site of the surprise dialog (front B owns its signature).
     openDay?.let { open ->
@@ -167,6 +184,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             isSpecialDay = specialDayOn(open.day.date) != null,
             onClose = { openDay = null },
         )
+    }
     }
 }
 

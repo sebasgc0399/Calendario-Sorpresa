@@ -20,8 +20,8 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug`, `:app:testD
 | ID | Specs | Route | Status | Commit / evidence |
 |---|---|---|---|---|
 | T1 | S2 | delegated (writer C; three parallel fronts) | done | `81a2af2`; debug and release builds pass (L3) |
-| T2 | S3 | delegated (writer C) | partial (own files; wiring pending front A) | `c76afba`; debug and release builds pass (L3) |
-| T3 | S4, S5, S6 (local part) | delegated (writer C) | open | |
+| T2 | S3 | delegated (writer C) | done | `c76afba` (palettes, picker, save), `a75e379` (wiring); debug and release builds pass (L3, L4) |
+| T3 | S4, S5, S6 (local part) | delegated (writer C) | partial: local notices done; the half-screen window waits for front B's `opens/` contract | `c5acc48`; debug and release builds and lint pass (L4) |
 | T4 | S6 (FCM part), S8 | delegated (writer C) | open; after front B's T1 and `functions/` merge | |
 | T5 | S7 | delegated (writer C) | open; after front B's T3 merges | |
 
@@ -48,3 +48,25 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug`, `:app:testD
   - `savePalette(calendarId, paletteId)` lives in `ui/theme/PaletteRepository.kt` (the allowed surface); it rejects unknown ids and updates only `palette`. The parent may move it to `calendar/` when wiring.
   - Checks: `./gradlew :app:assembleDebug :app:assembleRelease` passed after T1 (only warning: the existing `PasswordVisualTransformation` deprecation in the debug form) and after T2. No tests added (the user's minimum; these tasks do not touch the lock). Not run on a phone yet.
   - Next: the parent wires `ColorPicker` and `CalendarioTheme(paletteId)` after front A's T1 adds `palette` to `Calendar`; then T3.
+- **L4** (2026-12-08) Writer C, T2 wiring and the local part of T3, on `main` `901fb8d` (fronts A T1 and C T1-T2 merged). Decisions:
+  - Wiring: `CalendarScreen` wraps its content and the surprise dialog in `CalendarioTheme(paletteId)` with the shown calendar's `palette`, inside a `Surface` that paints the palette's background and text color; with both roles, each calendar shows its own builder's colors.
+  - Builder entry: `ui/PaletteAction.kt`, a "Colores" button under the calendar info (only when `isBuilder`) that opens `ColorPicker` in an `AlertDialog` ("Colores del calendario", "Listo").
+  - Saving: optimistic; the choice shows at once through `chosenPalettes` (by calendar id) in `CalendarScreen`, `savePalette` runs in the action's scope, and a failed save goes back to the last saved palette with "No se pudieron guardar los colores. Inténtalo de nuevo.". Offline, Firestore queues the write and the colors stay.
+  - The recipient sees a new palette on the next load of the calendar screen; there is no live listener.
+  - `ColorPicker` lost its own heading and hint (the dialog has them), and its labels use `onSurface`.
+  - `tertiary` (the special days' border): gold `0xFF8C6400` for classic, rose, blush and lavender, amber `0xFFA15C00` for blue and sky; 3.9:1 or more on every locked tile and 4.8:1 or more on every background.
+  - Classic `Muted` is now `0xFF6A5B5E` (was `0xFF7A6A6D`): 4.7:1 on `Locked`, 6.1:1 on `Paper` (parent decision).
+  - The strip under the status bar keeps the outer theme's classic background, because the palette is applied inside `CalendarScreen` and not in `MainActivity`'s `Scaffold`.
+  - Notices: `AlarmManager.setAndAllowWhileIdle(RTC_WAKEUP)`, inexact and allowed in Doze (the docs say up to about 15 minutes late in Doze); no exact-alarm permission and no new dependency (no WorkManager).
+  - Recipient: one "¡Tienes una sorpresa esperando!" notice at each day's `unlockAt` still ahead, "Ya puedes abrir el día N de «título»."; one notification per calendar, a newer day replaces the older one.
+  - Builder: a reminder at 20:00 in the phone's zone every evening from 15 days before the month to the eve of its last day; it is planned only while some day ahead has no surprise, and checked again in Firestore when it goes off (7 s limit; on failure it goes out without a count).
+  - The reminder text gives the count: "A «título» le faltan N días por llenar.", "le falta 1 día", or "Revisa si a «título» le faltan días por llenar." without a count.
+  - Data: reuses front A's `loadUserCalendars`, `loadMonth` and `Calendar.month()`; the only new query is `loadFilledDayIds` (`calendars/{id}/surprises` ids, builder only) in `notifications/NoticeRepository.kt`.
+  - Plan: rebuilt from Firestore on every app start and sign-in (`NoticeSetup` in `MainActivity`), saved as JSON in SharedPreferences, and the earliest 64 notices ahead are armed. Each notice arms the next ones; the boot and app-update broadcasts arm the saved plan again without the network. Sign-out cancels everything.
+  - Safety: the alarm receiver is not exported; the boot receiver is exported only for `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` and ignores other actions. PendingIntents are explicit and immutable, and a notice goes out only if the signed-in user is the one who planned it.
+  - Permission: `POST_NOTIFICATIONS` is requested on every app start while not granted (Android stops showing the dialog after two denials); notices stay scheduled and are just not posted without it.
+  - Channels: "Sorpresas esperando" and "Recordatorios para llenar", both at default importance (with sound).
+  - Icon: the launcher's gift-box foreground is used as the small icon; `res/drawable` was outside this round's surface.
+  - Seam for front B: when the builder fills a day, calling `rescheduleNotices(context, uid)` drops the reminders of a full calendar right away (today, the app-start rebuild and the check when a reminder goes off handle it).
+  - Checks: `./gradlew :app:assembleDebug :app:assembleRelease` passed after the wiring and after T3 (with `lintVitalRelease`); `./gradlew :app:lintDebug` gives 0 errors and 3 older warnings, none in the new code. No tests added (the user's minimum). Not run on a phone yet.
+  - Next: the half-screen window (S4) and the FCM notices (T4) after front B's `opens/` contract; the evening AI rescue (T5) after front B's T3.
