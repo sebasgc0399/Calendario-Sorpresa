@@ -1,20 +1,23 @@
 package com.calendariosorpresas.app.calendar
 
 import android.util.Log
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -34,6 +37,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -41,6 +49,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.auth.SignOutButton
 import com.calendariosorpresas.app.couple.CoupleSetup
 import com.calendariosorpresas.app.couple.DebtCard
@@ -53,17 +63,22 @@ import com.calendariosorpresas.app.surprises.hasPassed
 import com.calendariosorpresas.app.ui.NoticeSoundAction
 import com.calendariosorpresas.app.ui.PaletteAction
 import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
+import com.calendariosorpresas.app.ui.almanac.LockGlyph
+import com.calendariosorpresas.app.ui.almanac.PencilAsset
+import com.calendariosorpresas.app.ui.almanac.PencilMark
+import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.time.Instant
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.YearMonth
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import androidx.compose.ui.semantics.Role as SemanticsRole
 
 private const val DEFAULT_TITLE = "Calendario de Sorpresas"
 
@@ -71,7 +86,7 @@ private val spanish = Locale.forLanguageTag("es")
 private val dayFormat = DateTimeFormatter.ofPattern("d 'de' MMMM", spanish)
 private val monthFormat = DateTimeFormatter.ofPattern("MMMM 'de' yyyy", spanish)
 
-/** The switch, in this order; only the roles the user has show up. */
+/** The tabs, in this order; only the roles the user has show up. */
 private val roleLabels = listOf(Role.BUILDER to "El que armo", Role.RECIPIENT to "El que abro")
 
 /** Monday-first weekday header: initial and full name for screen readers. */
@@ -178,47 +193,53 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         return
     }
 
+    // The calendar is one page that scrolls, as on the boards, so a small phone
+    // reaches the whole grid; pairing scrolls on its own, so that page does not.
+    val showsCalendar = state is ScreenState.Ready && current != null
+    val page = rememberScrollState()
+
     // The shown calendar's colors, chosen by its builder, for both members
     // (requirement 8); the Surface paints its background and text color.
     CalendarioTheme(paletteId = paletteId) {
         Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-    Column(
+            Column(
                 modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-    ) {
-        Header(
-            title = current?.calendar?.title ?: DEFAULT_TITLE,
-            onAlbum = if (album.isNotEmpty()) ({ albumOpen = true }) else null,
-        )
-        if ((state as? ScreenState.Ready)?.provisional == true) UpdatingHint()
-        when (state) {
-            ScreenState.Loading -> Status("Cargando…")
-            ScreenState.Error -> Status("No se pudo cargar el calendario.")
-            is ScreenState.Ready -> if (role == null || current == null) {
-                Status("Todavía no hay ningún calendario.")
-                // The only call site of pairing: once paired, reload to create and show the calendars.
-                CoupleSetup(
-                    user = user,
-                    birthdays = BIRTHDAYS,
-                    onPaired = {
-                        state = ScreenState.Loading
-                        reloads++
-                    },
+                    .fillMaxSize()
+                    .then(if (showsCalendar) Modifier.verticalScroll(page) else Modifier)
+                    .padding(horizontal = 20.dp),
+            ) {
+                Header(
+                    title = current?.calendar?.title ?: DEFAULT_TITLE,
+                    onAlbum = if (album.isNotEmpty()) ({ albumOpen = true }) else null,
                 )
-            } else {
-                val isBuilder = role == Role.BUILDER
-                if (shown.size > 1) {
-                    RoleSwitch(
-                        roles = roleLabels.filter { (option, _) -> option in shown },
-                        selected = role,
-                        onSelect = {
-                            chosenRole = it
-                            notice = null
-                        },
-                    )
-                }
-                CalendarInfo(current.calendar, isBuilder, now)
+                if ((state as? ScreenState.Ready)?.provisional == true) UpdatingHint()
+                when (state) {
+                    ScreenState.Loading -> Status("Cargando…")
+                    ScreenState.Error -> Status("No se pudo cargar el calendario.")
+                    is ScreenState.Ready -> if (role == null || current == null) {
+                        Status("Todavía no hay ningún calendario.")
+                        // The only call site of pairing: once paired, reload to create and show the calendars.
+                        CoupleSetup(
+                            user = user,
+                            birthdays = BIRTHDAYS,
+                            onPaired = {
+                                state = ScreenState.Loading
+                                reloads++
+                            },
+                        )
+                    } else {
+                        val isBuilder = role == Role.BUILDER
+                        if (shown.size > 1) {
+                            RoleSwitch(
+                                roles = roleLabels.filter { (option, _) -> option in shown },
+                                selected = role,
+                                onSelect = {
+                                    chosenRole = it
+                                    notice = null
+                                },
+                            )
+                        }
+                        CalendarInfo(current.calendar, isBuilder, now)
                         if (isBuilder) {
                             PaletteAction(
                                 calendarId = current.calendar.id,
@@ -226,53 +247,56 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                 onPaletteChange = { chosenPalettes = chosenPalettes + (current.calendar.id to it) },
                             )
                         }
-                ledger?.let { DebtCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 8.dp)) }
-                ledger?.let { LedgerPanel(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 8.dp)) }
-                MonthGrid(
-                    loaded = current,
-                    isBuilder = isBuilder,
-                    now = now,
-                    onDayClick = { day, locked ->
-                        val seen = seenDayIds?.contains(day.id) == true
-                        if (locked) {
-                            val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
-                            notice = "El día ${day.number} se abre el $opens."
-                        } else if (
-                            debtBlocksDay(
-                                owesDebt,
-                                seen,
-                                day.emptyAt,
-                                pastForBuilder = isBuilder && hasPassed(day.unlockAt, now),
+                        ledger?.let { DebtCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 8.dp)) }
+                        ledger?.let { LedgerPanel(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 8.dp)) }
+                        val seen = seenDayIds
+                        CalendarGrid(
+                            loaded = current,
+                            isBuilder = isBuilder,
+                            now = now,
+                            // Cal-Deuda: the days the debt keeps closed, once the seen marks are in.
+                            blocked = { day -> seen != null && debtBlocksDay(owesDebt, day.id in seen, day.emptyAt) },
+                            onDayClick = { day, locked ->
+                                val seenDay = seenDayIds?.contains(day.id) == true
+                                if (locked) {
+                                    val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
+                                    notice = "El día ${day.number} se abre el $opens."
+                                } else if (
+                                    debtBlocksDay(
+                                        owesDebt,
+                                        seenDay,
+                                        day.emptyAt,
+                                        pastForBuilder = isBuilder && hasPassed(day.unlockAt, now),
+                                    )
+                                ) {
+                                    // "No puede armar ni abrir, hasta pagar": the why, instead of the editor,
+                                    // the roulette or a surprise never opened.
+                                    notice = if (isBuilder) {
+                                        // owesDebt comes from the ledger, so it is there.
+                                        ledger?.let { buildBlockedNotice(it, user.uid) }
+                                    } else {
+                                        "El día ${day.number} está bloqueado por la deuda: se abre cuando tu pareja toque «Ya me pagó»."
+                                    }
+                                } else {
+                                    notice = null
+                                    openDay = OpenDay(current.calendar.id, day, isBuilder)
+                                }
+                            },
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                        notice?.let { message ->
+                            Text(
+                                text = message,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 16.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
                             )
-                        ) {
-                            // "No puede armar ni abrir, hasta pagar": the why, instead of the editor,
-                            // the roulette or a surprise never opened.
-                            notice = if (isBuilder) {
-                                // owesDebt comes from the ledger, so it is there.
-                                ledger?.let { buildBlockedNotice(it, user.uid) }
-                            } else {
-                                "El día ${day.number} está bloqueado por la deuda: se abre cuando tu pareja toque «Ya me pagó»."
-                            }
-                        } else {
-                            notice = null
-                            openDay = OpenDay(current.calendar.id, day, isBuilder)
                         }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                notice?.let { message ->
-                    Text(
-                        text = message,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 16.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                    )
+                    }
                 }
             }
-        }
-    }
         }
 
     // The only call site of the surprise dialog (front B owns its signature).
@@ -326,6 +350,84 @@ internal fun debtBlocksDay(
     emptyAt: Instant?,
     pastForBuilder: Boolean = false,
 ): Boolean = owesDebt && !seen && emptyAt == null && !pastForBuilder
+
+/** A day number's color in the grid. */
+internal enum class DayTone {
+    /** An opened day. */
+    INK,
+
+    /** A special day's gold (the palette's `tertiary`). */
+    ACCENT,
+
+    /** Today, or a day the debt keeps closed. */
+    PRIMARY,
+
+    /** A day not open yet, or left empty. */
+    MUTED,
+}
+
+/** The pencil mark drawn over a day. */
+internal enum class DayOverlay { TODAY_CIRCLE, X }
+
+/**
+ * How a day shows in the grid (boards Main, Cal-Armo and Cal-Deuda): its
+ * number's [tone], [outlined] while not open yet, a [lock] under it, the
+ * pencil [overlay], and the debt's [tinted] cell.
+ */
+internal data class DayLook(
+    val tone: DayTone,
+    val outlined: Boolean = false,
+    val lock: Boolean = false,
+    val overlay: DayOverlay? = null,
+    val tinted: Boolean = false,
+)
+
+/**
+ * The look of [day] on [today], at [now]. In order: a day left empty is a
+ * muted number under the pencil X, except in a grace month ([grace]), whose
+ * empty days cost no X; a recipient's day not open yet is an outlined number
+ * with a lock, the same check that makes a tap say it is closed; a day the
+ * debt keeps closed ([blocked], the recipient's only: Cal-Deuda) is primary
+ * with a lock on a tint; today is primary in the pencil circle; the builder's
+ * days are never locked, so one not open yet is only outlined; any other day
+ * is open, in ink. A [special] day's outline or ink is gold.
+ */
+internal fun dayLook(
+    day: CalendarDay,
+    isBuilder: Boolean,
+    now: Instant,
+    today: LocalDate,
+    special: Boolean,
+    blocked: Boolean = false,
+    grace: Boolean = false,
+): DayLook {
+    val notOpen = day.unlockAt.isAfter(now)
+    val closedTone = if (special) DayTone.ACCENT else DayTone.MUTED
+    return when {
+        day.emptyAt != null -> DayLook(DayTone.MUTED, overlay = if (grace) null else DayOverlay.X)
+        notOpen && !isBuilder -> DayLook(closedTone, outlined = true, lock = true)
+        blocked && !isBuilder -> DayLook(DayTone.PRIMARY, lock = true, tinted = true)
+        day.date == today -> DayLook(DayTone.PRIMARY, overlay = DayOverlay.TODAY_CIRCLE)
+        notOpen -> DayLook(closedTone, outlined = true)
+        else -> DayLook(if (special) DayTone.ACCENT else DayTone.INK)
+    }
+}
+
+/** A day number's size on the boards. */
+private const val DAY_NUMBER_SP = 25f
+
+/** "20", the widest two digits in Alfa Slab One, in ems (0.649 + 0.732). */
+private const val WIDEST_DAY_EM = 1.381f
+
+/** The share of a cell's width a day number may take. */
+private const val CELL_FILL = 0.92f
+
+/**
+ * A day number's size in sp: the boards' 25, shrunk only when the phone's
+ * font size would make the widest two digits overflow a [cellWidthDp] cell.
+ */
+internal fun dayNumberSp(cellWidthDp: Float, fontScale: Float): Float =
+    minOf(DAY_NUMBER_SP, cellWidthDp * CELL_FILL / WIDEST_DAY_EM / fontScale)
 
 /**
  * The title, the album's entry once a month has ended ([onAlbum]), this phone's
@@ -453,69 +555,165 @@ internal fun MonthGrid(
     onDayClick: (day: CalendarDay, locked: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val month: YearMonth = loaded.calendar.month()
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(7),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        contentPadding = PaddingValues(vertical = 8.dp),
-        modifier = modifier,
+    CalendarGrid(
+        loaded = loaded,
+        isBuilder = isBuilder,
+        now = now,
+        onDayClick = onDayClick,
+        modifier = modifier.padding(vertical = 8.dp),
+    )
+}
+
+/**
+ * The weekdays and the weeks, each a row of 56 dp under a rule (board Main),
+ * laid out whole: the page around it scrolls. [blocked]: the days the debt
+ * keeps closed.
+ */
+@Composable
+private fun CalendarGrid(
+    loaded: LoadedCalendar,
+    isBuilder: Boolean,
+    now: Instant,
+    onDayClick: (day: CalendarDay, locked: Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    blocked: (CalendarDay) -> Boolean = { false },
+) {
+    val calendar = loaded.calendar
+    val today = now.atZone(calendar.timeZone).toLocalDate()
+    val rule = LocalPalette.current.muted.copy(alpha = 0.28f)
+    val weeks = (List<CalendarDay?>(leadingBlanks(calendar.month())) { null } + loaded.days).chunked(7)
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val numberSize = dayNumberSp(maxWidth.value / 7, LocalDensity.current.fontScale)
+        Column {
+            WeekdayHeader()
+            weeks.forEach { week ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .drawBehind { drawRect(rule, Offset.Zero, Size(size.width, 1.dp.toPx())) },
+                ) {
+                    week.forEach { day ->
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            if (day != null) {
+                                // This check only drives the UI; the real lock lives in firestore.rules.
+                                val locked = !isBuilder && day.unlockAt.isAfter(now)
+                                val special = specialDayOn(day.date)
+                                DayCell(
+                                    day = day,
+                                    // T9 puts `grace` on the day: then pass it here.
+                                    look = dayLook(day, isBuilder, now, today, special != null, blocked(day), grace = false),
+                                    special = special,
+                                    locked = locked,
+                                    numberSize = numberSize,
+                                    onClick = { onDayClick(day, locked) },
+                                )
+                            }
+                        }
+                    }
+                    repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(rule),
+            )
+        }
+    }
+}
+
+/** L to D over the grid, Sunday in primary (board Main); each one's full name for a screen reader. */
+@Composable
+private fun WeekdayHeader() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp),
     ) {
-        items(weekdays, key = { (initial, _) -> "weekday-$initial" }) { (initial, name) ->
+        weekdays.forEachIndexed { index, (initial, name) ->
             Text(
                 text = initial,
                 textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { contentDescription = name },
-            )
-        }
-        items(leadingBlanks(month), key = { "blank-$it" }) { Spacer(Modifier) }
-        items(loaded.days, key = { it.id }) { day ->
-            // This check only drives the UI; the real lock lives in firestore.rules.
-            val locked = !isBuilder && day.unlockAt.isAfter(now)
-            DayTile(
-                day = day,
-                special = specialDayOn(day.date),
-                locked = locked,
-                onClick = { onDayClick(day, locked) },
+                style = AlmanacType.weekday,
+                color = if (index == weekdays.lastIndex) MaterialTheme.colorScheme.primary else LocalPalette.current.muted,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { contentDescription = name },
             )
         }
     }
 }
 
 @Composable
-private fun DayTile(day: CalendarDay, special: SpecialDay?, locked: Boolean, onClick: () -> Unit) {
+private fun DayCell(
+    day: CalendarDay,
+    look: DayLook,
+    special: SpecialDay?,
+    locked: Boolean,
+    numberSize: Float,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
+    val palette = LocalPalette.current
     val description = listOfNotNull(
         "Día ${day.number}",
         special?.occasion?.title,
         if (locked) "cerrado" else null,
         if (day.emptyAt != null) "quedó vacío" else null,
     ).joinToString(", ")
-    val marks = listOfNotNull(
-        special?.let { "★" },
-        if (locked) "🔒" else null,
-        if (day.emptyAt != null) "✕" else null,
-    ).joinToString("")
-    Surface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
-        color = if (locked) colors.surfaceVariant else colors.primary,
-        contentColor = if (locked) colors.onSurfaceVariant else colors.onPrimary,
-        border = special?.let { BorderStroke(2.dp, colors.tertiary) },
+    val tone = when (look.tone) {
+        DayTone.INK -> colors.onSurface
+        DayTone.ACCENT -> colors.tertiary
+        DayTone.PRIMARY -> colors.primary
+        DayTone.MUTED -> palette.muted
+    }
+    val outline = with(LocalDensity.current) { Stroke(width = 1.1.dp.toPx()) }
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .aspectRatio(1f)
+            .fillMaxSize()
+            .then(if (look.tinted) Modifier.background(colors.primary.copy(alpha = 0.07f)) else Modifier)
+            .clickable(role = SemanticsRole.Button, onClick = onClick)
             .semantics { contentDescription = description },
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clearAndSetSemantics {},
-            ) {
-                Text(text = "${day.number}", style = MaterialTheme.typography.titleMedium)
-                if (marks.isNotEmpty()) Text(text = marks, style = MaterialTheme.typography.labelSmall)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.clearAndSetSemantics {},
+        ) {
+            Text(
+                text = "${day.number}",
+                style = AlmanacType.dayNumber.copy(
+                    fontSize = numberSize.sp,
+                    lineHeight = 1.em,
+                    drawStyle = if (look.outlined) outline else null,
+                ),
+                color = tone,
+            )
+            if (look.lock) {
+                Icon(imageVector = LockGlyph, contentDescription = null, tint = tone, modifier = Modifier.size(9.dp))
             }
+        }
+        when (look.overlay) {
+            DayOverlay.TODAY_CIRCLE -> PencilMark(
+                asset = PencilAsset.TODAY_CIRCLE,
+                color = colors.primary,
+                alpha = 0.92f,
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 5.dp, vertical = 3.dp),
+            )
+            DayOverlay.X -> PencilMark(
+                asset = PencilAsset.GRID_X,
+                color = colors.primary,
+                alpha = 0.9f,
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 11.dp, vertical = 9.dp),
+            )
+            null -> Unit
         }
     }
 }
