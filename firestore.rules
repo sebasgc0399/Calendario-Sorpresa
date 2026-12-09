@@ -170,6 +170,22 @@ service cloud.firestore {
         return !('emptyAt' in day) && request.time < day.unlockAt;
       }
 
+      // The end of a day's month (answer 61: the month closes everything): the
+      // local midnight after the month's last day, from the day's unlockAt, itself
+      // a local midnight. Twelve hours later is the same date in UTC for any zone
+      // within ±12 h, so the days left in the month are counted in UTC. A daylight
+      // saving change later in the month moves the end by at most an hour.
+      // storage.rules and the app (monthEndOf, surprises/Deadlines.kt) compute the
+      // same instant.
+      function monthEndOf(unlockAt) {
+        let noon = unlockAt + duration.value(12, 'h');
+        let nextMonth = noon.month() == 12
+          ? timestamp.date(noon.year() + 1, 1, 1)
+          : timestamp.date(noon.year(), noon.month() + 1, 1);
+        let lastDay = (nextMonth - duration.value(1, 'd')).day();
+        return unlockAt + duration.value(lastDay - noon.day() + 1, 'd');
+      }
+
       // A builder creates a calendar only for their partner: coupleId must name
       // their complete couple with the recipient. A calendar may be born with
       // scratch: true (check:lock's; the app never sets it), and only then.
@@ -290,20 +306,23 @@ service cloud.firestore {
         }
 
         // Only the builder redeems a voucher ("solo el creador"): once, at the server
-        // time, only after the recipient has seen it, and never after it expired.
+        // time, only after the recipient has seen it, never after it expired, and
+        // never once its month has ended (answer 61: the month closes everything).
         function keepsRedemptionRules() {
           return !changedKeys().hasAny(['redeemedAt'])
             || (resource.data.type == 'voucher'
               && !('redeemedAt' in resource.data)
               && request.resource.data.redeemedAt == request.time
               && (!('expiresAt' in resource.data) || request.time < resource.data.expiresAt)
+              && request.time < monthEndOf(resource.data.unlockAt)
               && isSeen());
         }
 
         // A voucher's expiry ("Tiene fecha de vencimiento, depende del creador", 35)
         // and a challenge's deadline ("El plazo lo pone el creador", 51): the builder
-        // sets each one, only on its own type, later than the day's opening. A
-        // missed deadline changes nothing here: the proof is still accepted.
+        // sets each one, only on its own type, later than the day's opening. The
+        // proof itself is a Storage file: storage.rules refuses it after the
+        // deadline (answer 51).
         function keepsDeadlineRules() {
           let data = request.resource.data;
           return (!('expiresAt' in data)
@@ -363,7 +382,8 @@ service cloud.firestore {
         // (mayFillDay, answers 15, 22 and 29), never by a builder who owes (answer
         // 45), and never once the recipient has seen the day, when the surprise is
         // part of the album. A redemption alone is the builder's side of a voucher
-        // already given: it stays open after the day, and to a builder who owes.
+        // already given: it stays open after the day, and to a builder who owes,
+        // until the month ends (keepsRedemptionRules).
         allow update: if isBuilder(calendarId)
           && keepsContentRules()
           && hasKnownType()

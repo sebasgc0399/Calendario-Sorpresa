@@ -135,7 +135,9 @@ zone of the machine that runs it, counting down to the 24th:
   the phone's clock or one with another field; cannot change or delete a sent
   message.
   - The builder cannot write in a seen day after that day, nor in a day before
-  its date.
+  its date. In that past day the recipient cannot send a first reply of a valid
+  length either (answer 59: a day opened late can no longer be answered; SKIP
+  when that day already has one).
 - The surprise type: on a day the recipient has not seen, the builder can write
   the stored type again but cannot change it. On a seen day, the builder cannot
   change the title (the freeze).
@@ -153,7 +155,9 @@ zone of the machine that runs it, counting down to the 24th:
   expired, once, then is denied a second time; from December 31 the builder
   cannot redeem day 30's, already expired (a voucher that expires within a day
   is kept unredeemed for that probe). The seed cannot write a voucher again once
-  its day has passed, so a redeemed one only gets the denial.
+  its day has passed, so a redeemed one only gets the denial. Once the test
+  month has ended, an unredeemed voucher not expired is denied too (answer 61:
+  the month closes everything).
 - Pairing: a member reads their couple but cannot add a third member; the
   invitee finds the invitations to their email with the app's query; an
   invitation cannot claim another email as its sender; nobody else reads or
@@ -201,6 +205,10 @@ photo of day 1, but cannot download the photo of day 24 nor get a download link
 to it before its date, and the builder downloads it. The builder cannot delete
 that photo (its surprise lists it), but adds a spare photo to the day and
 deletes it. After December 24 no test photo is locked, and that part prints SKIP.
+Then the proof of the test challenge (day 23, due by December 30), as the
+recipient: sent before its deadline, refused from December 31 (answer 51) and
+refused once the test month has ended (answer 61); SKIP before December 23. An
+allowed probe replaces the proof with a one-byte PNG.
 
 The seen mark, conversation and type checks leave their writes on the test calendar,
 as described above, and the debt checks leave the recipient's payment account on

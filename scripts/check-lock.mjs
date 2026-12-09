@@ -171,6 +171,14 @@ const message = (authorUid, text) => ({ authorUid, text, sentAt: serverTimestamp
 // A day's conversation stays open for 24 hours from its unlockAt.
 const DAY_MS = 24 * 60 * 60 * 1000
 const HOUR_MS = 60 * 60 * 1000
+// The end of a day's month, as the rules compute it (monthEndOf, answer 61): the
+// days left in the month of the day's unlockAt, counted in UTC from twelve hours
+// later, after that unlockAt.
+function monthEndOf(unlockAtMillis) {
+  const noon = new Date(unlockAtMillis + 12 * HOUR_MS)
+  const lastDay = new Date(Date.UTC(noon.getUTCFullYear(), noon.getUTCMonth() + 1, 0)).getUTCDate()
+  return unlockAtMillis + (lastDay - noon.getUTCDate() + 1) * DAY_MS
+}
 
 // The rules' size() counts "characters" without naming the unit. 1000 x U+00F1
 // (ñ) is 1000 code points and 1000 UTF-16 units but 2000 UTF-8 bytes: the app
@@ -479,7 +487,10 @@ if (expiredVoucher) {
 } else {
   skipped.push("redeeming an expired voucher: no open test voucher has expired yet (day 30's expires when day 31 opens)")
 }
-if (validVoucher && !validVoucher.data().redeemedAt) {
+if (validVoucher && !validVoucher.data().redeemedAt && monthEndOf(validVoucher.data().unlockAt.toMillis()) <= now) {
+  // Answer 61: the month closes everything, a voucher not expired included.
+  await expectWrite(`the builder cannot redeem voucher ${dayLabel(validVoucher)}, its month has ended (answer 61)`, redeem(validVoucher), 'denied')
+} else if (validVoucher && !validVoucher.data().redeemedAt) {
   await expectWrite(`the builder redeems voucher ${dayLabel(validVoucher)}, not expired`, redeem(validVoucher), 'allowed')
 } else if (validVoucher) {
   // Redeemed on an earlier run; its day has passed, so the seed cannot write it again.
@@ -579,6 +590,20 @@ if (pastDay && (await hasMark(pastDay))) {
     () => addDoc(messagesOf(pastDay), message(builderUid, 'Tarde')),
     'denied',
   )
+  // Answer 59: a day opened late can no longer be answered. A first reply of a
+  // valid length, so only the time can refuse it.
+  const lateReply = doc(messagesOf(pastDay), 'firstReply')
+  if ((await getDoc(lateReply)).exists()) {
+    skipped.push(`the recipient's first reply after its day: day ${pastDay.data().number} already has one`)
+  } else {
+    await signInAs(auth, 'TEST_RECIPIENT')
+    await expectWrite(
+      `the recipient cannot answer day ${pastDay.data().number} after that day (answer 59)`,
+      () => setDoc(lateReply, message(recipientUid, 'a'.repeat(120))),
+      'denied',
+    )
+    await signInAs(auth, 'TEST_BUILDER')
+  }
 } else {
   skipped.push('the conversation after its day: no past day with a seen mark')
 }
@@ -913,6 +938,26 @@ if (lockedPhoto) {
   await expectDownload(`the builder deletes a photo day ${number} does not list`, () => deleteObject(spare), 'allowed')
 } else {
   skipped.push('the Storage lock before a date: no test photo day is still locked')
+}
+
+// The proof of a challenge (storage.rules, canSendProof), as the test recipient:
+// sent before its deadline, refused after it (answer 51) and refused once its
+// month has ended (answer 61). The seed's challenge opens on day 23 and is due
+// by December 30; an allowed probe replaces its proof with a one-byte PNG.
+const openChallenges = ofType('challenge').filter((found) => found.data().unlockAt.toMillis() <= now)
+if (openChallenges.length === 0) skipped.push("the proof of a challenge: the seed's challenge has not opened yet (day 23)")
+for (const found of openChallenges) {
+  const { unlockAt: opensAt, dueAt } = found.data()
+  const send = () => uploadBytes(storageRef(storage, `${calendarPath}/proofs/${found.id}/proof`), new Uint8Array([0]), { contentType: 'image/png' })
+  const label = `the proof of challenge ${dayLabel(found)}`
+  if (auth.currentUser?.uid !== recipientUid) await signInAs(auth, 'TEST_RECIPIENT')
+  if (monthEndOf(opensAt.toMillis()) <= now) {
+    await expectDownload(`the recipient cannot send ${label}, its month has ended (answer 61)`, send, 'denied')
+  } else if (dueAt && dueAt.toMillis() <= now) {
+    await expectDownload(`the recipient cannot send ${label} after its deadline (answer 51)`, send, 'denied')
+  } else {
+    await expectDownload(`the recipient sends ${label} before its deadline`, send, 'allowed')
+  }
 }
 
 // As the test builder, last: a calendar that is not scratch can be neither deleted
