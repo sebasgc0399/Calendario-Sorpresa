@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -36,10 +37,11 @@ private sealed interface RecipientState {
 /**
  * What the recipient sees in a day: the surprise, once the server lets it be
  * read. Opening a filled surprise writes the "seen" mark, which opens the
- * day's conversation.
+ * day's conversation. [onType] hears the opened surprise's type, for the day's
+ * header.
  */
 @Composable
-internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) {
+internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant, onType: (SurpriseType) -> Unit = {}) {
     var state by remember(calendarId, dayId) { mutableStateOf<RecipientState>(RecipientState.Loading) }
     var open by remember(calendarId, dayId) { mutableStateOf<DayOpen?>(null) }
     LaunchedEffect(calendarId, dayId) {
@@ -68,6 +70,9 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
             }
         }
     }
+    val openedType = (state as? RecipientState.Ready)?.surprise?.type
+    val currentOnType by rememberUpdatedState(onType)
+    LaunchedEffect(openedType) { openedType?.let(currentOnType) }
 
     when (val current = state) {
         RecipientState.Loading -> Text("Abriendo…")
@@ -75,7 +80,7 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
         is RecipientState.Locked -> Text(closedDayText(unlockAt, Instant.now(), current.isEmpty))
         RecipientState.Waiting -> Text("Tu sorpresa aún se está preparando. Vuelve más tarde.")
         is RecipientState.Ready -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SurpriseContent(current.surprise, canSave = true)
+            SurpriseContent(current.surprise, canSave = true, showsType = false)
             if (open != null) {
                 if (current.surprise.type == SurpriseType.CHALLENGE) {
                     HorizontalDivider()
@@ -101,16 +106,24 @@ internal fun closedDayText(unlockAt: Instant, now: Instant, isEmpty: Boolean): S
 }
 
 /**
+ * The type line at the top of a filled surprise, as the album shows it; none
+ * without [showsType] (the full-screen day, whose header names the type).
+ */
+internal fun contentTypeLabel(type: SurpriseType?, showsType: Boolean): String? = type?.label?.takeIf { showsType }
+
+/**
  * A filled surprise as it reads once opened: the recipient's view, and the
  * builder's after it was seen. With [canSave] (the recipient), each photo and
- * a video can be saved to the phone's gallery.
+ * a video can be saved to the phone's gallery. [showsType]: its own type line
+ * ([contentTypeLabel]), which the album keeps and the day view leaves to its
+ * header.
  */
 @Composable
-internal fun SurpriseContent(surprise: Surprise, canSave: Boolean = false) {
+internal fun SurpriseContent(surprise: Surprise, canSave: Boolean = false, showsType: Boolean = true) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        surprise.type?.let {
+        contentTypeLabel(surprise.type, showsType)?.let {
             Text(
-                text = it.label,
+                text = it,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

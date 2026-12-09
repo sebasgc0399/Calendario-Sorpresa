@@ -94,6 +94,10 @@ private enum class SaveStatus { Idle, Saving, Saved, Failed }
  * (`firestore.rules` refuses any change but redeeming a seen voucher), so the
  * editor gives way to the surprise as it was sent ([showsEditor]), with the
  * voucher's redemption or the challenge's proof.
+ *
+ * The day's header is the shared [DayHeader], above this view: the roulette's
+ * winner flies into its glyph [header] slot, and [onHeader] tells it the saved
+ * type ([builderHeader]).
  */
 @Composable
 internal fun BuilderDay(
@@ -102,6 +106,8 @@ internal fun BuilderDay(
     dayNumber: Int,
     unlockAt: Instant,
     isSpecialDay: Boolean,
+    header: DayHeaderSlot,
+    onHeader: (BuilderHeader) -> Unit,
 ) {
     var state by remember(calendarId, dayId) { mutableStateOf<BuilderState>(BuilderState.Loading) }
     LaunchedEffect(calendarId, dayId) {
@@ -136,21 +142,26 @@ internal fun BuilderDay(
     val onTyped: (SurpriseType) -> Unit = { type ->
         state = BuilderState.Typed(Surprise(type, "", ""), SeenState.Loaded(null))
     }
-    val headerSlot = remember(calendarId, dayId) { DayHeaderSlot() }
     // The roulette's saved type, once its winner has flown into the header (R5d).
     var flownIn by remember(calendarId, dayId) { mutableStateOf<SurpriseType?>(null) }
+    // The header fills only with a saved type: once the day is read, and in the
+    // frame the roulette's winner lands in its slot, with no gap after the flight.
+    val read = builderHeader(state, flownIn)
+    LaunchedEffect(read) { read?.let(onHeader) }
+    val onFilled: (SurpriseType) -> Unit = { type ->
+        flownIn = type
+        onHeader(BuilderHeader(type, fillable = true))
+    }
 
     when (val current = state) {
         BuilderState.Loading -> Text("Abriendo…")
         BuilderState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
         BuilderState.EmptyForGood -> Text("Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.")
         BuilderState.Empty, is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            // The header fills only with a saved type.
-            DayFillLine((current as? BuilderState.Typed)?.surprise?.type ?: flownIn, headerSlot)
             when {
                 current is BuilderState.Typed -> TypedDay(calendarId, dayId, unlockAt, current) { state = it }
                 isSpecialDay -> TypePicker(dayNumber, save, onTyped)
-                else -> Roulette(save, headerSlot, onFilled = { flownIn = it }, onLanded = onTyped)
+                else -> Roulette(save, header, onFilled = onFilled, onLanded = onTyped)
             }
         }
     }
@@ -194,63 +205,17 @@ private fun TypedDay(
     }
 }
 
-/** The header glyph's size (board Abrir-Mensaje): the roulette's winner shrinks to it as it flies in. */
-internal val HeaderGlyphSize = 18.dp
-
-/** Material 3's standard (emphasized) curve. */
-private val Standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-
-/** The day header's type slot: the roulette's winner flies into it (R5d). */
-@Stable
-internal class DayHeaderSlot {
-    /** Where the slot is laid out; a flight reads it when it starts. */
-    var coordinates: LayoutCoordinates? = null
-
-    /** The dashed box's alpha: it fades out over the flight's last 60 ms. */
-    var dashedAlpha by mutableFloatStateOf(1f)
-}
-
 /**
- * The day header's fill line (boards Armar-Ruleta and Armar-Visto): a dashed
- * box and «Por llenar» until the day has a saved [type], then the type's glyph
- * and its name as the day screen writes it, crossfading from muted to ink in
- * 150 ms. The roulette's winner flies into the box ([slot]).
+ * What the builder's day tells the shared header ([dayTypeLine]): nothing
+ * while it loads or failed (the header keeps the type known before), no line
+ * once it is empty for good, and else its saved type: the stored one, or the
+ * roulette's winner once its save confirmed ([flownIn]).
  */
-@Composable
-private fun DayFillLine(type: SurpriseType?, slot: DayHeaderSlot) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val ink = MaterialTheme.colorScheme.onSurface
-    val style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 18.sp)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(HeaderGlyphSize)
-                .onGloballyPositioned { slot.coordinates = it },
-        ) {
-            if (type == null) {
-                Canvas(Modifier.size(14.dp).graphicsLayer { alpha = slot.dashedAlpha }) {
-                    val width = 1.5.dp.toPx()
-                    drawRect(
-                        color = muted,
-                        topLeft = Offset(width / 2, width / 2),
-                        size = Size(size.width - width, size.height - width),
-                        style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))),
-                    )
-                }
-            } else {
-                Icon(
-                    painter = painterResource(type.glyph),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(HeaderGlyphSize),
-                )
-            }
-        }
-        Crossfade(targetState = type, animationSpec = tween(150, easing = Standard), label = "dayFill") { shown ->
-            Text(text = shown?.dayName ?: "Por llenar", style = style, color = if (shown == null) muted else ink)
-        }
-    }
+private fun builderHeader(state: BuilderState, flownIn: SurpriseType?): BuilderHeader? = when (state) {
+    BuilderState.Loading, BuilderState.Error -> null
+    BuilderState.EmptyForGood -> BuilderHeader(type = null, fillable = false)
+    BuilderState.Empty -> BuilderHeader(flownIn, fillable = true)
+    is BuilderState.Typed -> BuilderHeader(state.surprise.type ?: flownIn, fillable = true)
 }
 
 /**
