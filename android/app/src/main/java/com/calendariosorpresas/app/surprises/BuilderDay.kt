@@ -49,6 +49,9 @@ private sealed interface BuilderState {
 
     /** No type yet: the roulette, or the picker on a special day. */
     data object Empty : BuilderState
+
+    /** The server marked the day empty (emptyAt) at its midnight: it can no longer be filled. */
+    data object EmptyForGood : BuilderState
     data class Typed(val surprise: Surprise, val seen: SeenState) : BuilderState
 }
 
@@ -82,7 +85,8 @@ internal fun BuilderDay(
                 } else {
                     BuilderState.Typed(result.surprise, fetchSeen(calendarId, dayId))
                 }
-                SurpriseResult.Empty -> BuilderState.Empty
+                // The server sets emptyAt only on a day with no surprise document.
+                SurpriseResult.Empty -> if (isDayEmpty(calendarId, dayId)) BuilderState.EmptyForGood else BuilderState.Empty
                 // The rules always let the builder read; a denial here is a failure.
                 SurpriseResult.Locked -> BuilderState.Error
             }
@@ -104,6 +108,7 @@ internal fun BuilderDay(
         BuilderState.Loading -> Text("Abriendo…")
         BuilderState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
         BuilderState.Empty -> if (isSpecialDay) TypePicker(save, onTyped) else Roulette(save, onTyped)
+        BuilderState.EmptyForGood -> Text("Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.")
         is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // When the mark cannot be read, the editor stays: the rules still refuse a change after seen.
             if ((current.seen as? SeenState.Loaded)?.open == null) {

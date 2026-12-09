@@ -21,7 +21,9 @@ import java.time.Instant
 private sealed interface RecipientState {
     data object Loading : RecipientState
     data object Error : RecipientState
-    data object Locked : RecipientState
+
+    /** Nothing to read: not open yet, or open with nothing stored; [isEmpty] once the server marked it empty. */
+    data class Locked(val isEmpty: Boolean) : RecipientState
 
     /** The type is drawn but the builder has not filled it yet. */
     data object Waiting : RecipientState
@@ -42,8 +44,9 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
             when (val result = fetchSurprise(calendarId, dayId)) {
                 is SurpriseResult.Ready ->
                     if (result.surprise.isFilled) RecipientState.Ready(result.surprise) else RecipientState.Waiting
-                // The rules deny a day with nothing stored, so it reads as locked.
-                SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked
+                // The rules deny a day with nothing stored, so it reads as locked;
+                // a day the server judged at its midnight has emptyAt.
+                SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked(isDayEmpty(calendarId, dayId))
             }
         } catch (e: FirebaseFirestoreException) {
             Log.w("RecipientDay", "Could not read surprise $dayId", e)
@@ -62,14 +65,7 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
     when (val current = state) {
         RecipientState.Loading -> Text("Abriendo…")
         RecipientState.Error -> Text("No se pudo abrir la sorpresa. Inténtalo de nuevo.")
-        RecipientState.Locked -> Text(
-            // The phone's clock only picks the wording; the server decided the lock.
-            if (unlockAt.isAfter(Instant.now())) {
-                "Todavía no. Esta sorpresa aún está cerrada."
-            } else {
-                "Aquí todavía no hay sorpresa. Vuelve más tarde."
-            },
-        )
+        is RecipientState.Locked -> Text(closedDayText(unlockAt, Instant.now(), current.isEmpty))
         RecipientState.Waiting -> Text("Tu sorpresa aún se está preparando. Vuelve más tarde.")
         is RecipientState.Ready -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SurpriseContent(current.surprise, canSave = true)
@@ -83,6 +79,18 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
             }
         }
     }
+}
+
+/**
+ * What the recipient reads on a day with no surprise to show. A day the server
+ * marked empty ([isEmpty], "ese día queda vacío para siempre", 29) says so,
+ * whatever the phone's clock; otherwise the phone's clock only picks the
+ * wording, since the server decided the lock.
+ */
+internal fun closedDayText(unlockAt: Instant, now: Instant, isEmpty: Boolean): String = when {
+    isEmpty -> "Este día quedó vacío."
+    unlockAt.isAfter(now) -> "Todavía no. Esta sorpresa aún está cerrada."
+    else -> "Aquí todavía no hay sorpresa. Vuelve más tarde."
 }
 
 /**

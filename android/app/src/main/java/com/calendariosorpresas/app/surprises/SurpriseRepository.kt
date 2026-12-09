@@ -97,6 +97,14 @@ suspend fun fetchSurprise(calendarId: String, dayId: String): SurpriseResult {
 }
 
 /**
+ * Whether the server marked the day empty for good: its `unlockAt` passed with
+ * no surprise, and `days/{dayId}.emptyAt` is set (only the server writes it).
+ * Both members may read the day. Throws [FirebaseFirestoreException].
+ */
+suspend fun isDayEmpty(calendarId: String, dayId: String): Boolean =
+    calendarRef(calendarId).collection("days").document(dayId).get().await().getTimestamp("emptyAt") != null
+
+/**
  * Stores the type of a day, drawn by the roulette or picked by hand on a
  * special day, with the day's [unlockAt], and adds the day to the grid when
  * it is not there yet. "Lo que sale es ley": a type already stored wins, so a
