@@ -279,9 +279,18 @@ internal fun showsEditor(seen: Boolean, closed: Boolean): Boolean = !seen && !cl
 internal fun canSaveSurprise(type: SurpriseType, body: String, hasDeadline: Boolean): Boolean =
     (type.hasMedia || body.isNotBlank()) && (type.deadlineField == null || hasDeadline)
 
-/** Why «Guardar» waits, under it (board Armar-Mensaje): only an empty message says so. */
-internal fun saveHint(type: SurpriseType, body: String): String? =
-    if (type == SurpriseType.MESSAGE && body.isBlank()) "Sin mensaje no se puede guardar." else null
+/**
+ * The line under «Guardar» (board Armar-Mensaje): why an empty message waits,
+ * or, while what the day holds as stored ([stored]) still shows nothing, what
+ * happens if day [dayNumber] arrives so. The board's «…y te suma una X» is left
+ * out: a grace month costs no X, and the phone cannot know it beforehand (the
+ * user: «Sí, déjala así»).
+ */
+internal fun saveHint(type: SurpriseType, body: String, dayNumber: Int?, stored: Boolean): String? = when {
+    type == SurpriseType.MESSAGE && body.isBlank() -> "Sin mensaje no se puede guardar."
+    !stored && dayNumber != null -> "Si el $dayNumber llega sin sorpresa, el día queda vacío."
+    else -> null
+}
 
 /** The special day's line over the types (board Armar-Especial), with the day's number. */
 internal fun specialDayPrompt(dayNumber: Int): String = "El $dayNumber es un día especial: tú eliges el tipo de sorpresa."
@@ -449,6 +458,9 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
     var deadline by rememberSaveable(calendarId, dayId) { mutableStateOf((surprise.expiresAt ?: surprise.dueAt)?.toEpochMilli()) }
     var status by remember { mutableStateOf(SaveStatus.Idle) }
     val deadlineField = type.deadlineField
+    // What the day holds as stored: files are saved as they upload, the text on «Guardar».
+    var savedBody by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.body) }
+    val stored = surprise.copy(body = savedBody, media = media, photos = photos).isFilled
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
@@ -517,6 +529,7 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
                 scope.launch {
                     status = try {
                         saveSurpriseText(calendarId, dayId, title.trim(), body.trim(), dated)
+                        savedBody = body.trim()
                         SaveStatus.Saved
                     } catch (e: FirebaseFirestoreException) {
                         Log.w("SurpriseEditor", "Could not save surprise $dayId", e)
@@ -527,7 +540,7 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
             when (status) {
                 SaveStatus.Saved -> EditorStatus("Guardado.", failed = false)
                 SaveStatus.Failed -> EditorStatus("No se pudo guardar. Inténtalo de nuevo.", failed = true)
-                SaveStatus.Idle, SaveStatus.Saving -> saveHint(type, body)?.let { hint ->
+                SaveStatus.Idle, SaveStatus.Saving -> saveHint(type, body, dayId.toIntOrNull(), stored)?.let { hint ->
                     Text(
                         text = hint,
                         style = MaterialTheme.typography.bodySmall,

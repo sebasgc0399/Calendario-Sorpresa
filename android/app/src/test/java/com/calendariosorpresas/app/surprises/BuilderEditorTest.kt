@@ -34,9 +34,24 @@ class BuilderEditorTest {
 
     @Test
     fun anEmptyMessageSaysWhyItCannotBeSaved() {
-        assertEquals("Sin mensaje no se puede guardar.", saveHint(SurpriseType.MESSAGE, body = " "))
-        assertNull(saveHint(SurpriseType.MESSAGE, body = "Hola"))
-        assertNull(saveHint(SurpriseType.PHOTO, body = ""))
+        assertEquals("Sin mensaje no se puede guardar.", saveHint(SurpriseType.MESSAGE, body = " ", dayNumber = 13, stored = false))
+        assertEquals("Sin mensaje no se puede guardar.", saveHint(SurpriseType.MESSAGE, body = "", dayNumber = 13, stored = true))
+    }
+
+    @Test
+    fun aDayThatStillHoldsNothingSaysItWillBeLeftEmpty() {
+        // The board's «…y te suma una X.» is left out: a grace month costs none (the user: «Sí, déjala así»).
+        val empty = "Si el 13 llega sin sorpresa, el día queda vacío."
+        assertEquals(empty, saveHint(SurpriseType.MESSAGE, body = "Hola", dayNumber = 13, stored = false))
+        assertEquals(empty, saveHint(SurpriseType.PHOTO, body = "", dayNumber = 13, stored = false))
+        assertEquals(empty, saveHint(SurpriseType.VOUCHER, body = "Una cena", dayNumber = 13, stored = false))
+        assertEquals("Si el 1 llega sin sorpresa, el día queda vacío.", saveHint(SurpriseType.AUDIO, body = "", dayNumber = 1, stored = false))
+    }
+
+    @Test
+    fun aDayAlreadyFilledSaysNothingUnderGuardar() {
+        assertNull(saveHint(SurpriseType.MESSAGE, body = "Hola", dayNumber = 13, stored = true))
+        assertNull(saveHint(SurpriseType.PHOTO, body = "", dayNumber = 13, stored = true))
     }
 
     @Test
