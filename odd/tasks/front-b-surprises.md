@@ -13,7 +13,20 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug`, `:app:testD
 - **S5** Requirement 1: when a day is opened, the builder learns "que diga que ya lo ha visto". The recipient reacts "igual que WhatsApp": "se podrá responder con cualquier emoji o mensaje de cierto número de caracteres" (16). A text reply has "máximo 200 / Mínimo 100" characters (23); the minimum is still to be confirmed with the partner. This front writes the "seen" mark and the reactions; the notices to the builder belong to front C.
 - **S6** AI, verbatim from `CLAUDE.md`: "1. Ideas for empty days, in the background, with Claude Opus 5.5 (`claude-opus-5-5`): while the builder fills the month, a function prepares the 5 quick messages (requirement 10) for each empty day and stores them in Firestore, so they are ready when the day is tapped." and "3. During the roulette spin, with Claude Sonnet 5.5 (`claude-sonnet-5-5`) without thinking: the result is decided when the wheel starts, the request goes out then, and the ideas stream in as the wheel stops." Constraints, verbatim: "Never for the roulette draw (random: "lo que sale es ley"), the lock or the midnight opening, or photos, videos and audio. The function checks that the caller is the builder of that calendar and caps requests per user per day; only the occasion, type, date and the builder's hints go to Anthropic." The key is in Secret Manager, set by the user.
 - **S7** The lock: "the recipient reads a surprise only when `request.time >= unlockAt`, with the server clock". Media in Storage stays behind the same lock: `storage.rules` reads the surprise's `unlockAt` from Firestore.
-- **S8** Data contract shared with front C (parent decision): the recipient writes `calendars/{calendarId}/opens/{dayId}` with `seenAt` (server timestamp) when it opens a day, and adds `reaction` (`emoji` or `text`, with `at`) to that document. Only the calendar's recipient writes it, only from the surprise's `unlockAt`; both members read it. Front C's Cloud Functions trigger on its create ("seen") and update (reaction).
+- **S8** Data contract shared with front C (parent decision): the recipient writes `calendars/{calendarId}/opens/{dayId}` with `seenAt` (server timestamp) when it opens a day, and adds `reaction` (`emoji` or `text`, with `at`) to that document. Only the calendar's recipient writes it, only from the surprise's `unlockAt`; both members read it. Front C's Cloud Functions trigger on its create ("seen") and update (reaction). The `reaction` part is replaced by S10 (see T4).
+- **S9** Ticket #4, answer 30, verbatim from `CLAUDE.md`: "**30** [the 100-character minimum]: "no se puede responder solo con emoji, debe tener más del 60% de texto." Interpretation: a reply cannot be emoji only; more than 60% of it is text. The 100-200 limits (23) stand."
+- **S10** Ticket #4, answer 31, verbatim: "**31** [one reaction or a conversation]: "una conversación con varios mensajes". Interpretation: each opened day holds a thread of messages between the two."
+- **S11** Ticket #4, answer 33, verbatim: "**33** [photos per day]: "varias" (a mini album per day)."
+- **S12** Ticket #4, answer 35, verbatim: "**35** [vouchers]: "Tiene fecha de vencimiento, depende del creador" (the builder sets the expiry date)."
+- **S13** Ticket #5, answer 46, verbatim: "**46** [who writes in the day's conversation]: "los dos"."
+- **S14** Ticket #5, answer 47, verbatim: "**47** [the 100-character minimum in the conversation]: "B". Only the first reply needs it. Later messages are free, with more than 60% text (30)."
+- **S15** Ticket #5, answer 48, verbatim: "**48** [how long the conversation stays open]: "solo eso día" (only that day)." Parent's reading: from the day's `unlockAt` until the next local midnight, and only once the recipient has opened the day.
+- **S16** Ticket #5, answer 49, verbatim: "**49** [how many photos per day]: "límite de 15"."
+- **S17** Ticket #5, answer 50, verbatim: "**50** [a warning before a voucher expires]: "B" (no warning)."
+- **S18** Ticket #5, answer 51, verbatim: "**51** [the deadline for a challenge]: "El plazo lo pone el creador". She did not say what happens when it is missed."
+- **S19** Ticket #5, answer 52, verbatim: "**52** [the 5 quick replies]: "creador y receptor pueden utilizarlos. / No voy a decir todo, coopere". Both can use them. The developer writes them." With requirement 10: "sí, la app tendrá 5 respuestas/mensajes rápidas."
+- **S20** Ticket #5, answer 53, verbatim: "**53** [downloading photos and videos]: "existen las dos opciones, dejarlas solo en la app o descargarlas". Interpretation: they stay in the app, and the recipient can also download them."
+- **S21** Front A's contract (parent): `calendars/{id}/days/{dayId}.emptyAt` is a timestamp that only the server sets when a day's `unlockAt` passed with no surprise. That day is empty for good.
 
 ## Tasks
 
@@ -22,10 +35,22 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug`, `:app:testD
 | T1 | S2, S5, S7, S8 | delegated (writer B; three parallel fronts) | done; rules deploy and `check:lock` pending the user's OK | `5e2183f` (rules + `check-lock.mjs`), `2b78445` (roulette and message), `eed48da` (seen mark and reactions); `assembleDebug` green at `2b78445` and `eed48da`; `node --check scripts/check-lock.mjs` OK (L3); verifier advisories: `2e3f872` (rules + `check-lock.mjs` + README), `6f68550` (app), `assembleDebug` green (L4) |
 | T2 | S2, S3, S4, S7 | delegated (writer B) | done; rules and Storage deploy, seed and `check:lock` pending the user (L5) | `bb1256c` (rules + Storage rules + checks + seed), `bb45439` (media upload and playback), `3247d3a` (merge of `main` at `a056867`), `1cb75a0` (voucher and proof); `assembleDebug` green at each; `node --check` on the three scripts OK (L5); verifier correction batch: see L6 |
 | T3 | S6 | delegated (writer B) | open; needs the user's secret and a deploy OK | |
+| T4 | S5, S9, S10, S13, S14, S15 | delegated (writer B, overnight) | open | |
+| T5 | S19 | delegated (writer B, overnight) | open | |
+| T6 | S11, S16 | delegated (writer B, overnight) | open | |
+| T7 | S12, S17, S18 | delegated (writer B, overnight) | open | |
+| T8 | S20 | delegated (writer B, overnight) | open | |
+| T9 | S21 | delegated (writer B, overnight) | open | |
 
 - **T1**: end to end with a written message: the builder taps an empty day, the roulette decides the type when it starts spinning (on special days the builder picks it), the builder writes and saves; the recipient opens it, the "seen" mark is written and the recipient reacts with an emoji or a 100-200 character text. Changes `firestore.rules`: independent verifier and an extended `check-lock.mjs`.
 - **T2**: the other five types: photo, video, audio (Storage, compression, length limits, `storage.rules` behind the lock), voucher redemption by the builder, challenge proof.
 - **T3**: `functions/` (JavaScript ESM, like `scripts/`) with AI points 1 and 3.
+- **T4**: the day's conversation replaces the reaction: both write, only during that day (from `unlockAt` to the next local midnight) and only once the recipient has opened it; the recipient's first reply has 100 to 200 characters; every message has more than 60% text. Rules: members only, the window by `request.time`, author pinned to `request.auth.uid`, sizes, immutable. `noticeReaction` becomes a notice of a new message to the other member.
+- **T5**: the 5 quick messages, in one place in the code: the builder fills a written-message surprise with one, and both use them in the conversation.
+- **T6**: a photo surprise holds 1 to 15 photos: model, rules (list size, each path under the day's folder) and viewer. The freeze of a seen surprise still applies.
+- **T7**: the builder sets a voucher's expiry date and a challenge's deadline; no warning before expiry.
+- **T8**: the recipient saves an opened photo or video to the phone's gallery (MediaStore).
+- **T9**: the recipient's dialog shows a day with `emptyAt` as empty for good ("Este día quedó vacío").
 
 ## Log
 
@@ -77,3 +102,4 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug`, `:app:testD
   - Seam found, outside this batch's surfaces: with create-only surprise files, a second `npm run seed` is refused when it uploads the test photo again to the same `seed-photo.png`. The first seed on the new bucket works. Proposed fix in `scripts/seed.mjs`: skip the upload when `getMetadata` finds the file (the bytes never change). Waits for the parent's OK on that surface.
   - Checks: `node --check` OK on `check-lock.mjs`, `seed.mjs`, `cloud.mjs`; `oxlint scripts` exit 0; `./gradlew :app:assembleDebug` BUILD SUCCESSFUL. Not run (cloud, the parent's): deploy, seed, `check:lock`.
   - Seam fixed with the parent's OK on `scripts/seed.mjs`: the seed uploads a test photo only when `getMetadata` reports `storage/object-not-found`; any other error still fails the seed.
+- **L7** (2026-12-08) Overnight run of writer B (the user asleep; decisions the documents do not settle are logged as "Decided overnight"). Merge of `main` at `bf6fcc9` in `4c4c1c2` (T2 already merged, the Storage `resource == null` fix, front C's palettes, notices, FCM IDs and `functions/`): no conflicts; `assembleDebug` and `testDebugUnitTest` green before the commit. Specs S9-S21 added from `CLAUDE.md` (answers 30, 31, 33, 35, 46-53) and front A's `emptyAt` contract; tasks T4-T9 added. Front A, in its own branch tonight, adds `mayOpenDay` to the surprise read rule, `!owesDebt(...)` to the `opens` create and denies surprise writes to a debtor: this front keeps those rules' names and lines in place so the merge stays simple.
