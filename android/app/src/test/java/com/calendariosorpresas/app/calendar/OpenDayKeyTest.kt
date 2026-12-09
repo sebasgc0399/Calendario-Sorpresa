@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 /** The open day survives a configuration change as its ids, and is found again among the loaded days. */
 class OpenDayKeyTest {
@@ -37,6 +38,32 @@ class OpenDayKeyTest {
         val key = OpenDayKey(calendarId = "christmas-2026", dayId = "10", isBuilder = false)
 
         assertEquals(tenth, findOpenDay(key, mapOf("christmas-2026" to listOf(tenth))))
+    }
+
+    private val christmas = Calendar(
+        id = "christmas-2026",
+        title = "Navidad",
+        occasion = "navidad",
+        builderUid = "ana",
+        recipientUid = "beto",
+        targetDate = Instant.parse("2026-12-24T05:00:00Z"),
+        timeZone = ZoneId.of("America/Bogota"),
+        palette = null,
+    )
+
+    @Test
+    fun `a passing error keeps the open day it showed, and loading finds nowhere to look`() {
+        val key = OpenDayKey(calendarId = "christmas-2026", dayId = "10", isBuilder = true)
+        val shown = listOf(LoadedCalendar(christmas, listOf(tenth)))
+
+        // Loaded: the day is found among the shown calendars, as before.
+        assertEquals(tenth, openDayCalendars(ready = shown, beforeError = null)?.let { findOpenDay(key, it) })
+        // An error after that: the calendars shown before it still hold the day, so the dialog stays.
+        assertEquals(tenth, openDayCalendars(ready = null, beforeError = shown)?.let { findOpenDay(key, it) })
+        // What is loaded wins over what an error kept.
+        assertNull(openDayCalendars(ready = emptyList(), beforeError = shown)?.let { findOpenDay(key, it) })
+        // Loading, or an error with nothing shown before it: nowhere to look yet.
+        assertNull(openDayCalendars(ready = null, beforeError = null))
     }
 
     @Test

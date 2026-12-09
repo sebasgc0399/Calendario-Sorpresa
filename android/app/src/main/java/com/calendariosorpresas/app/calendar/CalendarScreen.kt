@@ -164,7 +164,9 @@ private val weekdays = listOf(
 
 private sealed interface ScreenState {
     data object Loading : ScreenState
-    data object Error : ScreenState
+
+    /** The calendars could not load; [before]: what was shown until then, which an open day keeps showing. */
+    data class Error(val before: Ready?) : ScreenState
 
     /**
      * At most one calendar per role: the one [currentAt] picks. [all]: every
@@ -208,6 +210,16 @@ internal fun decodeOpenDay(saved: String): OpenDayKey? {
 internal fun findOpenDay(key: OpenDayKey, daysByCalendar: Map<String, List<CalendarDay>>): CalendarDay? =
     daysByCalendar[key.calendarId]?.firstOrNull { it.id == key.dayId }
 
+/**
+ * Where the open day is looked for ([findOpenDay]), by calendar id: the calendars [ready] shows;
+ * while an error passes, those shown before it ([beforeError]), so the dialog keeps the day it
+ * showed, with its draft; null while loading.
+ */
+internal fun openDayCalendars(
+    ready: Collection<LoadedCalendar>?,
+    beforeError: Collection<LoadedCalendar>?,
+): Map<String, List<CalendarDay>>? = (ready ?: beforeError)?.associate { it.calendar.id to it.days }
+
 /** Home for a signed-in user: the month grid of the calendar they build or open. */
 @Composable
 fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
@@ -246,17 +258,22 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             }
         } catch (e: FirebaseFirestoreException) {
             Log.w("CalendarScreen", "Could not load the calendars", e)
-            state = ScreenState.Error
+            state = ScreenState.Error(before = state as? ScreenState.Ready)
         }
     }
 
     val shown = (state as? ScreenState.Ready)?.shown.orEmpty()
     val openKey = openDayKey?.let(::decodeOpenDay)
     val openDay = openKey?.let { key ->
-        findOpenDay(key, shown.values.associate { it.calendar.id to it.days })
+        openDayCalendars(
+            ready = (state as? ScreenState.Ready)?.shown?.values,
+            beforeError = (state as? ScreenState.Error)?.before?.shown?.values,
+        )
+            ?.let { findOpenDay(key, it) }
             ?.let { OpenDay(key.calendarId, it, key.isBuilder) }
     }
-    // Once the calendars are in, a saved day that is gone closes quietly; never while loading.
+    // Once the calendars are in, a saved day that is gone closes quietly; never while
+    // loading, nor while an error passes (the day shown before it stays, with its draft).
     val openDayGone = openDayKey != null && openDay == null && state is ScreenState.Ready
     LaunchedEffect(openDayGone) { if (openDayGone) openDayKey = null }
     // Opening is the daily ritual, so it comes first when the user has both.
@@ -459,7 +476,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 if ((state as? ScreenState.Ready)?.provisional == true) UpdatingHint()
                 when (state) {
                     ScreenState.Loading -> Status("Cargando…")
-                    ScreenState.Error -> Status("No se pudo cargar el calendario.")
+                    is ScreenState.Error -> Status("No se pudo cargar el calendario.")
                     is ScreenState.Ready -> if (role == null || current == null) {
                         // The only call site of pairing: once paired, reload to create and show the calendars.
                         CoupleSetup(
