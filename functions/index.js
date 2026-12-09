@@ -1,26 +1,28 @@
 // Cloud Functions of Calendario de Sorpresas.
 //
-// Push notices for the builder, sent when the recipient writes
-// calendars/{calendarId}/opens/{dayId} (front B's contract):
-//   - create: the recipient saw the surprise of that day ("seen");
-//   - update of `reaction`: the recipient reacted with an emoji or a text.
-// The rules already decide who may write opens/, so these only read and send.
+// Push notices between the two members (front B's contract):
+//   - create of calendars/{calendarId}/opens/{dayId}: the recipient saw the
+//     surprise of that day ("seen"), sent to the builder;
+//   - create of calendars/{calendarId}/opens/{dayId}/messages/{messageId}: a new
+//     message in the day's conversation, sent to the member who did not write it.
+// The rules already decide who may write there, so these only read and send.
 // They send data-only messages to the Firebase Installation IDs in
-// users/{builderUid}.fcmIds; the app builds the notification itself, and shows
-// it only while that same user is signed in on the phone.
+// users/{uid}.fcmIds; the app builds the notification itself, and shows it only
+// while that same user is signed in on the phone.
 import { initializeApp } from 'firebase-admin/app'
 import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 import { getMessaging } from 'firebase-admin/messaging'
 import * as logger from 'firebase-functions/logger'
 import { setGlobalOptions } from 'firebase-functions/v2'
-import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore'
+import { onDocumentCreated } from 'firebase-functions/v2/firestore'
 
 initializeApp()
 // Two people use the app: a few instances are plenty and bound the cost.
 setGlobalOptions({ maxInstances: 5 })
 
 const OPENS_PATH = 'calendars/{calendarId}/opens/{dayId}'
-// A text reaction has 100 to 200 characters; the notice shows its start.
+const MESSAGES_PATH = 'calendars/{calendarId}/opens/{dayId}/messages/{messageId}'
+// A message has up to 1000 characters; the notice shows its start.
 const PREVIEW_LENGTH = 80
 // FCM says these IDs will never work again, so they leave the user's list.
 const GONE_ID_ERRORS = new Set(['messaging/installation-id-not-registered'])
@@ -33,33 +35,53 @@ export const noticeSeen = onDocumentCreated(OPENS_PATH, async (event) => {
   }))
 })
 
-export const noticeReaction = onDocumentUpdated(OPENS_PATH, async (event) => {
-  const before = event.data?.before.data()?.reaction
-  const after = event.data?.after.data()?.reaction
-  // Only a new reaction or a changed one: a write that keeps the same emoji or
-  // text (only `at` moves) is not news.
-  if (!after || (before && before.emoji === after.emoji && before.text === after.text)) return
+// Replaces noticeReaction: the emoji or text reaction on opens/{dayId} gave way
+// to the day's conversation. Messages are never changed, so only a create is news.
+export const noticeMessage = onDocumentCreated(MESSAGES_PATH, async (event) => {
+  const message = event.data?.data()
+  if (!message) return
   const { calendarId, dayId } = event.params
-  await notifyBuilder(calendarId, dayId, 'reaction', (number) => ({
-    title: `Reaccionó a tu sorpresa del día ${number}`,
-    body: after.emoji ?? preview(after.text ?? ''),
-  }))
+  await notifyMember(
+    calendarId,
+    dayId,
+    'message',
+    (calendar) => otherMember(calendar, message.authorUid),
+    (number) => ({
+      title: `Nuevo mensaje del día ${number}`,
+      body: preview(message.text ?? ''),
+    }),
+  )
 })
 
-/**
- * Sends one notice about a day to the calendar's builder. [describe] gets the
- * day number and returns the title and the body (null for the calendar title).
- */
+/** The member of the calendar who is not [uid], or null when [uid] is neither. */
+function otherMember(calendar, uid) {
+  const builderUid = calendar.get('builderUid')
+  const recipientUid = calendar.get('recipientUid')
+  if (uid === builderUid) return recipientUid
+  if (uid === recipientUid) return builderUid
+  return null
+}
+
+/** Sends one notice about a day to the calendar's builder; see notifyMember. */
 async function notifyBuilder(calendarId, dayId, kind, describe) {
+  await notifyMember(calendarId, dayId, kind, (calendar) => calendar.get('builderUid'), describe)
+}
+
+/**
+ * Sends one notice about a day to the member [pickUid] chooses from the
+ * calendar document. [describe] gets the day number and returns the title and
+ * the body (null for the calendar title).
+ */
+async function notifyMember(calendarId, dayId, kind, pickUid, describe) {
   const db = getFirestore()
   const calendarRef = db.doc(`calendars/${calendarId}`)
   const [calendar, day] = await Promise.all([calendarRef.get(), calendarRef.collection('days').doc(dayId).get()])
-  const builderUid = calendar.get('builderUid')
-  if (!builderUid) {
-    logger.warn('No builder to notify', { calendarId, dayId, kind })
+  const uid = calendar.exists ? pickUid(calendar) : null
+  if (!uid) {
+    logger.warn('Nobody to notify', { calendarId, dayId, kind })
     return
   }
-  const userRef = db.doc(`users/${builderUid}`)
+  const userRef = db.doc(`users/${uid}`)
   const fids = (await userRef.get()).get('fcmIds') ?? []
   if (fids.length === 0) return
 
@@ -70,7 +92,7 @@ async function notifyBuilder(calendarId, dayId, kind, describe) {
     fids,
     // Data only, all strings: the app turns it into its own notification.
     data: {
-      uid: builderUid,
+      uid,
       kind,
       calendarId,
       dayId,
@@ -87,7 +109,7 @@ async function notifyBuilder(calendarId, dayId, kind, describe) {
   logger.info('Notice sent', { calendarId, dayId, kind, sent: response.successCount, failed: response.failureCount, removed: gone.length })
 }
 
-/** The first characters of a text reaction, cut between whole characters. */
+/** The first characters of a message, cut between whole characters. */
 function preview(text) {
   const characters = [...new Intl.Segmenter('es', { granularity: 'grapheme' }).segment(text)].map(({ segment }) => segment)
   return characters.length <= PREVIEW_LENGTH ? text : `${characters.slice(0, PREVIEW_LENGTH - 1).join('').trimEnd()}…`
