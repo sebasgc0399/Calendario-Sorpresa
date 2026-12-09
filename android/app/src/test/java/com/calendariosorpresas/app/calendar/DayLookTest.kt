@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.calendar
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -42,29 +43,31 @@ class DayLookTest {
     }
 
     @Test
-    fun `the builder's days are never locked, so one not open yet is outlined without a lock`() {
-        assertEquals(DayLook(DayTone.MUTED, outlined = true), look(24, isBuilder = true))
-        assertEquals(DayLook(DayTone.ACCENT, outlined = true), look(24, isBuilder = true, special = true))
+    fun `the builder's days are never locked - before their fills are read they wait faint, without a lock`() {
+        (1..31).forEach { number -> assertFalse("day $number", look(number, isBuilder = true).lock) }
+        assertEquals(DayLook(DayTone.FAINT), look(24, isBuilder = true))
+        assertEquals(DayLook(DayTone.FAINT), look(24, isBuilder = true, special = true))
     }
 
     @Test
     fun `an opened day is its number in ink, gold on a special day`() {
         assertEquals(DayLook(DayTone.INK), look(4))
         assertEquals(DayLook(DayTone.ACCENT), look(4, special = true))
-        assertEquals(DayLook(DayTone.INK), look(4, isBuilder = true))
+        // The builder's opened days take their look from their fills (CalendarFillTest).
+        assertEquals(DayLook(DayTone.FAINT), look(4, isBuilder = true))
     }
 
     @Test
-    fun `today is its number in primary with the pencil circle, in both roles`() {
+    fun `today is its number in primary with the pencil circle, which the builder's grid keeps while its fill loads`() {
         val circled = DayLook(DayTone.PRIMARY, overlay = DayOverlay.TODAY_CIRCLE)
         assertEquals(circled, look(9))
         assertEquals(circled, look(9, special = true))
-        assertEquals(circled, look(9, isBuilder = true))
+        assertEquals(DayLook(DayTone.FAINT, overlay = DayOverlay.TODAY_CIRCLE), look(9, isBuilder = true))
     }
 
     @Test
     fun `an empty day is a muted number under the pencil X, today included`() {
-        val crossed = DayLook(DayTone.MUTED, overlay = DayOverlay.X)
+        val crossed = DayLook(DayTone.MUTED, overlay = DayOverlay.X, empty = true)
         assertEquals(crossed, look(7, emptyAt = emptied))
         assertEquals(crossed, look(9, emptyAt = emptied))
         assertEquals(crossed, look(7, isBuilder = true, emptyAt = emptied))
@@ -72,8 +75,8 @@ class DayLookTest {
 
     @Test
     fun `an empty day of a grace month keeps its muted number and gets no X`() {
-        assertEquals(DayLook(DayTone.MUTED), look(7, emptyAt = emptied, grace = true))
-        assertEquals(DayLook(DayTone.MUTED), look(7, isBuilder = true, emptyAt = emptied, grace = true))
+        assertEquals(DayLook(DayTone.MUTED, empty = true), look(7, emptyAt = emptied, grace = true))
+        assertEquals(DayLook(DayTone.MUTED, empty = true), look(7, isBuilder = true, emptyAt = emptied, grace = true))
     }
 
     @Test
@@ -92,7 +95,7 @@ class DayLookTest {
 
     @Test
     fun `a special day loses its gold once left empty or blocked by the debt`() {
-        assertEquals(DayLook(DayTone.MUTED, overlay = DayOverlay.X), look(4, special = true, emptyAt = emptied))
+        assertEquals(DayLook(DayTone.MUTED, overlay = DayOverlay.X, empty = true), look(4, special = true, emptyAt = emptied))
         assertEquals(DayLook(DayTone.PRIMARY, lock = true, tinted = true), look(4, special = true, blocked = true))
     }
 
