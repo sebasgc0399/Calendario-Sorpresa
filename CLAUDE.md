@@ -242,8 +242,10 @@ The user chooses the stack: propose changes, never make them on your own.
      the date, the special day and the builder's hints. It stores them in
      Firestore, readable only by that builder. Each line is written in the
      sender's own register (tú or usted) and checked on the server to be
-     sendable (more than 60% text, answer 30). The fixed lines in
-     `QuickMessages.kt` are the fallback when the AI fails or the cap is hit.
+     sendable (more than 60% text, answer 30). When the AI fails or the cap
+     is hit, the person sees no suggestions and writes their own: the fixed
+     lines in `QuickMessages.kt` go (answer 60, "No son respuestas que
+     daríamos nosotros"; the user, 2026-12-09: "Déjalo así").
      The AI suggests; the message itself is written by the person.
   2. The rescue before midnight: the 18-19 h reminder (answer 40) reads the
      same stored ideas; it makes no call of its own.
@@ -260,15 +262,17 @@ The user chooses the stack: propose changes, never make them on your own.
      with placeholders (and puts them back in the reply) and removes emails,
      phone numbers, links and numbers of six or more digits (accounts,
      cards); only the message being answered goes, never the history, and the
-     function does not log it.
+     function does not log it. Model: Claude Opus 5.5 at effort low, for speed;
+     measure its latency on the first real request.
 
   The builder's hints: a "pistas" field in the account sheet (likes, inside
   jokes, places, tú or usted). Never for the roulette draw (random: "lo que
   sale es ley"), the lock or the midnight opening, or photos, videos and
   audio. The function checks that the caller is a member of that calendar
   (its builder for points 1 and 3, either one for point 4) and caps requests
-  per user per day. Measure the two models on a real 5-ideas request before
-  tuning speed.
+  per user per day: 100 prepared days, 40 "Otras ideas" and 60 quick-reply
+  requests (approved 2026-12-09, with 5 lines per type). Measure the two
+  models on a real 5-ideas request before tuning speed.
 
   Sexual content, added 2026-12-09. The user: "sobre cosas eroticas o subidas
   de tono, o sexuales no se, tambien, para evitar respuestas de antropic
@@ -289,10 +293,11 @@ The user chooses the stack: propose changes, never make them on your own.
   3. After the call: a skip flag, `stop_reason: "refusal"`, or a suggestion
      that sounds like an assistant ("lo siento", "no puedo", "como IA") is
      discarded.
-  When a layer stops point 4, the person sees no suggestions and writes their
-  own: the fixed lines read oddly after such a message. Points 1 and 3 fall
-  back as they already do (the fixed lines, the error line). Nobody ever sees
-  a lecture. The list misses innuendo; layers 2 and 3 cover it.
+  When a layer stops a point, the person sees no suggestions and writes their
+  own; "Otras ideas" shows its error line. Nobody ever sees a lecture. The
+  list misses innuendo; layers 2 and 3 cover it. Words with an everyday
+  meaning in Colombia (coger, polvo, caliente, chimba, paja, mamada) stay out
+  of the list (approved 2026-12-09); layers 2 and 3 catch their sexual use.
 - No emulators: development, the seed and the lock check run against the cloud
   project.
 - Build: Android Studio 2026.1 is installed with its JDK 21 (`jbr`) and the

@@ -129,7 +129,7 @@ function anthropic(options) {
 
 /**
  * Runs an AI call. An Anthropic failure reaches the app as "unavailable" (its
- * error line or its fixed lines), logged by its status alone.
+ * error line, or no suggestions), logged by its status alone.
  */
 async function aiCall(point, call) {
   try {
@@ -199,7 +199,7 @@ export const prepareIdeas = onCall({ ...CALLABLE, timeoutSeconds: 300 }, async (
       // once the basis changes (new hints), every type is written again.
       const kept = ideas.exists && !ideas.get('basis') ? typesFrom(ideas, 'otherIdeas') : {}
       // Stored even when nothing came back (skipped or declined), so the day
-      // is not asked again until its basis changes; the app shows its fixed lines.
+      // is not asked again until its basis changes; the app shows no suggestions.
       await ideas.ref.set({ basis, preparedAt: FieldValue.serverTimestamp(), types: { ...Object.fromEntries(fresh), ...kept } })
       return { dayId: day.id, empty: lines === null }
     }),
