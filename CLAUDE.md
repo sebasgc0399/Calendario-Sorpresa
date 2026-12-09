@@ -167,9 +167,41 @@ album).
 - **55** [who chooses sound or silence at midnight]: "B". Each one decides on
   their own phone. This replaces 41.
 
-Still open:
-- What happens when a challenge misses its deadline (51).
-- Empty days in the album (57).
+### Ticket #6 answers (2026-12-09)
+
+Her answers to questions 58-65 and to 51, 56 and 57, left open in Ticket #5,
+verbatim, with each question in brackets.
+
+- **58** [a calendar created less than 15 days before its month, or with the
+  month already started: do its empty days add X?]: "A". The first month is a
+  grace month: its empty days add no X.
+- **59** [a day opened late, for example because of a debt: can its
+  conversation still be answered?]: "B". No: a day opened late can no longer
+  be answered.
+- **60** [the 5 quick replies the developer wrote]: "No son respuestas que
+  daríamos nosotros". The user: "las respuesta 60, ya lo solucionamos
+  nosotros". The developer's five lines are not used.
+- **61** [a voucher not yet expired, or a challenge still within its deadline,
+  when its month moves to the album]: "B". The month closes everything: no
+  redeeming and no proof from the album.
+- **62** [a very soft roulette spin]: "B". It counts anyway: whatever comes
+  out.
+- **63** [one vibration, with no touch, when a special day's gold circle is
+  drawn]: "A". Yes. This overrides the developer's answer to Video Studio of
+  the same day (no vibration on the circle).
+- **64** [the dark palettes Negro, Verde, Gris and Rojo]: "A". They stay as
+  they are.
+- **65** [new phrases on the canvas, such as "A la tercera, se paga", "Tú lo
+  armas", "A TIEMPO" and "FUERA DE PLAZO"]: "me parecen bien".
+- **51** [proof that arrives after a challenge's deadline]: "B". It is no
+  longer accepted.
+- **56** [the month's big countdown on top and the next ones small below]:
+  "B". Only the month's countdown.
+- **57** [empty days in the album]: "A". They show with their ✕ and say whose
+  X it was.
+
+Nothing of hers is open. The developer sets `debtAmount` from the console
+(S19 of `odd/tasks/front-a-calendar.md`).
 
 ## Stack
 
