@@ -3,23 +3,39 @@ package com.calendariosorpresas.app.ui.almanac
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -42,15 +58,38 @@ private val RingShadow = Color.Black.copy(alpha = 0.35f)
 /** The most the band's label grows with the phone's font size. */
 private const val BAND_LABEL_MAX_SCALE = 1.3f
 
+/** The sheet's room around its content. */
+private val SheetPadding = PaddingValues(start = 18.dp, top = 8.dp, end = 18.dp, bottom = 14.dp)
+
+/**
+ * The pad's top sheet at the daily ritual (ritual SPEC, "The tear"), holding
+ * [content]: it [lift]s on its binding, tears along [tear]'s edge once lifted,
+ * and [fall]s turning as its [alpha] fades. The three are read while drawing.
+ */
+class TornSheet(
+    val tear: Tear,
+    val lift: () -> Float,
+    val fall: () -> Float,
+    val alpha: () -> Float,
+    val content: @Composable () -> Unit,
+)
+
 /**
  * The almanac's sheet (board "Main", "Cuenta regresiva"): the band with its two
  * rings and [label] ("ALMANAQUE 2026"), the strip of torn pages under it, and
  * the sheet holding [content], with two more pages showing below. Its tones
  * follow the palette on screen ([LocalPalette]). The band and the strip are
- * drawing only: give [modifier] the sheet's semantics.
+ * drawing only: give [modifier] the sheet's semantics. At the daily ritual the
+ * [torn] sheet lies on top and falls away; it crosses what lies below, so give
+ * [modifier] a `zIndex` above it.
  */
 @Composable
-fun AlmanacSheet(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun AlmanacSheet(
+    label: String,
+    modifier: Modifier = Modifier,
+    torn: TornSheet? = null,
+    content: @Composable () -> Unit,
+) {
     val tones = LocalPalette.current.almanac
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
@@ -94,10 +133,65 @@ fun AlmanacSheet(label: String, modifier: Modifier = Modifier, content: @Composa
                     drawRect(tones.pageFar, Offset(0f, 4.dp.toPx()), size)
                     drawRect(tones.pageNear, Offset(0f, 2.dp.toPx()), size)
                 }
-                .background(tones.sheet)
-                .padding(start = 18.dp, top = 8.dp, end = 18.dp, bottom = 14.dp),
+                .background(tones.sheet),
         ) {
-            content()
+            Box(modifier = Modifier.padding(SheetPadding)) { content() }
+            torn?.let { TornPage(it, tones.sheet, Modifier.matchParentSize()) }
         }
+    }
+}
+
+/**
+ * The torn sheet: hinged at its top edge, with the camera 390 dp away so the
+ * paper comes toward the person as it lifts, and its shape cast 3 dp lower in
+ * ink, unblurred (`Modifier.blur` does nothing below API 31).
+ */
+@Composable
+private fun TornPage(torn: TornSheet, paper: Color, modifier: Modifier) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val edge = remember(torn.tear) { TornEdgeShape(torn.tear) }
+    // Whole while it lifts (T1); torn along its edge from the fall on (T2).
+    val isTorn by remember(torn) { derivedStateOf { torn.lift() >= 1f } }
+    val shape = if (isTorn) edge else RectangleShape
+    Box(
+        modifier = modifier
+            .clearAndSetSemantics {}
+            .graphicsLayer {
+                transformOrigin = TransformOrigin(0.5f, 0f)
+                cameraDistance = RitualTiming.CAMERA_DP.dp.toPx() / 72f
+                rotationX = RitualTiming.LIFT_DEGREES * torn.lift()
+                rotationZ = torn.tear.sign * RitualTiming.TURN_DEGREES * torn.fall()
+                translationY = RitualTiming.FALL_DP.dp.toPx() * torn.fall()
+                alpha = torn.alpha()
+            }
+            .drawBehind {
+                val lift = torn.lift()
+                if (lift > 0f) {
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    translate(top = RitualTiming.SHADOW_DP.dp.toPx() * lift) {
+                        drawOutline(outline, ink, alpha = RitualTiming.SHADOW_ALPHA * lift)
+                    }
+                }
+            }
+            .clip(shape)
+            .background(paper)
+            .padding(SheetPadding),
+    ) {
+        torn.content()
+    }
+}
+
+/** The sheet with [tear]'s edge across its top: x as a share of the width, the depth in dp. */
+private class TornEdgeShape(private val tear: Tear) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val path = Path()
+        tear.edge.forEachIndexed { i, (x, depth) ->
+            val y = depth * density.density
+            if (i == 0) path.moveTo(0f, y) else path.lineTo(x * size.width, y)
+        }
+        path.lineTo(size.width, size.height)
+        path.lineTo(0f, size.height)
+        path.close()
+        return Outline.Generic(path)
     }
 }

@@ -1,5 +1,8 @@
 package com.calendariosorpresas.app.ui.almanac
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -60,10 +63,18 @@ fun NotebookCard(modifier: Modifier = Modifier, content: @Composable ColumnScope
 /**
  * «Las X» on the notebook: both members' X, a count above zero in the
  * palette's primary, and the rule in a line ("A la tercera, se paga", answer
- * 65). A screen reader hears the counts and the rule in one sentence.
+ * 65). A screen reader hears the counts and the rule in one sentence. While a
+ * new X is still being drawn, its count shows [mineShown] or [theirsShown],
+ * the value before it, and fades to the new one once it lands (x-lapiz §3).
  */
 @Composable
-fun XCard(mine: Long, theirs: Long, modifier: Modifier = Modifier) {
+fun XCard(
+    mine: Long,
+    theirs: Long,
+    modifier: Modifier = Modifier,
+    mineShown: Long = mine,
+    theirsShown: Long = theirs,
+) {
     val palette = LocalPalette.current
     NotebookCard(
         modifier = modifier.clearAndSetSemantics {
@@ -76,8 +87,8 @@ fun XCard(mine: Long, theirs: Long, modifier: Modifier = Modifier) {
             color = palette.muted,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            XCount(who = "Tú", count = mine, modifier = Modifier.weight(1f))
-            XCount(who = "Tu pareja", count = theirs, modifier = Modifier.weight(1f))
+            XCount(who = "Tú", count = mineShown, modifier = Modifier.weight(1f))
+            XCount(who = "Tu pareja", count = theirsShown, modifier = Modifier.weight(1f))
         }
         Text(
             text = "A la tercera, se paga",
@@ -90,12 +101,13 @@ fun XCard(mine: Long, theirs: Long, modifier: Modifier = Modifier) {
 /**
  * One member's X. A count above zero is in primary; on the dark palettes,
  * whose primary is nearly as light as their ink (1.1 to 1.7:1), it is also
- * circled in pencil, so it does not rest on color alone.
+ * circled in pencil, so it does not rest on color alone. A new count fades in
+ * over 150 ms, linear (x-lapiz §3).
  */
 @Composable
 private fun XCount(who: String, count: Long, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    val circled = count > 0 && LocalPalette.current.isDark
+    val dark = LocalPalette.current.isDark
     val circle = rememberPencilPaths(PencilAsset.TODAY_CIRCLE)
     val pen = remember { PencilPen() }
     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = modifier) {
@@ -105,19 +117,24 @@ private fun XCount(who: String, count: Long, modifier: Modifier) {
             color = colors.onSurface,
             modifier = Modifier.alignByBaseline(),
         )
-        Text(
-            text = "$count",
-            style = AlmanacType.xCount,
-            color = if (count > 0) colors.primary else colors.onSurface,
-            modifier = Modifier
-                .alignByBaseline()
-                .drawBehind {
-                    if (!circled) return@drawBehind
+        Crossfade(
+            targetState = count,
+            animationSpec = tween(COUNT_FADE_MS, easing = LinearEasing),
+            modifier = Modifier.alignByBaseline(),
+            label = "x-count",
+        ) { shown ->
+            Text(
+                text = "$shown",
+                style = AlmanacType.xCount,
+                color = if (shown > 0) colors.primary else colors.onSurface,
+                modifier = Modifier.drawBehind {
+                    if (shown <= 0 || !dark) return@drawBehind
                     // Around the number, past its 24-high line, without moving the notebook's rules.
                     val side = 7.dp.toPx()
                     val edge = 1.dp.toPx()
                     inset(-side, -edge, -side, -edge) { pen.draw(this, circle, colors.primary, 0.92f) { 1f } }
                 },
-        )
+            )
+        }
     }
 }
