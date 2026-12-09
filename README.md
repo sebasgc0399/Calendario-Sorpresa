@@ -186,8 +186,9 @@ zone of the machine that runs it, counting down to the 24th:
   date began 30 minutes ago: the builder writes that missing day at its own
   midnight, but not to open a year later, nor (after its midnight) to open
   later within the hour, nor already marked empty; saves the calendar's colors,
-  but cannot move its `targetDate` or change its `timeZone`, nor delete the
-  calendar.
+  but cannot move its `targetDate`, change its `timeZone` or remove its scratch
+  mark; the recipient, its other member, cannot delete it. Last of the run, the
+  builder can neither mark the test calendar scratch nor delete it.
   Run `npm run seed` right before: the midnight job adds X to the test accounts
   for the test days left empty, a debtor can neither fill nor open a day, and
   the seed settles their debts.
@@ -202,12 +203,12 @@ The seen mark, conversation and type checks leave their writes on the test calen
 as described above, and the debt checks leave the recipient's payment account on
 the test couple (a new one each run). The pairing checks write two couples and
 delete them at the end; the empty-day checks delete the surprise they write.
-The rules deny deleting a calendar or a day, so each run leaves two calendars
-titled "check:lock" in the test couple (the one the creation checks write, and
-the new-day checks' scratch calendar with its one day). The app lists them
-under "Álbum" once their month ends. The run ends with one `LEFT  calendars/<id>`
-line per calendar it wrote; delete those calendars, with their days, from the
-Firebase console when they get in the way.
+The two calendars a run writes in the test couple (the one the creation checks
+write, and the new-day checks' calendar with its one day) carry `scratch: true`:
+the app and the midnight job ignore them, and their builder deletes them, days
+first, when their section ends, even if a check throws. Those deletes are checks
+too. A calendar the run could not delete gets a `LEFT  calendars/<id>` line at
+the end; delete it, with its days, from the Firebase console.
 
 Deploy the rules before seeding: the seed and the app need the `couples` rules,
 and the seed's test photos need the Storage rules.
@@ -220,7 +221,7 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 | Path                               | Fields                                                                                        | Who reads                                 |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
 | `couples/{id}`                     | memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt; the ledger (below)          | both members; the invitee                 |
-| `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette    | both members                              |
+| `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette, scratch | both members                        |
 | `calendars/{id}/days/{dayId}`      | number, unlockAt; emptyAt (server only)                                                       | both members, always (the grid)           |
 | `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body; optional media, redeemedAt                                       | builder always; recipient from `unlockAt` |
 | `calendars/{id}/opens/{dayId}`     | seenAt                                                                                        | both members                              |
@@ -271,7 +272,10 @@ must read every day, while the surprise content stays locked.
   has passed on the server clock, or once the day has `emptyAt`; only the
   server sets `emptyAt`. A surprise's own `unlockAt` must be its day's, and
   once the day has opened nobody deletes its surprise. Nobody deletes a
-  calendar either. The builder cannot choose that deadline: a stored day
+  calendar either, except a scratch one (`scratch: true`, check:lock's): the
+  mark is set only when the calendar is created and never changes, the app and
+  the midnight job ignore such a calendar, and only its builder deletes it and
+  its days. The builder cannot choose that deadline: a stored day
   can be neither changed nor deleted, a new day must open at local midnight of
   its date (read from the calendar's `targetDate`, within an hour for a daylight
   saving change, and in the past when it is written after that midnight), and a
@@ -304,6 +308,9 @@ must read every day, while the surprise content stays locked.
   calendar was created. Each day's `unlockAt` is local midnight of its date in
   that zone; the app falls back to the phone's zone when the field is missing.
 - `palette`: the id of the colors the builder picked (front C).
+- `scratch`: `true` only on the calendars `npm run check:lock` writes, set when
+  the calendar is created and frozen after. The app and the midnight job skip
+  such a calendar, and only its builder may delete it and its days.
 - `dayId`: the two-digit day number, `01` to `31`. The grid shows every day of the
   month, even one without a day document.
 - `type` is one of `message`, `photo`, `video`, `voucher`, `audio` or

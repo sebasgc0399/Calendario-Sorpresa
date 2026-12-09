@@ -4,7 +4,7 @@ rules_version = '2';
 //   couples/{coupleId}                       memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt,
 //                                            payAccounts, debtAmount, xCounts, debts   (the ledger of the third X)
 //   calendars/{calendarId}                   occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId,
-//                                            optional timeZone, palette
+//                                            optional timeZone, palette, scratch (check:lock's calendars)
 //   calendars/{calendarId}/days/{dayId}      number, unlockAt   (what the grid needs); emptyAt, set by the server
 //   calendars/{calendarId}/surprises/{dayId} unlockAt, type, title, body   (what is behind each day)
 //   calendars/{calendarId}/opens/{dayId}     seenAt   (the "seen" mark)
@@ -169,7 +169,8 @@ service cloud.firestore {
       }
 
       // A builder creates a calendar only for their partner: coupleId must name
-      // their complete couple with the recipient.
+      // their complete couple with the recipient. A calendar may be born with
+      // scratch: true (check:lock's; the app never sets it), and only then.
       allow create: if signedIn()
         && request.resource.data.builderUid == request.auth.uid
         && request.resource.data.memberUids == [request.auth.uid, request.resource.data.recipientUid]
@@ -179,7 +180,8 @@ service cloud.firestore {
       // nor its couple. A calendar written before couples existed has no coupleId
       // yet; the seed adds it when it writes that calendar again. Its dates are
       // frozen too: the midnight job finds the days through targetDate, and a
-      // new day's opening is checked against it (days, below).
+      // new day's opening is checked against it (days, below). The scratch mark
+      // is frozen as well: nobody adds it to a real calendar, nor removes it.
       allow update: if signedIn()
         && resource.data.builderUid == request.auth.uid
         && request.resource.data.builderUid == resource.data.builderUid
@@ -187,18 +189,26 @@ service cloud.firestore {
         && request.resource.data.memberUids == resource.data.memberUids
         && (!('coupleId' in resource.data) || request.resource.data.coupleId == resource.data.coupleId)
         && request.resource.data.targetDate == resource.data.targetDate
-        && (!('timeZone' in resource.data) || request.resource.data.get('timeZone', null) == resource.data.timeZone);
+        && (!('timeZone' in resource.data) || request.resource.data.get('timeZone', null) == resource.data.timeZone)
+        && request.resource.data.get('scratch', null) == resource.data.get('scratch', null);
 
-      // Nobody deletes a calendar (the app never does): a builder who could
-      // delete one could write it again with another targetDate, and move the
-      // deadlines of its days with it.
+      // Only a scratch calendar is deleted, by its builder: check:lock's, which
+      // the app and the midnight job ignore, so deleting it moves no real
+      // deadline. Any other calendar stays (the app never deletes one): a builder
+      // who could delete it could write it again with another targetDate, and
+      // move the deadlines of its days with it.
+      allow delete: if signedIn()
+        && resource.data.builderUid == request.auth.uid
+        && resource.data.get('scratch', false) == true;
 
       // emptyAt (answer 29): only the server sets it, when the day's unlockAt
       // passed with no surprise (functions/emptyDays.js); the day stays empty for
       // good. unlockAt is the deadline the job and mayFillDay judge, so its
       // builder cannot choose it: a new day opens at its own midnight, and a
       // stored day can be neither changed nor deleted (the app never moves or
-      // deletes a day).
+      // deletes a day). The one exception: the builder of a scratch calendar
+      // (check:lock's, which the app and the job ignore) deletes its days, before
+      // the calendar itself, whose data this rule reads.
       match /days/{dayId} {
         function changedKeys() {
           return request.resource.data.diff(resource.data).affectedKeys();
@@ -242,6 +252,7 @@ service cloud.firestore {
         // A rewrite with the same values (the seed, or a repair racing another
         // phone) changes nothing and passes; any change is refused.
         allow update: if isBuilder(calendarId) && changedKeys().size() == 0;
+        allow delete: if isBuilder(calendarId) && calendarData(calendarId).get('scratch', false) == true;
       }
 
       // The lock: the recipient reads a surprise only from its unlockAt, measured

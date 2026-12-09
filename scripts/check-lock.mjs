@@ -1,10 +1,11 @@
 // Checks the security rules against the cloud Firestore with the test accounts:
 // the date lock, the "seen" mark, the day's conversation, the surprise type,
 // pairing, that clients cannot write the X, the debts or the debt's amount, that
-// a builder can create a calendar only for their partner and nobody deletes one,
-// that only its owner reads and writes users/{uid}, that a day is filled before
-// its midnight or never, that its builder cannot choose that midnight, and that a
-// surprise opens with its day and cannot be deleted once that day has opened.
+// a builder can create a calendar only for their partner and delete only a
+// scratch one, that only its owner reads and writes users/{uid}, that a day is
+// filled before its midnight or never, that its builder cannot choose that
+// midnight, and that a surprise opens with its day and cannot be deleted once
+// that day has opened.
 // Run `npm run seed` right before: it settles the test accounts' debts, which the
 // midnight job adds for the empty test days. Exits with 1 if any check fails.
 // The recipient's payment account stays on the test couple, a new one each run.
@@ -15,15 +16,15 @@
 // ends a test photo day's photo list as the seed wrote it. The pairing checks
 // write two couples and delete them at the end. The push ID checks write back
 // the IDs they read from the recipient's users/{uid}. The empty-day checks delete
-// the surprise they write. The rules deny deleting a calendar, so each run leaves
-// two calendars titled "check:lock" in the test couple: the one the creation
-// checks write, and the scratch calendar of the new-day checks, with one day
-// document under it (the rules deny deleting a day too). The app shows them in
-// the test accounts' album once their month ends; the run ends with one LEFT line
-// per calendar it wrote, with its id, to remove it from the Firebase console
-// (with its days) when they get in the way. The Storage section at the end reads the test
-// photos the seed put in Storage, which follow the same lock, and adds and
-// deletes one spare file.
+// the surprise they write. The two calendars a run writes in the test couple, the
+// one the creation checks write and the one the new-day checks write with one day
+// document under it, are scratch calendars (scratch: true): the app and the
+// midnight job ignore them, and the rules let only their builder delete them. Each
+// is deleted, days first, when its section ends, even if a check throws; the run
+// ends with one LEFT line per calendar it could not delete, to remove from the
+// Firebase console with its days. The Storage section reads the test photos the
+// seed put in Storage, which follow the same lock, and adds and deletes one spare
+// file. Last, the builder can neither mark the test calendar scratch nor delete it.
 import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
 import {
@@ -100,13 +101,45 @@ async function deleteIfAllowed(ref) {
   }
 }
 
-// The calendars this run wrote. The rules deny deleting a calendar, so the run
-// ends by printing their ids, to remove them from the Firebase console.
+// The calendars this run writes, each with the test account that built it. They
+// are all scratch calendars, which only their builder may delete:
+// deleteScratchCalendars deletes the ones written so far, and leftCalendars keeps
+// the ids it could not delete, printed at the end.
+const scratchCalendars = []
 const leftCalendars = []
+const ROLE = { TEST_BUILDER: 'the builder', TEST_RECIPIENT: 'the recipient' }
 
-async function createCalendar(ref, data) {
+// Only a write the rules allow gets here, so the signed-in user is the builder.
+async function createCalendar(ref, data, account) {
   await setDoc(ref, data)
-  leftCalendars.push(ref.id)
+  scratchCalendars.push({ ref, account, uid: auth.currentUser.uid })
+}
+
+// As each calendar's builder: its days first (the rules for a day read its
+// calendar), then the calendar. Recorded as checks; a calendar whose days or
+// itself could not be deleted stays, and goes to leftCalendars.
+async function deleteScratchCalendars() {
+  for (const { ref, account, uid } of scratchCalendars.splice(0)) {
+    const who = ROLE[account]
+    try {
+      if (auth.currentUser?.uid !== uid) await signInAs(auth, account)
+      const days = await getDocs(collection(ref, 'days'))
+      if (!days.empty) {
+        await expectWrite(
+          `${who} deletes the days of a scratch calendar they built`,
+          () => Promise.all(days.docs.map((day) => deleteDoc(day.ref))),
+          'allowed',
+        )
+      }
+      if (days.empty || results.at(-1).ok) {
+        await expectWrite(`${who} deletes a scratch calendar they built`, () => deleteDoc(ref), 'allowed')
+      }
+      if (!results.at(-1).ok) leftCalendars.push(ref.id)
+    } catch (error) {
+      results.push({ label: `${who} deletes a scratch calendar they built (${error.code ?? error.message})`, ok: false })
+      leftCalendars.push(ref.id)
+    }
+  }
 }
 
 const userRef = (uid) => doc(db, 'users', uid)
@@ -564,8 +597,8 @@ try {
     'denied',
   )
 
-  // Creation: the test recipient builds calendars for the test builder. The one
-  // the rules allow stays: nobody deletes a calendar.
+  // Creation: the test recipient builds scratch calendars for the test builder.
+  // The one the rules allow is deleted in the finally below.
   const calendarFor = (recipient, coupleId) => ({
     occasion: 'christmas',
     title: 'check:lock',
@@ -574,10 +607,11 @@ try {
     recipientUid: recipient,
     memberUids: [recipientUid, recipient],
     ...(coupleId ? { coupleId } : {}),
+    scratch: true,
   })
   async function expectCreate(label, data, expected) {
-    // A denied creation that went through is left too, so it is listed with the rest.
-    await expectWrite(label, () => createCalendar(doc(collection(db, 'calendars')), data), expected)
+    // A denied creation that went through is deleted too, with the rest.
+    await expectWrite(label, () => createCalendar(doc(collection(db, 'calendars')), data, 'TEST_RECIPIENT'), expected)
   }
   await expectCreate('the recipient cannot create a calendar without a couple', calendarFor(builderUid), 'denied')
   await expectCreate('the recipient cannot create a calendar for someone else', calendarFor('not-a-partner', TEST_COUPLE_ID), 'denied')
@@ -589,7 +623,9 @@ try {
   )
   await expectCreate('the recipient creates a calendar for their partner', calendarFor(builderUid, TEST_COUPLE_ID), 'allowed')
 } finally {
-  // Cleanup, even when a check above throws: the inviter deletes the invitations.
+  // Cleanup, even when a check above throws: the recipient deletes the scratch
+  // calendars they built, and the inviter deletes the invitations.
+  await deleteScratchCalendars()
   await signInAs(auth, 'TEST_BUILDER')
   await deleteIfAllowed(pending)
   await deleteIfAllowed(forged)
@@ -728,10 +764,10 @@ try {
 
 // A new day opens at its own midnight (firestore.rules, opensAtItsMidnight), so
 // a day written late, or with a later date, cannot give its builder more time;
-// and the calendar's dates, which the midnight job reads, are frozen, and nobody
-// deletes a calendar. As the test builder, on a scratch calendar whose date T
-// began 30 minutes ago. It stays, with its day document: the rules deny
-// deleting either one.
+// and the calendar's dates, which the midnight job reads, are frozen, and so is
+// its scratch mark. As the test builder, on a scratch calendar whose date T began
+// 30 minutes ago; the test recipient, its other member, cannot delete it. Its
+// builder deletes it, with its day document, in the finally below.
 // The rules' reading of a targetDate, local midnight of its date T: before noon
 // UTC, T is its UTC date; from noon on, the next one.
 function localDayOf(millis) {
@@ -754,7 +790,8 @@ try {
       recipientUid,
       memberUids: [builderUid, recipientUid],
       coupleId: TEST_COUPLE_ID,
-    }),
+      scratch: true,
+    }, 'TEST_BUILDER'),
     'allowed',
   )
   if (!results.at(-1).ok) throw new Error('the scratch calendar for the new-day checks could not be created')
@@ -790,10 +827,16 @@ try {
     'denied',
   )
   await expectWrite("the builder cannot change a calendar's time zone", () => updateDoc(scratch, { timeZone: 'Europe/Madrid' }), 'denied')
-  await expectWrite('the builder cannot delete a calendar', () => deleteDoc(scratch), 'denied')
+  await expectWrite('the builder cannot remove the scratch mark of a calendar', () => updateDoc(scratch, { scratch: deleteField() }), 'denied')
+  await signInAs(auth, 'TEST_RECIPIENT')
+  await expectWrite('the recipient cannot delete a scratch calendar they do not build', () => deleteDoc(scratch), 'denied')
 } catch (error) {
   // The checks above already recorded the failed creation; the rest of the run goes on.
   skipped.push(`the new-day and calendar-date checks: ${error.message}`)
+} finally {
+  // Cleanup, even when a check above throws: the builder deletes the scratch
+  // calendar and its day.
+  await deleteScratchCalendars()
 }
 
 // Storage: a day's files follow the same lock (storage.rules). The seed puts a
@@ -840,9 +883,19 @@ if (lockedPhoto) {
   skipped.push('the Storage lock before a date: no test photo day is still locked')
 }
 
+// As the test builder, last: a calendar that is not scratch can be neither marked
+// scratch nor deleted. Last, because the checks above read the test calendar; if
+// a denial ever let these through, `npm run seed` writes the calendar back
+// without the mark (its days and surprises stay).
+if (auth.currentUser?.uid !== builderUid) await signInAs(auth, 'TEST_BUILDER')
+await expectWrite('the builder cannot mark a calendar that is not scratch as scratch', () => updateDoc(doc(db, calendarPath), { scratch: true }), 'denied')
+await expectWrite('the builder cannot delete a calendar that is not scratch', () => deleteDoc(doc(db, calendarPath)), 'denied')
+
 for (const { label, ok } of results) console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`)
 for (const label of skipped) console.log(`SKIP  ${label}`)
 if (!openDay || !lockedDay) console.log('SKIP  the seeded dates leave no open or no locked day to compare')
-for (const id of leftCalendars) console.log(`LEFT  calendars/${id} (the rules deny deleting it: remove it from the Firebase console)`)
+for (const id of leftCalendars) {
+  console.log(`LEFT  calendars/${id} (a scratch calendar check:lock could not delete: delete it, with its days, from the Firebase console)`)
+}
 await deleteApp(app)
 process.exitCode = results.every(({ ok }) => ok) ? 0 : 1
