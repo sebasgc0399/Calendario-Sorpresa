@@ -91,14 +91,16 @@ zone of the machine that runs it, counting down to the 24th:
   recipient. Days 1 to 24 hold a test surprise; days 25 to 29 are empty, for the
   builder to fill. Days 1 and 24 hold a test photo (a small PNG in Storage)
   instead of a written message. Day 22 holds a voucher lasting until the end of
-  2027 and day 23 a challenge due by December 30. Days 30 and 31 hold the two
-  vouchers check:lock redeems, which must be open and seen: they open early, on
-  December 1 (a surprise's own `unlockAt` may come before its day's), day 30's
-  expired on December 2 and day 31's lasts until the end of 2027. Each test
-  surprise of a day still ahead is
+  2027 and day 23 a challenge due by December 30. Days 30 and 31 hold two more
+  vouchers for check:lock's redemption probes: day 30's expires when day 31
+  opens, and day 31's lasts until the end of 2027. Every test surprise opens at
+  its day's `unlockAt` (the rules require it), so those probes wait for the
+  vouchers' days (22, 30 and 31) and skip before them. Each test surprise of a
+  day still ahead is
   deleted and written again, because the rules keep a stored type and freeze a
   seen surprise. Only a missing day is written: the rules let no builder move
-  or delete a stored day, and give no day a surprise after its midnight, so a
+  or delete a stored day, give no day a surprise after its midnight, and let no
+  builder delete a surprise once its day has opened, so a
   day already past keeps the surprise it got on an earlier run, if any. The
   calendars' `targetDate` and `timeZone` are frozen too: run the seed from a
   machine in the zone of its first run.
@@ -137,18 +139,21 @@ zone of the machine that runs it, counting down to the 24th:
 - The surprise type: on a day the recipient has not seen, the builder can write
   the stored type again but cannot change it. On a seen day, the builder cannot
   change the title (the freeze).
-- Photos, on a test photo day not seen yet: the builder puts 15 photos in its
-  list, but not 16, not an empty list, not the same photo twice, not a photo of
-  another day or another calendar, and not something that is not a path; the
-  last write puts back the test photo. A day of another type takes no photos.
-- Deadlines, on the test voucher and challenge not seen yet: the builder sets
-  `expiresAt` (voucher) and `dueAt` (challenge) a month after the day opens,
-  but not before it opens nor as text, and writes the seed's value back; a
-  message day takes neither. Redeeming: the recipient marks the open test
-  vouchers seen if needed; the builder cannot redeem the expired one (day 30),
-  and redeems the one not expired (day 31) once per seed, then is denied a second
-  time. After December 30 and 31 the seed can no longer write them again, and
-  the second redemption only gets the denial.
+- Photos, on a test photo day still ahead and not seen: the builder puts 15
+  photos in its list, but not 16, not an empty list, not the same photo twice,
+  not a photo of another day or another calendar, and not something that is not
+  a path; the last write puts back the test photo. A day of another type takes
+  no photos. After December 24 no test photo day is ahead, and that part skips.
+- Deadlines, on the test voucher and challenge of days still ahead: the builder
+  sets `expiresAt` (voucher) and `dueAt` (challenge) a month after the day
+  opens, but not before it opens nor as text, and writes the seed's value back;
+  a message day takes neither. Redeeming, once a test voucher's day has opened
+  (SKIP before December 22, with that reason: a voucher opens with its day): the
+  recipient marks it seen if needed, and the builder redeems a voucher not
+  expired, once, then is denied a second time; from December 31 the builder
+  cannot redeem day 30's, already expired (a voucher that expires within a day
+  is kept unredeemed for that probe). The seed cannot write a voucher again once
+  its day has passed, so a redeemed one only gets the denial.
 - Pairing: a member reads their couple but cannot add a third member; the
   invitee finds the invitations to their email with the app's query; an
   invitation cannot claim another email as its sender; nobody else reads or
@@ -157,26 +162,32 @@ zone of the machine that runs it, counting down to the 24th:
   recipient (not without a couple, not for someone else, not for themself, not
   through an invitation still waiting).
 - The debt of the third X: the recipient saves their own payment account, but
-  cannot write their own X, open a debt, or clear a debt their partner does not
-  have (SKIP when the partner has a debt, or no X to clear). An update that
-  changes nothing passes the rules whatever it names, so each probe writes
-  values that differ from the stored ones. Only the server can open a debt, and the script has no Admin SDK key, so
+  cannot write their own X, open a debt, set the debt's amount (`debtAmount`),
+  or clear a debt their partner does not have (SKIP when the partner has a
+  debt, or a stored 0 X and no debt; a partner without an X key gets one from
+  that write, a real change). An update that changes nothing passes the rules
+  whatever it names, so each probe writes values that differ from the stored
+  ones. Only the server can open a debt, and the script has no Admin SDK key, so
   the block itself (a debtor cannot open a day they have not seen, nor fill or
-  change a surprise of the calendar they build; seen days stay readable) and
-  "only the creditor clears" rest on reading the rules (`owesDebt`,
-  `mayOpenDay`, `clearsPartnerDebt`), not on a probe. The builder's surprise
-  writes above, made without a debt, are the allowed side.
+  change a surprise of the calendar they build, except to redeem a voucher;
+  seen days stay readable) and "only the creditor clears" rest on the rules
+  (`owesDebt`, `mayOpenDay`, `clearsPartnerDebt`) and on probes against the
+  local emulators, not on a cloud probe. The builder's surprise writes above,
+  made without a debt, are the allowed side.
 - Empty days: the builder rewrites an unlocked day as it is, but cannot move it
   to a later date nor delete it; nor move or delete a day still ahead; cannot
   mark a day empty (`emptyAt`), nor fill a day the midnight job left empty
   (SKIP until it has marked one). As the builder of the swapped calendar, the
-  recipient fills an empty day still ahead (deleted again at the end) but
-  cannot fill one already past.
+  recipient cannot delete a surprise whose day has opened; fills an empty day
+  still ahead, but not with a surprise that opens before its day, cannot move
+  that surprise's opening before its day, and deletes it (its day is still
+  ahead); and cannot fill a day already past.
 - New days and calendar dates, on a scratch calendar of the test builder whose
   date began 30 minutes ago: the builder writes that missing day at its own
   midnight, but not to open a year later, nor (after its midnight) to open
   later within the hour, nor already marked empty; saves the calendar's colors,
-  but cannot move its `targetDate` or change its `timeZone`.
+  but cannot move its `targetDate` or change its `timeZone`, nor delete the
+  calendar.
   Run `npm run seed` right before: the midnight job adds X to the test accounts
   for the test days left empty, a debtor can neither fill nor open a day, and
   the seed settles their debts.
@@ -189,11 +200,13 @@ deletes it. After December 24 no test photo is locked, and that part prints SKIP
 
 The seen mark, conversation and type checks leave their writes on the test calendar,
 as described above, and the debt checks leave the recipient's payment account on
-the test couple (a new one each run). The pairing and creation checks write a
-few documents and delete them at the end; the empty-day checks delete the
-surprise they write. The new-day checks delete their scratch calendar at the
-end, but its one day document stays behind, out of sight: the rules deny
-deleting a day.
+the test couple (a new one each run). The pairing checks write two couples and
+delete them at the end; the empty-day checks delete the surprise they write.
+The rules deny deleting a calendar or a day, so each run leaves two calendars
+titled "check:lock" in the test couple (the one the creation checks write, and
+the new-day checks' scratch calendar with its one day). The app lists them
+under "Álbum" once their month ends; delete them from the Firebase console when
+they get in the way.
 
 Deploy the rules before seeding: the seed and the app need the `couples` rules,
 and the seed's test photos need the Storage rules.
@@ -233,8 +246,9 @@ must read every day, while the surprise content stays locked.
   are still created.
 - The ledger of the third X (`couples`): `payAccounts` maps each member's uid to
   the account where they get paid (Nequi or an account number), and each member
-  writes only their own; `debtAmount` is the amount in pesos, set by either
-  member. `xCounts` maps each member's uid to their X as a builder, and `debts`
+  writes only their own; `debtAmount` is the amount in pesos, which only the
+  developer sets, from the Firebase console ("no lo pondré yo", answer 43): no
+  member can write it, so it cannot change while a debt is open. `xCounts` maps each member's uid to their X as a builder, and `debts`
   maps a member's uid to their open debt (`amount` and `since`). The debt opens
   at the third X with the `debtAmount` of then (null if none was set); the X
   keep adding while it is open, and every three more add the `debtAmount` of
@@ -244,20 +258,28 @@ must read every day, while the surprise content stays locked.
   one write. While a member owes ("no puede armar ni abrir, hasta pagar"), the
   rules deny them the surprise of a day they have not seen yet (no
   `opens/{dayId}`) and a new seen mark, and any create or update of a surprise
-  in the calendar they build (a voucher's redemption included); the days they
-  saw stay readable. Storage does not enforce the block: without the surprise, the
-  media path is unknown. An unpaid debt stays until it is cleared.
+  in the calendar they build, except a voucher's redemption (answer 26); the days
+  they saw stay readable. In the app, a debtor who taps a day already seen gets
+  front B's day view with its conversation (46), and the debt notice only where
+  the editor, the roulette or a surprise never opened would show. Storage does
+  not enforce the block: without the surprise, the media path is unknown. An
+  unpaid debt stays until it is cleared.
 - Empty days (`emptyAt`, answer 29): a day gets its surprise before its
-  midnight or never. The rules refuse a new surprise once the day's `unlockAt`
+  midnight or never. The rules refuse a new surprise, and any change to a
+  surprise's content (anything but a redemption), once the day's `unlockAt`
   has passed on the server clock, or once the day has `emptyAt`; only the
-  server sets `emptyAt`. The builder cannot choose that deadline: a stored day
+  server sets `emptyAt`. A surprise's own `unlockAt` must be its day's, and
+  once the day has opened nobody deletes its surprise. Nobody deletes a
+  calendar either. The builder cannot choose that deadline: a stored day
   can be neither changed nor deleted, a new day must open at local midnight of
   its date (read from the calendar's `targetDate`, within an hour for a daylight
   saving change, and in the past when it is written after that midnight), and a
   calendar's `targetDate` and `timeZone` cannot change once set.
   The Cloud Function `judgeEmptyDays` (`functions/emptyDays.js`) runs at minute
   1 of every hour. It looks at the days that unlocked in the last 48 hours, in
-  the calendars whose month is near. A day with no surprise document, without
+  the calendars whose month is near. A day with no filled surprise (none, or one
+  the roulette drew but nobody filled, by the app's `Surprise.isFilled`: a photo,
+  a video's or an audio's file, or a body that is not blank), without
   `emptyAt`, and stored before its midnight (so its builder could fill it) is
   judged in one transaction: it gets `emptyAt`, its builder gets one more X,
   and every third X opens or grows their debt. Then the recipient gets a push
@@ -300,7 +322,7 @@ must read every day, while the surprise content stays locked.
 - `photos` (photo): the Storage paths of 1 to 15 photos ("límite de 15"), in
   the order they show, each in the day's own folder and none twice (the rules
   check all three). The phone turns each photo into a JPEG of at most 2048 px.
-  The builder adds photos and takes them out until the recipient sees the day.
+  The builder adds photos and takes them out until the day opens.
 - `redeemedAt` (vouchers): the server time when the builder marked it redeemed,
   after a confirmation, and only once the recipient has seen it and before it
   expires. It is set once and never removed; both see it.
@@ -314,7 +336,8 @@ must read every day, while the surprise content stays locked.
   shows as late.
 - Once the recipient has seen a surprise (`opens/{dayId}` exists), the builder
   can only redeem it: the rules refuse any other change, and the app shows the
-  surprise as sent instead of the editor.
+  surprise as sent instead of the editor. The same holds from the day's
+  midnight, seen or not: a change to the content would fill the day late.
 - A challenge's proof is a photo or a video (at most 10 minutes) that the
   recipient sends after opening the day; it lives only in Storage (see below)
   and the builder sees it. There is no approval step yet.
@@ -345,8 +368,9 @@ The surprise's `media.path` or its `photos` list names the current files. A
 surprise file can only be created, and the builder may delete a file only when
 the surprise no longer names it (a replaced video or audio, a photo taken out). Together with the freeze of a seen surprise in
 `firestore.rules`, the file the recipient saw stays in place. The builder can
-still delete the whole surprise document; the app never does, and the seed
-relies on it to rewrite its test surprises.
+still delete the whole surprise document while its day is still ahead; the app
+never does, and the seed relies on it to rewrite its test surprises. A
+surprise's `unlockAt` is always its day's, so a file opens with its day.
 
 ## Deploy
 
