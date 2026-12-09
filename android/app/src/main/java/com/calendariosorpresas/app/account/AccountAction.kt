@@ -1,0 +1,189 @@
+package com.calendariosorpresas.app.account
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.auth.rememberSignOut
+import com.calendariosorpresas.app.couple.Ledger
+import com.calendariosorpresas.app.ui.rememberMidnightSound
+import com.calendariosorpresas.app.ui.rememberPaletteChoice
+import com.calendariosorpresas.app.ui.theme.paletteById
+import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.launch
+import java.time.YearMonth
+
+/**
+ * The calendar the person builds, for its colors (board Cuenta-Colores): its
+ * [id], its [title], and the palette shown for it now ([paletteId], the
+ * builder's last choice included).
+ */
+data class BuiltCalendar(val id: String, val title: String, val paletteId: String?)
+
+/** The sheet's own pages; the colors and the sign-out question open over it. */
+private enum class AccountPage { HOME, NOTICES }
+
+/**
+ * The header's round account button and the sheet it opens (board Cuenta-Hoja),
+ * the single entry that replaces the header's «Álbum», «Avisos» and «Salir»
+ * (L10). Put it where the header's buttons were; it shows in both roles and
+ * before pairing, so signing out is always at hand.
+ *
+ * The sheet shows who is signed in ([user]) and, once paired, the partner's
+ * email, read from the couple of [ledger]; then this phone's notices (board
+ * Cuenta-Avisos, on the sheet); the colors of the calendar the person builds,
+ * [built], when there is one (board Cuenta-Colores, a page over the sheet),
+ * shown at once through [onPaletteChange] and saved as `PaletteAction` did;
+ * the album, which [onAlbum] opens once a month is kept (null until then, when
+ * the entry only says that [albumMonth] goes there); and signing out, asked
+ * first (board Cuenta-Salir).
+ *
+ * Its state lives here, as long as the header: a palette's save and a
+ * sign-out finish even if the sheet closes. Part 2 of T8 adds «Cuenta y monto»
+ * from [ledger] and [user]'s uid, without new parameters.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountAction(
+    user: FirebaseUser,
+    ledger: Ledger?,
+    built: BuiltCalendar?,
+    onPaletteChange: (calendarId: String, paletteId: String) -> Unit,
+    albumMonth: YearMonth?,
+    onAlbum: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(AccountPage.HOME) }
+    var colorsOpen by rememberSaveable { mutableStateOf(false) }
+    var askingSignOut by rememberSaveable { mutableStateOf(false) }
+    val sound = rememberMidnightSound()
+    val signOut = rememberSignOut()
+    val colorChoice = built?.let { calendar ->
+        rememberPaletteChoice(calendar.id, calendar.paletteId) { onPaletteChange(calendar.id, it) }
+    }
+    // Read when the sheet opens, not at every start of the screen.
+    val coupleId = ledger?.coupleId
+    val partnerEmail by produceState<String?>(null, coupleId, open) {
+        if (coupleId == null) {
+            value = null
+        } else if (open) {
+            value = loadPartnerEmail(coupleId, user.email)
+        }
+    }
+
+    AccountButton(
+        onClick = {
+            sound.reload()
+            page = AccountPage.HOME
+            open = true
+        },
+        modifier = modifier,
+    )
+
+    if (open) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val scope = rememberCoroutineScope()
+        // Slides the sheet away, then closes it and runs [then].
+        val close: (then: () -> Unit) -> Unit = { then ->
+            scope.launch { sheetState.hide() }.invokeOnCompletion {
+                open = false
+                then()
+            }
+        }
+        val colors = MaterialTheme.colorScheme
+        ModalBottomSheet(
+            onDismissRequest = { open = false },
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
+            containerColor = colors.background,
+            contentColor = colors.onBackground,
+            tonalElevation = 0.dp,
+            scrimColor = accountScrim(),
+            dragHandle = null,
+        ) {
+            // On a page, back returns to the list; on the list, the sheet closes.
+            BackHandler(enabled = page != AccountPage.HOME) { page = AccountPage.HOME }
+            PaperTop(height = 14, handle = true)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                when (page) {
+                    AccountPage.HOME -> AccountHome(
+                        email = user.email,
+                        partnerEmail = partnerEmail,
+                        entries = accountEntries(builds = built != null, albumMonth = albumMonth, albumOpens = onAlbum != null),
+                        soundOn = sound.on,
+                        colors = built?.let { paletteById(it.paletteId) },
+                        albumMonth = albumMonth,
+                        onClose = { close {} },
+                        onNotices = { page = AccountPage.NOTICES },
+                        onColors = { colorsOpen = true },
+                        onAlbum = onAlbum?.let { openAlbum -> { close(openAlbum) } },
+                        onSignOut = { askingSignOut = true },
+                    )
+                    AccountPage.NOTICES -> NoticesPage(sound = sound, onBack = { page = AccountPage.HOME })
+                }
+            }
+        }
+    }
+
+    if (colorsOpen && built != null && colorChoice != null) {
+        ColorsPage(
+            calendarTitle = built.title,
+            paletteId = built.paletteId,
+            choice = colorChoice,
+            onBack = { colorsOpen = false },
+        )
+    }
+    if (askingSignOut) {
+        SignOutDialog(signOut = signOut, onCancel = { askingSignOut = false })
+    }
+}
+
+/** The header's button (board Cuenta-Hoja): a person in an inked circle, 48 dp to touch. */
+@Composable
+private fun AccountButton(onClick: () -> Unit, modifier: Modifier) {
+    val ink = MaterialTheme.colorScheme.onBackground
+    IconButton(onClick = onClick, modifier = modifier.size(48.dp)) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .border(1.5.dp, ink, CircleShape),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.account_person),
+                contentDescription = ACCOUNT_TITLE,
+                tint = ink,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
