@@ -100,7 +100,8 @@ function testSurprise(day, photoDays) {
     ...text,
     type: 'photo',
     body: `Foto de prueba del día ${day}.`,
-    media: { path: testPhotoPath(day), contentType: 'image/png' },
+    // A photo surprise lists up to 15 photos; the test one holds a single photo.
+    photos: [testPhotoPath(day)],
   }
 }
 

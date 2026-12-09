@@ -5,12 +5,13 @@
 // with 1 if any check fails.
 // The lock, mark, conversation and type writes stay on the test calendar: each
 // run marks one more unlocked day seen (until every unlocked day has a mark),
-// adds a few messages to today's conversation (messages are never deleted), and
-// rewrites the type of a surprise not yet seen with the type it already has.
-// The pairing and creation checks write a few documents
-// and delete them at the end. The push ID checks write back the IDs they read
-// from the recipient's users/{uid}. The Storage section at the end only reads:
-// the test photos the seed put in Storage follow the same lock.
+// adds a few messages to today's conversation (messages are never deleted),
+// rewrites the type of a surprise not yet seen with the type it already has, and
+// ends a test photo day's photo list as the seed wrote it. The pairing and
+// creation checks write a few documents and delete them at the end. The push ID
+// checks write back the IDs they read from the recipient's users/{uid}. The
+// Storage section at the end reads the test photos the seed put in Storage, which
+// follow the same lock, and adds and deletes one spare file.
 import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
 import {
@@ -29,7 +30,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore'
-import { getBytes, getDownloadURL, getStorage, ref as storageRef } from 'firebase/storage'
+import { deleteObject, getBytes, getDownloadURL, getStorage, ref as storageRef, uploadBytes } from 'firebase/storage'
 import {
   TEST_CALENDAR_ID,
   TEST_COUPLE_ID,
@@ -226,6 +227,46 @@ if (typedDay) {
 } else {
   skipped.push('the surprise type: no day without a seen mark is left to try')
 }
+// Photos: a photo surprise lists 1 to 15 Storage paths, each in its own day's
+// folder of its own calendar, none twice. Only on a photo day not seen yet (the
+// freeze would deny any change); the last write puts back the seed's test photo.
+let photoDay
+for (const day of withSurprise.filter((found) => TEST_PHOTO_DAYS.includes(found.data().number))) {
+  if (!(await hasMark(day))) {
+    photoDay = day
+    break
+  }
+}
+if (photoDay) {
+  const number = photoDay.data().number
+  const folder = `${calendarPath}/surprises/${photoDay.id}`
+  const paths = (count) => Array.from({ length: count }, (_, index) => `${folder}/check-lock-${index}.jpg`)
+  const otherDayId = photoDay.id === '01' ? '02' : '01'
+  const setPhotos = (label, photos, expected) =>
+    expectWrite(`the builder ${label} day ${number}`, () => updateDoc(surpriseRef(photoDay), { photos }), expected)
+  await setPhotos('puts 15 photos in', paths(15), 'allowed')
+  await setPhotos('cannot put 16 photos in', paths(16), 'denied')
+  await setPhotos('cannot leave an empty photo list in', [], 'denied')
+  await setPhotos('cannot put the same photo twice in', [paths(1)[0], paths(1)[0]], 'denied')
+  await setPhotos("cannot put another day's photo in", [`${calendarPath}/surprises/${otherDayId}/check-lock-0.jpg`], 'denied')
+  await setPhotos('cannot put a photo of another calendar in', [`calendars/another/surprises/${photoDay.id}/check-lock-0.jpg`], 'denied')
+  await setPhotos('cannot put a photo that is not a path in', [{ path: paths(1)[0] }], 'denied')
+  await setPhotos('puts back the test photo of', [testPhotoPath(number)], 'allowed')
+} else {
+  skipped.push('the photo list: every test photo day already has a seen mark')
+}
+// Only a photo surprise holds photos.
+if (typedDay) {
+  const stored = (await getDoc(surpriseRef(typedDay))).data()?.type
+  if (stored !== 'photo') {
+    await expectWrite(
+      `the builder cannot put photos in day ${typedDay.data().number} (${stored})`,
+      () => updateDoc(surpriseRef(typedDay), { photos: [`${calendarPath}/surprises/${typedDay.id}/check-lock-0.jpg`] }),
+      'denied',
+    )
+  }
+}
+
 // Once the recipient has seen a surprise, the builder may only redeem it.
 if (openDay && (await hasMark(openDay))) {
   const number = openDay.data().number
@@ -402,7 +443,8 @@ try {
 }
 
 // Storage: a day's files follow the same lock (storage.rules). The seed puts a
-// test photo behind TEST_PHOTO_DAYS; this section only reads.
+// test photo behind TEST_PHOTO_DAYS; this section reads them, and the builder
+// adds and deletes one spare file.
 async function expectDownload(label, download, expected) {
   try {
     await download()
@@ -433,6 +475,13 @@ if (lockedPhoto) {
   // As the test builder: their own file, before its date.
   await signInAs(auth, 'TEST_BUILDER')
   await expectDownload(`the builder downloads the photo of day ${number} before its date`, () => getBytes(lockedPhoto.photo), 'allowed')
+  // The photo list protects its files: the one the surprise names stays, and a
+  // new one the surprise does not name can go. (If a denial ever let the first
+  // delete through, the next `npm run seed` uploads the test photo again.)
+  await expectDownload(`the builder cannot delete the photo day ${number} lists`, () => deleteObject(lockedPhoto.photo), 'denied')
+  const spare = storageRef(storage, `${calendarPath}/surprises/${String(number).padStart(2, '0')}/check-lock-${Date.now()}.png`)
+  await expectDownload(`the builder adds another photo to day ${number}`, () => uploadBytes(spare, new Uint8Array([0]), { contentType: 'image/png' }), 'allowed')
+  await expectDownload(`the builder deletes a photo day ${number} does not list`, () => deleteObject(spare), 'allowed')
 } else {
   skipped.push('the Storage lock before a date: no test photo day is still locked')
 }

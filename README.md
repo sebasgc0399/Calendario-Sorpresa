@@ -125,6 +125,10 @@ zone of the machine that runs it, counting down to the 24th:
 - The surprise type: on a day the recipient has not seen, the builder can write
   the stored type again but cannot change it. On a seen day, the builder cannot
   change the title (the freeze).
+- Photos, on a test photo day not seen yet: the builder puts 15 photos in its
+  list, but not 16, not an empty list, not the same photo twice, not a photo of
+  another day or another calendar, and not something that is not a path; the
+  last write puts back the test photo. A day of another type takes no photos.
 - Pairing: a member reads their couple but cannot add a third member; the
   invitee finds the invitations to their email with the app's query; an
   invitation cannot claim another email as its sender; nobody else reads or
@@ -133,10 +137,11 @@ zone of the machine that runs it, counting down to the 24th:
   recipient (not without a couple, not for someone else, not for themself, not
   through an invitation still waiting).
 
-A last section checks Storage on the test photos (it only reads): the recipient
-downloads the photo of day 1, but cannot download the photo of day 24 nor get
-a download link to it before its date, and the builder downloads it. After
-December 24 no test photo is locked, and that part prints SKIP.
+A last section checks Storage on the test photos: the recipient downloads the
+photo of day 1, but cannot download the photo of day 24 nor get a download link
+to it before its date, and the builder downloads it. The builder cannot delete
+that photo (its surprise lists it), but adds a spare photo to the day and
+deletes it. After December 24 no test photo is locked, and that part prints SKIP.
 
 The seen mark, conversation and type checks leave their writes on the test calendar,
 as described above. The pairing and creation checks write a few documents and
@@ -197,12 +202,16 @@ must read every day, while the surprise content stays locked.
   builder picks it by hand. `title` and
   `body` are the written part of a message, a voucher or a challenge, and an
   optional caption for a photo, a video or an audio.
-- `media` (photo, video and audio): `path` of the file in Storage and its
+- `media` (video and audio): `path` of the file in Storage and its
   `contentType`. One file per day; a new upload gets a new name and replaces
   the old one. A video lasts 1 to 10 minutes and an audio 5 to 15 (the app
-  checks it; the limits live in `surprises/MediaLimits.kt`). The phone turns a
-  photo into a JPEG of at most 2048 px and compresses a video to H.264 MP4 at
-  720p (Media3 Transformer) before uploading it.
+  checks it; the limits live in `surprises/MediaLimits.kt`). The phone
+  compresses a video to H.264 MP4 at 720p (Media3 Transformer) before uploading
+  it. A photo surprise written before `photos` existed names its one photo here.
+- `photos` (photo): the Storage paths of 1 to 15 photos ("límite de 15"), in
+  the order they show, each in the day's own folder and none twice (the rules
+  check all three). The phone turns each photo into a JPEG of at most 2048 px.
+  The builder adds photos and takes them out until the recipient sees the day.
 - `redeemedAt` (vouchers): the server time when the builder marked it redeemed,
   after a confirmation, and only once the recipient has seen it. It is set once
   and never removed; both see it.
@@ -235,9 +244,9 @@ Files in Storage (`storage.rules`), behind the same lock as the surprise:
 
 Limits: photos up to 10 MB (JPEG, PNG or WebP), videos up to 200 MB (MP4),
 audio up to 50 MB. Files are read one by one (`get`); nobody lists a folder.
-The surprise's `media.path` names the current file. A surprise file can only be
-created, and the builder may delete a file only when `media.path` no longer
-names it (a replaced one). Together with the freeze of a seen surprise in
+The surprise's `media.path` or its `photos` list names the current files. A
+surprise file can only be created, and the builder may delete a file only when
+the surprise no longer names it (a replaced video or audio, a photo taken out). Together with the freeze of a seen surprise in
 `firestore.rules`, the file the recipient saw stays in place. The builder can
 still delete the whole surprise document; the app never does, and the seed
 relies on it to rewrite its test surprises.

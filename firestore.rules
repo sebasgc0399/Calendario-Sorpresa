@@ -120,6 +120,8 @@ service cloud.firestore {
 
       // The lock: the recipient reads a surprise only from its unlockAt, measured
       // with the server clock (request.time), never with the device clock.
+      // Besides unlockAt, type, title and body, a surprise may hold media (the
+      // file of a video or an audio), photos (a photo surprise) and redeemedAt.
       match /surprises/{dayId} {
         allow read: if isBuilder(calendarId)
           || (isMember(calendarId) && request.time >= resource.data.unlockAt);
@@ -147,7 +149,30 @@ service cloud.firestore {
               && isSeen());
         }
 
+        // A photo surprise holds 1 to 15 photos ("varias", 33; "límite de 15", 49):
+        // photos lists their Storage paths, each a file in this day's folder, none
+        // twice. Calendar ids are letters, digits and hyphens, and day ids digits,
+        // so they are safe inside the pattern. A photo surprise written before
+        // photos existed names its one photo in media.
+        function keepsPhotoRules() {
+          let photos = request.resource.data.get('photos', null);
+          let file = 'calendars/' + calendarId + '/surprises/' + dayId + '/[A-Za-z0-9_-]+[.][A-Za-z0-9]+';
+          return photos == null
+            || (request.resource.data.type == 'photo'
+              && photos is list
+              && photos.size() >= 1
+              && photos.size() <= 15
+              && photos.toSet().size() == photos.size()
+              && photos.join('|').matches(file + '([|]' + file + ')*'));
+        }
+
+        // What the builder puts in a surprise, on create and on update.
+        function keepsContentRules() {
+          return keepsPhotoRules();
+        }
+
         allow create: if isBuilder(calendarId)
+          && keepsContentRules()
           && hasKnownType()
           && !('redeemedAt' in request.resource.data);
         // "Lo que sale es ley": once a type is stored, it never changes. (On create
@@ -155,6 +180,7 @@ service cloud.firestore {
         // recipient has seen the day, the surprise is part of the album: the builder
         // may only redeem a voucher.
         allow update: if isBuilder(calendarId)
+          && keepsContentRules()
           && hasKnownType()
           && (!('type' in resource.data) || request.resource.data.type == resource.data.type)
           && keepsRedemptionRules()
