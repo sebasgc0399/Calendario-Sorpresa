@@ -71,6 +71,38 @@ private suspend fun deleteQuietly(path: String) {
     }
 }
 
+private fun proofPath(calendarId: String, dayId: String) = "calendars/$calendarId/proofs/$dayId/proof"
+
+/**
+ * The recipient's proof that a challenge was done, or null when there is none
+ * yet. The builder and, once the day opens, the recipient may read it.
+ * Throws [StorageException] for any failure but a missing file.
+ */
+suspend fun fetchProof(calendarId: String, dayId: String): SurpriseMedia? {
+    val path = proofPath(calendarId, dayId)
+    return try {
+        storageRef(path).metadata.await().contentType?.let { SurpriseMedia(path, it) }
+    } catch (e: StorageException) {
+        if (e.errorCode == StorageException.ERROR_OBJECT_NOT_FOUND) null else throw e
+    }
+}
+
+/**
+ * Uploads the recipient's proof of a challenge, replacing an earlier one. The
+ * rules take it only from the recipient, from the day's `unlockAt`, on a
+ * challenge day. Throws [StorageException].
+ */
+suspend fun uploadProof(
+    calendarId: String,
+    dayId: String,
+    file: PreparedMedia,
+    onProgress: (Float) -> Unit,
+): SurpriseMedia {
+    val path = proofPath(calendarId, dayId)
+    uploadFile(path, file, onProgress)
+    return SurpriseMedia(path, file.contentType)
+}
+
 /** The bytes of a photo. The rules refuse it to the recipient before the day opens. */
 suspend fun downloadPhoto(path: String): ByteArray = storageRef(path).getBytes(MediaLimits.PHOTO_MAX_BYTES).await()
 

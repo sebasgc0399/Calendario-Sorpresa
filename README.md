@@ -75,7 +75,7 @@ keystore that signed the build is registered in the Firebase project.
 ```sh
 npm install
 npm run seed         # pairs the test accounts; two test Christmas calendars, one per direction
-npm run check:lock   # the date lock, pairing and calendar creation, checked against the cloud
+npm run check:lock   # the date lock (Firestore and Storage), pairing and calendar creation, checked against the cloud
 npm run lint         # lints the scripts
 ```
 
@@ -184,14 +184,20 @@ must read every day, while the surprise content stays locked.
   builder picks it by hand. `title` and
   `body` are the written part of a message, a voucher or a challenge, and an
   optional caption for a photo, a video or an audio.
-- `media` (photo, video and audio): `path` of the file in Storage,
-  `contentType`, and `durationMs` for video and audio. A video lasts 1 to 10
-  minutes and an audio 5 to 15 (the app checks it); the phone
-  compresses a video to H.264 MP4 before uploading it.
-- `redeemedAt` (vouchers): the server time when the builder marked it redeemed.
-  It is set once and never removed.
+- `media` (photo, video and audio): `path` of the file in Storage and its
+  `contentType`. One file per day; a new upload gets a new name and replaces
+  the old one. A video lasts 1 to 10 minutes and an audio 5 to 15 (the app
+  checks it; the limits live in `surprises/MediaLimits.kt`). The phone turns a
+  photo into a JPEG of at most 2048 px and compresses a video to H.264 MP4 at
+  720p (Media3 Transformer) before uploading it.
+- `redeemedAt` (vouchers): the server time when the builder marked it redeemed,
+  after a confirmation. It is set once and never removed; both see it.
 - Once the recipient has seen a surprise (`opens/{dayId}` exists), the builder
-  can only redeem it: the rules refuse any other change.
+  can only redeem it: the rules refuse any other change, and the app shows the
+  surprise as sent instead of the editor.
+- A challenge's proof is a photo or a video (at most 10 minutes) that the
+  recipient sends after opening the day; it lives only in Storage (see below)
+  and the builder sees it. There is no approval step yet.
 - `opens/{dayId}` is written only by the recipient, and only from the
   surprise's `unlockAt`: `seenAt` (server time) once, when the recipient first
   opens a filled surprise, then `reaction`, an `emoji` or a `text` of 100 to

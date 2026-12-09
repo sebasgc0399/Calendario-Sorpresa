@@ -48,12 +48,22 @@ private sealed interface BuilderState {
 
     /** No type yet: the roulette, or the picker on a special day. */
     data object Empty : BuilderState
-    data class Typed(val surprise: Surprise) : BuilderState
+    data class Typed(val surprise: Surprise, val seen: SeenState) : BuilderState
+}
+
+private sealed interface SeenState {
+    data object Error : SeenState
+    data class Loaded(val open: DayOpen?) : SeenState
 }
 
 private enum class SaveStatus { Idle, Saving, Saved, Failed }
 
-/** What the builder sees in a day: the draw, the editor, and whether it was seen. */
+/**
+ * What the builder sees in a day: the draw, the editor, and whether it was
+ * seen. Once seen, the surprise is final (`firestore.rules` refuses any change
+ * but redeeming a voucher), so the editor gives way to the surprise as it was
+ * sent, with the voucher's redemption or the challenge's proof.
+ */
 @Composable
 internal fun BuilderDay(
     calendarId: String,
@@ -66,8 +76,11 @@ internal fun BuilderDay(
     LaunchedEffect(calendarId, dayId) {
         state = try {
             when (val result = fetchSurprise(calendarId, dayId)) {
-                is SurpriseResult.Ready ->
-                    if (result.surprise.type == null) BuilderState.Empty else BuilderState.Typed(result.surprise)
+                is SurpriseResult.Ready -> if (result.surprise.type == null) {
+                    BuilderState.Empty
+                } else {
+                    BuilderState.Typed(result.surprise, fetchSeen(calendarId, dayId))
+                }
                 SurpriseResult.Empty -> BuilderState.Empty
                 // The rules always let the builder read; a denial here is a failure.
                 SurpriseResult.Locked -> BuilderState.Error
@@ -81,16 +94,63 @@ internal fun BuilderDay(
     val save: suspend (SurpriseType) -> SurpriseType = { type ->
         saveSurpriseType(calendarId, dayId, dayNumber, unlockAt, type)
     }
-    val onTyped: (SurpriseType) -> Unit = { type -> state = BuilderState.Typed(Surprise(type, "", "")) }
+    // A day that was just drawn cannot have been seen yet.
+    val onTyped: (SurpriseType) -> Unit = { type ->
+        state = BuilderState.Typed(Surprise(type, "", ""), SeenState.Loaded(null))
+    }
 
     when (val current = state) {
         BuilderState.Loading -> Text("Abriendo…")
         BuilderState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
         BuilderState.Empty -> if (isSpecialDay) TypePicker(save, onTyped) else Roulette(save, onTyped)
         is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SurpriseEditor(calendarId, dayId, current.surprise)
+            // When the mark cannot be read, the editor stays: the rules still refuse a change after seen.
+            if ((current.seen as? SeenState.Loaded)?.open == null) {
+                SurpriseEditor(calendarId, dayId, current.surprise)
+            } else {
+                SeenSurprise(
+                    calendarId = calendarId,
+                    dayId = dayId,
+                    surprise = current.surprise,
+                    onRedeemed = { at ->
+                        state = current.copy(surprise = current.surprise.copy(redeemedAt = at))
+                    },
+                )
+            }
             HorizontalDivider()
-            SeenStatus(calendarId, dayId)
+            SeenStatus(current.seen)
+        }
+    }
+}
+
+private suspend fun fetchSeen(calendarId: String, dayId: String): SeenState =
+    try {
+        SeenState.Loaded(fetchOpen(calendarId, dayId))
+    } catch (e: FirebaseFirestoreException) {
+        Log.w("BuilderDay", "Could not read the seen mark of $dayId", e)
+        SeenState.Error
+    }
+
+/** A seen surprise, final: what was sent, plus the voucher's redemption or the challenge's proof. */
+@Composable
+private fun SeenSurprise(
+    calendarId: String,
+    dayId: String,
+    surprise: Surprise,
+    onRedeemed: (Instant) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Ya la vio: la sorpresa queda tal como la enviaste.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        SurpriseContent(surprise)
+        if (surprise.type == SurpriseType.VOUCHER && surprise.redeemedAt == null) {
+            RedeemVoucherButton(calendarId, dayId, onRedeemed)
+        }
+        if (surprise.type == SurpriseType.CHALLENGE) {
+            HorizontalDivider()
+            ProofView(calendarId, dayId)
         }
     }
 }
@@ -288,26 +348,10 @@ private fun mediaHint(kind: MediaKind, hasFile: Boolean): String = when (kind) {
     }
 }
 
-private sealed interface SeenState {
-    data object Loading : SeenState
-    data object Error : SeenState
-    data class Loaded(val open: DayOpen?) : SeenState
-}
-
 /** Whether the recipient has seen the day, and the reaction. */
 @Composable
-private fun SeenStatus(calendarId: String, dayId: String) {
-    var state by remember(calendarId, dayId) { mutableStateOf<SeenState>(SeenState.Loading) }
-    LaunchedEffect(calendarId, dayId) {
-        state = try {
-            SeenState.Loaded(fetchOpen(calendarId, dayId))
-        } catch (e: FirebaseFirestoreException) {
-            Log.w("SeenStatus", "Could not read the seen mark of $dayId", e)
-            SeenState.Error
-        }
-    }
-    when (val current = state) {
-        SeenState.Loading -> Unit
+private fun SeenStatus(seen: SeenState) {
+    when (val current = seen) {
         SeenState.Error -> Text("No se pudo saber si ya lo vio.")
         is SeenState.Loaded -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val open = current.open

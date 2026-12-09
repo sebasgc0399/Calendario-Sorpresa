@@ -98,8 +98,22 @@ suspend fun prepareSurpriseMedia(
     MediaKind.AUDIO -> prepareAudio(context, source)
 }
 
+/**
+ * Turns the recipient's picked or captured proof of a challenge into a JPEG
+ * photo or a compressed video of at most [MediaLimits.PROOF_VIDEO_MAX].
+ * Throws like [prepareSurpriseMedia].
+ */
+suspend fun prepareProof(context: Context, source: Uri, onProgress: (Float) -> Unit): PreparedMedia {
+    val type = withContext(Dispatchers.IO) { contentTypeOf(context, source) }.orEmpty()
+    return when {
+        type.startsWith("image/") -> preparePhoto(context, source)
+        type.startsWith("video/") -> prepareVideo(context, source, Duration.ZERO, MediaLimits.PROOF_VIDEO_MAX, onProgress)
+        else -> throw MediaRejected("La prueba debe ser una foto o un vídeo.")
+    }
+}
+
 /** A photo, at most [PHOTO_LONG_SIDE] pixels on its long side, turned upright, as JPEG. */
-internal suspend fun preparePhoto(context: Context, source: Uri): PreparedMedia = withContext(Dispatchers.IO) {
+private suspend fun preparePhoto(context: Context, source: Uri): PreparedMedia = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -142,7 +156,7 @@ private fun scaleAndRotate(bitmap: Bitmap, rotation: Int): Bitmap {
  * A video of [min] to [max], compressed to H.264 at a 720-pixel short side.
  * Shared with the challenge proof, which has no minimum.
  */
-internal suspend fun prepareVideo(
+private suspend fun prepareVideo(
     context: Context,
     source: Uri,
     min: Duration,
