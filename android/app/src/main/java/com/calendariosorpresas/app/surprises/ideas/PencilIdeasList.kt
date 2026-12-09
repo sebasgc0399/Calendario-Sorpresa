@@ -7,7 +7,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -21,6 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -78,6 +79,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
@@ -85,6 +88,7 @@ import com.calendariosorpresas.app.ui.almanac.Haptic
 import com.calendariosorpresas.app.ui.almanac.Haptics
 import com.calendariosorpresas.app.ui.almanac.PencilEasing
 import com.calendariosorpresas.app.ui.almanac.rememberHaptics
+import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
 import com.calendariosorpresas.app.ui.almanac.scaledDelay
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import kotlinx.coroutines.coroutineScope
@@ -409,8 +413,14 @@ private fun OtherIdeasLink(enabled: Boolean, underline: () -> Float, haptics: Ha
         modifier = Modifier
             .padding(start = 8.dp)
             .height(48.dp)
-            // TODO(PressVeil): ui/almanac/PressVeil (a pill 87x36) once it is merged; the plain ripple until then.
-            .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
+            // The press veil: a pill 36 dp high across the link (otras-ideas 2a).
+            .clickable(
+                interactionSource = source,
+                indication = rememberPressVeil(CircleShape, DpSize(Dp.Unspecified, 36.dp)),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(horizontal = 8.dp)
             .drawBehind {
                 val progress = underline()
@@ -455,8 +465,14 @@ private fun IdeaLine(row: PenRow, graphite: Color, enabled: Boolean, onClick: ()
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = RowHeight)
-            // TODO(PressVeil): the row's own box (corner 4) once ui/almanac/PressVeil is merged; the plain ripple until then.
-            .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
+            // The press veil: the row's own box, corner 4 (otras-ideas 9a).
+            .clickable(
+                interactionSource = source,
+                indication = rememberPressVeil(RoundedCornerShape(4.dp)),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(vertical = 6.dp)
             .graphicsLayer { alpha = row.alpha },
     ) {
