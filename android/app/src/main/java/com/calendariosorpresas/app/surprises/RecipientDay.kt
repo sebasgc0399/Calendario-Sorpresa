@@ -273,7 +273,7 @@ internal fun contentTypeLabel(type: SurpriseType?, showsType: Boolean): String? 
 /**
  * A filled surprise as it reads once opened: the recipient's view, and the
  * builder's after it was seen, laid out per type as on boards Abrir-Mensaje,
- * Abrir-Fotos, Abrir-Video and Abrir-Audio. With [canSave] (the recipient),
+ * Abrir-Fotos, Abrir-Video, Abrir-Audio and Abrir-Reto. With [canSave] (the recipient),
  * each photo and a video can be saved to the phone's gallery. [showsType]: its
  * own type line ([contentTypeLabel]), which the album keeps and the day view
  * leaves to its header. Its text takes the colour it is given, so the album's
@@ -296,10 +296,7 @@ internal fun SurpriseContent(surprise: Surprise, canSave: Boolean = false, shows
                 MessageContent(surprise)
                 VoucherState(surprise.redeemedAt, surprise.expiresAt)
             }
-            SurpriseType.CHALLENGE -> {
-                MessageContent(surprise)
-                surprise.dueAt?.let { ChallengeDeadline(it) }
-            }
+            SurpriseType.CHALLENGE -> ChallengeCard(surprise)
             SurpriseType.MESSAGE, null -> MessageContent(surprise)
         }
     }
