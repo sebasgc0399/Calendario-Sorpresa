@@ -143,6 +143,10 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                         calendarId = ready.calendar.id,
                         dayId = day.id,
                         dayNumber = day.number,
+                        unlockAt = day.unlockAt,
+                        isBuilder = isBuilder,
+                        // TODO(front A): special days
+                        isSpecialDay = false,
                         onClose = { openDay = null },
                     )
                 }

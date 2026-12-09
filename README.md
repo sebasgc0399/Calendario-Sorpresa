@@ -93,6 +93,14 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 Days and surprises are separate because Firestore rules are not filters: the grid
 must read every day, while the surprise content stays locked.
 
+- `dayId` is the two-digit day number, `01` to `31`.
+- `type` is one of `message`, `photo`, `video`, `voucher`, `audio` or
+  `challenge` (shown as Mensaje, Foto, Vídeo, Vale, Audio and Reto). The
+  roulette stores it as soon as it is drawn, with the day's `unlockAt`, and
+  adds the day to `days` if it is not there yet, so reopening the day never
+  spins again. On special days the builder picks it by hand. `title` and
+  `body` are the written part of a message, a voucher or a challenge.
+
 ## Deploy
 
 ```sh
