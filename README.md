@@ -69,14 +69,25 @@ keystore that signed the build is registered in the Firebase project.
 
 ```sh
 npm install
-npm run seed         # a 24-day test Christmas calendar (calendars/christmas-2026-test)
+npm run seed         # two test Christmas calendars for December 2026, one per direction
 npm run check:lock   # the date lock, checked against the cloud
 npm run lint         # lints the scripts
 ```
 
+`npm run seed` writes two calendars for the whole December 2026 (31 days each),
+in the time zone of the machine that runs it:
+
+- `calendars/christmas-2026-test`: the test builder builds it for the test
+  recipient. Days 1 to 24 hold a test surprise; days 25 to 31 are empty, for the
+  builder to fill.
+- `calendars/christmas-2026-test-swapped`: the same month with the roles
+  swapped (the test recipient builds it for the test builder), with a few
+  surprises (days 1, 4, 8, 15 and 24).
+
 `npm run check:lock` signs in with the test accounts and checks that a signed-out
 user is denied, that the recipient reads an unlocked day but not a locked one,
-and that the builder reads every day. It also checks the "seen" mark: the
+and that the builder reads every day. It only picks days of
+`christmas-2026-test` that hold a surprise. It also checks the "seen" mark: the
 recipient cannot mark a locked day seen but can mark an unlocked one, a text
 reaction of 99 or 201 characters is denied and one of 100 is allowed, and the
 builder cannot write the mark. Those writes stay on the test calendar's first
@@ -89,17 +100,24 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 
 ## Data model
 
-| Path                               | Fields                                                            | Who reads                                 |
-| ---------------------------------- | ----------------------------------------------------------------- | ----------------------------------------- |
-| `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids | both members                              |
-| `calendars/{id}/days/{dayId}`      | number, unlockAt                                                  | both members, always (the grid)           |
-| `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body                                       | builder always; recipient from `unlockAt` |
-| `calendars/{id}/opens/{dayId}`     | seenAt, reaction (`emoji` or `text`, with `at`)                   | both members                              |
+| Path                               | Fields                                                                                        | Who reads                                 |
+| ---------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids; optional timeZone, palette | both members                              |
+| `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                              | both members, always (the grid)           |
+| `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body                                                                   | builder always; recipient from `unlockAt` |
+| `calendars/{id}/opens/{dayId}`     | seenAt, reaction (`emoji` or `text`, with `at`)                                               | both members                              |
 
 Days and surprises are separate because Firestore rules are not filters: the grid
 must read every day, while the surprise content stays locked.
 
-- `dayId` is the two-digit day number, `01` to `31`.
+- `occasion`: `christmas`, `valentines`, `anniversary` or `birthday`
+  (`calendar/Occasions.kt`). A calendar covers the whole month of its
+  `targetDate`, and the app counts down to that date.
+- `timeZone`: an IANA id such as `Europe/Madrid`. Days open at midnight in that
+  zone; the app falls back to the phone's zone when it is missing.
+- `palette`: the id of the colors the builder picked (front C).
+- `dayId`: the two-digit day number, `01` to `31`. The grid shows every day of the
+  month, even one without a day document.
 - `type` is one of `message`, `photo`, `video`, `voucher`, `audio` or
   `challenge` (shown as Mensaje, Foto, Vídeo, Vale, Audio and Reto). The
   roulette stores it as soon as it is drawn, with the day's `unlockAt`, and

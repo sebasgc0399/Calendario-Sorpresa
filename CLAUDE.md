@@ -16,11 +16,11 @@ locked until its date.
   Valentine's Day; their dates are in requirement 2 (answer 20).
 - The idea comes from Tuadviento.es (named by the partner in writing), which
   charged after 3-4 free days. Build our own app; do not copy its look.
-- Sources, all ignored by git: the founding conversation
+- Sources, in `docs/sources/` and ignored by git: the founding conversation
   `WhatsApp Video 2026-12-08 at 4.26.09 PM_deepgram.txt`, the partner's voice
-  note `WhatsApp Ptt 2026-12-08 at 5.39.03 PM_deepgram.txt` (answers 1-3), and
-  three WhatsApp screenshots with answers 4-9, 10-19 and 20-26 (summarized
-  below; not stored in the repo).
+  note `WhatsApp Ptt 2026-12-08 at 5.39.03 PM_deepgram.txt` (answers 1-3), each
+  with its original media and Deepgram JSON, and three WhatsApp screenshots
+  with answers 4-9, 10-19 and 20-26 (summarized below; not stored in the repo).
 
 ## Requirements from the partner (2026-12-08)
 
@@ -144,8 +144,10 @@ The user chooses the stack: propose changes, never make them on your own.
   filters. The lock check in the UI is cosmetic; never move the lock to the client.
 - Sign-in: Google for the two real users; Email/Password only for the test
   accounts, whose form shows only in debug builds.
-- `npm run seed` loads `calendars/christmas-2026-test` (24 days; requirement 3
-  asks for the whole month) and `npm run check:lock` proves the lock. Both use
+- `npm run seed` loads `calendars/christmas-2026-test` (the whole December:
+  surprises on days 1-24, days 25-31 empty) and
+  `calendars/christmas-2026-test-swapped` (the same month with the roles
+  swapped), and `npm run check:lock` proves the lock. Both use
   the Firebase JS SDK through the rules, with a web app config (`FIREBASE_*`)
   and the `TEST_*` accounts in `.env.local`.
 
@@ -184,6 +186,8 @@ The user chooses the stack: propose changes, never make them on your own.
   enter the repo; `.gitignore` blocks them. The app does not need one, and the
   scripts use the client SDK through the rules on purpose.
 - Stage files by explicit path, never a whole folder.
+- Source material from the partner (videos, voice notes, transcripts) goes in
+  `docs/sources/`, ignored by git; never in the repo root.
 
 ## Status (2026-12-08)
 
