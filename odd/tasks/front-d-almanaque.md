@@ -218,3 +218,9 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - Q1: compare the Armar-Ruleta and Abrir-Mensaje headers, and open a builder day after C1.
     - Q4: compare board Abrir-Estados with `AlbumDay.kt:92`.
   - The judge read the canvas without editing it.
+- **L50** (2026-12-09, night) The parent takes front B's T3 app side (the AI pencil ideas: boards Armar-Mensaje and Armar-Ideas, otras-ideas/ motion) on `feat/almanaque-ideas` in worktree b. The callables in `functions/ai.js` are not deployed; that waits for the user's OK. The split I answered:
+  - `surprises/ideas/**`, `QuickMessages.kt` and `EditorParts.kt` are the parent's.
+  - `BuilderDay.kt` is shared by region. The parent's hunks stay inside the editors' bodies, where the lists plug in. T5 keeps the rest: B1 the day's header (`DayHeaderSlot`, the fill line); B2 the `SurpriseContent` call and the builder's empty-day text; B3b the media helper calls. The parent sends its tip when its `BuilderDay` part lands, and it is merged before B1 if ready.
+  - `DayConversation.kt`: the parent goes first, limited to the chip row's data source and its states. B4 restyles on top after merging the parent's tip.
+  - «Otras ideas» uses unit A's `PressVeil`, merged and passed on to the parent.
+  - Every writer uses the machine-wide Gradle lock `D:/tmp/gradle-build.lock`.
