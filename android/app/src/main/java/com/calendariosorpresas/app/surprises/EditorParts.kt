@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -50,6 +52,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -205,72 +210,130 @@ internal fun NotebookField(
     ruled: Boolean = false,
     minLines: Int = 1,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val palette = LocalPalette.current
-    val tones = palette.almanac
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    var labelWidth by remember { mutableIntStateOf(0) }
-    val text = MaterialTheme.typography.bodyLarge.let { if (ruled) it.copy(lineHeight = NotebookLine) else it }
+    val text = notebookText(ruled)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         singleLine = !ruled,
         minLines = minLines,
-        textStyle = text.copy(color = scheme.onSurface),
-        cursorBrush = SolidColor(scheme.primary),
+        textStyle = text,
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         interactionSource = interaction,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = LabelHalf)
-            .semantics(mergeDescendants = true) {},
+        modifier = modifier.notebookField(),
+        decorationBox = { field -> NotebookPaper(label, ruled, focused, field) },
+    )
+}
+
+/**
+ * A [NotebookField] whose value carries its cursor, for an editor that
+ * inserts a chosen idea where the cursor is (otras-ideas, answer 15). While
+ * it is empty it shows [placeholder] in the muted role; [onTextLayout] and
+ * [onTextPositioned] give the text's layout and place, where the idea flies.
+ */
+@Suppress("DEPRECATION")
+@Composable
+internal fun NotebookField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    ruled: Boolean = false,
+    minLines: Int = 1,
+    placeholder: String? = null,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
+    onTextPositioned: (LayoutCoordinates) -> Unit = {},
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val text = notebookText(ruled)
+    val muted = LocalPalette.current.muted
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = !ruled,
+        minLines = minLines,
+        textStyle = text,
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        interactionSource = interaction,
+        onTextLayout = onTextLayout,
+        modifier = modifier.notebookField(),
         decorationBox = { field ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .drawBehind {
-                        val border = (if (focused) 2.dp else 1.dp).toPx()
-                        val inset = LabelInset.toPx()
-                        // The label's gap: the border and the paper stop under it.
-                        clipRect(inset, -border, inset + labelWidth, LabelHalf.toPx(), ClipOp.Difference) {
-                            val corner = CornerRadius(4.dp.toPx())
-                            drawRoundRect(tones.notebook, cornerRadius = corner)
-                            if (ruled) {
-                                val rule = 1.dp.toPx()
-                                for (y in notebookRules(size.height)) {
-                                    drawRect(tones.notebookRule, Offset(rule, y), Size(size.width - 2 * rule, rule))
-                                }
-                            }
-                            drawRoundRect(
-                                color = if (focused) scheme.primary else palette.muted.copy(alpha = 0.45f),
-                                topLeft = Offset(border / 2, border / 2),
-                                size = Size(size.width - border, size.height - border),
-                                cornerRadius = corner,
-                                style = Stroke(border),
-                            )
-                        }
-                    },
-            ) {
-                Box(
-                    contentAlignment = Alignment.CenterStart,
-                    modifier = if (ruled) {
-                        Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 8.dp)
-                    } else {
-                        Modifier.heightIn(min = 52.dp).padding(horizontal = 14.dp)
-                    },
-                ) { field() }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(lineHeight = 18.sp),
-                    color = if (focused) scheme.primary else palette.muted,
-                    modifier = Modifier
-                        .offset(x = LabelInset, y = -LabelHalf)
-                        .onSizeChanged { labelWidth = it.width }
-                        .padding(horizontal = 6.dp),
-                )
+            NotebookPaper(label, ruled, focused) {
+                Box(Modifier.onGloballyPositioned(onTextPositioned)) {
+                    if (placeholder != null && value.text.isEmpty()) Text(placeholder, style = text.copy(color = muted))
+                    field()
+                }
             }
         },
     )
+}
+
+/** A [NotebookField]'s text: the body's, on the notebook's lines when [ruled]. */
+@Composable
+private fun notebookText(ruled: Boolean): TextStyle =
+    MaterialTheme.typography.bodyLarge
+        .let { if (ruled) it.copy(lineHeight = NotebookLine) else it }
+        .copy(color = MaterialTheme.colorScheme.onSurface)
+
+/** A [NotebookField]'s place: the whole width, under its label's top half; one node for a screen reader. */
+private fun Modifier.notebookField(): Modifier =
+    fillMaxWidth()
+        .padding(top = LabelHalf)
+        .semantics(mergeDescendants = true) {}
+
+/** The paper around a [NotebookField]'s [field]: the notebook, its rules when [ruled], the border and [label]. */
+@Composable
+private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, field: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = LocalPalette.current
+    val tones = palette.almanac
+    var labelWidth by remember { mutableIntStateOf(0) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                val border = (if (focused) 2.dp else 1.dp).toPx()
+                val inset = LabelInset.toPx()
+                // The label's gap: the border and the paper stop under it.
+                clipRect(inset, -border, inset + labelWidth, LabelHalf.toPx(), ClipOp.Difference) {
+                    val corner = CornerRadius(4.dp.toPx())
+                    drawRoundRect(tones.notebook, cornerRadius = corner)
+                    if (ruled) {
+                        val rule = 1.dp.toPx()
+                        for (y in notebookRules(size.height)) {
+                            drawRect(tones.notebookRule, Offset(rule, y), Size(size.width - 2 * rule, rule))
+                        }
+                    }
+                    drawRoundRect(
+                        color = if (focused) scheme.primary else palette.muted.copy(alpha = 0.45f),
+                        topLeft = Offset(border / 2, border / 2),
+                        size = Size(size.width - border, size.height - border),
+                        cornerRadius = corner,
+                        style = Stroke(border),
+                    )
+                }
+            },
+    ) {
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = if (ruled) {
+                Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 8.dp)
+            } else {
+                Modifier.heightIn(min = 52.dp).padding(horizontal = 14.dp)
+            },
+        ) { field() }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(lineHeight = 18.sp),
+            color = if (focused) scheme.primary else palette.muted,
+            modifier = Modifier
+                .offset(x = LabelInset, y = -LabelHalf)
+                .onSizeChanged { labelWidth = it.width }
+                .padding(horizontal = 6.dp),
+        )
+    }
 }
 
 /**
