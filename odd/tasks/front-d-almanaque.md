@@ -24,7 +24,7 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
 | T2 | S1, S2, S8 (63) | inline, writer D | done | L8 |
 | T3 | S7 | split (L4): the `LedgerPanel` texts go in T4 (writer D); `StoredDay`'s `grace` and the album's text go in T9 (the parent) | the T9 part done (ed97b0b, L11); the `LedgerPanel` texts with T4 | |
 | T4 | S1, S2, S7 | writer D (context backstop): T4a static look and tabs; T4b motion, the grace wiring and the type glyph | T4a done, verified; T4b1 done, B1 and B2 rechecked (L44); T4b2 done, verified with 2 blockers (L44), correction batch running (writer D, context backstop: L44's blockers, L41's findings, the card beside «Las X» from L45) | d1bf253, 0437c6d, e832d2e, 61267b5, 95ad39e; 3f6e6ea..7b2350b, 8692ed1, 5b5e507; d5cf502, 6a52ae6, 11ae15d; 2a9312b; L18, L24, L32, L35, L40 |
-| T5 | S1, S2, S8 (63) | writer D per unit (L46): A, B1, B2, B3, B3b, B4, C1, C2, D1, D2 | open; planned (L46), 5 questions with the user | |
+| T5 | S1, S2, S8 (63) | writer D per unit (L46): A, B1, B2, B3, B3b, B4, C1, C2, D1, D2; on `feat/almanaque-t5a`, worktree e (parallel units) | A done (L51); B1 running | 2fa5101, 48cccd7, 1ff5505 |
 | T6 | S1, S2, S8 (62) | the parent's writers, after T2: T6a (roulette) in worktree b, branch `feat/almanaque-armar` from f09817c, then T6b (editors, deadlines) | T6a done, verified; T6b done, verifier pending; merge tip: the T6a follow-up | 67897c1, 9bcc082, 3ad3e6b; L10, L16, L22, L23 |
 | T7 | S1, S2 | the parent's writer, worktree `calendario-sorpresas-b`, branch `feat/almanaque-entrar` from e7c627f | done, verified; merge tip da03821 (merged after T4a) | f903160, da03821; L10, L15 |
 | T8 | S1, S2 | the parent, on `feat/almanaque-cuenta` from this tip, worktree a (L48) | open | |
@@ -224,3 +224,19 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - `DayConversation.kt`: the parent goes first, limited to the chip row's data source and its states. B4 restyles on top after merging the parent's tip.
   - «Otras ideas» uses unit A's `PressVeil`, merged and passed on to the parent.
   - Every writer uses the machine-wide Gradle lock `D:/tmp/gradle-build.lock`.
+- **L51** (2026-12-09, night) T5 unit A is done on `feat/almanaque-t5a`, worktree e, branched from 9d41c88. Its writer ran in parallel with the T4b2 correction because the files are disjoint. Commits:
+  - 2fa5101, `OpenedDays.kt`: per-person device flags in their own prefs file (`opened_days`): `abierto/<cal>/<date>` and `aviso/<cal>/<date>`, set once, never `OpensRepository.markSeen`; `PencilSeen.prune` can't reach them (a test pins it).
+  - 48cccd7, `DayFlight.kt`:
+    - the shared keys `DayFlightKey.number` and `.glyph`, which include the calendar id;
+    - LAND and the gentler tail behind one switch, `BACK_LANDING_CURVE`;
+    - per-path timings `GridOpen`, `GestureBack`, `ArrowBack` and `SheetHandOff`, with an `ArcAbove` keyframes leg or a spring for the number's flight.
+  - 1ff5505, `PressVeil.kt`: an `IndicationNodeFactory`, `onSurface` at 6 %, rising in 100 ms (STD) and falling in 120 ms (ACC), drawn under the content and cut in and out with animations off; `rememberPressVeil(shape, size)`.
+
+  Checks: RED was the compile failure on 177 unresolved references. GREEN was 35/35 new tests, and the full run 295 tests, 0 failures. A mutation check swapping in `ArcBelow` failed 2 arc tests, then was reverted. The writer's assumptions:
+  - SharedPreferences rather than the specs' DataStore, since the app has none and this matches `PencilSeen`;
+  - `onSurface` as the veil's ink;
+  - a `size` parameter in place of otras-ideas' `insetY`;
+  - the veil holds while any finger is down;
+  - the press delay of `clickable` inside a scrolling list is for C1 to check.
+
+  Its open question, settled here from the spec without the judge: the sheet → day hand-off flies on `spring(1f, 400f)`, a straight path (`sorpresa/SPEC.md:159, 301`). Answer 7, «El número viaja en arco», covers the grid ↔ day legs (`abrir-dia/SPEC.md:675-677`), and the sorpresa spec chose the hand-off explicitly. The user may overturn it. Risk: item 6, because nothing tests the veil's drawing. Unit A's independent verifier runs together with B1's, its first consumer, so the veil is checked where it is used. `1ff5505` went to the parent for «Otras ideas». B1 is running in worktree e: `DayHeader.kt`, the full-screen `SurpriseDialog`, `SurpriseContent`'s type line, and `BuilderDay`'s header region. `CalendarScreen.kt` stays untouched until the correction lands; then I wire the new call.
