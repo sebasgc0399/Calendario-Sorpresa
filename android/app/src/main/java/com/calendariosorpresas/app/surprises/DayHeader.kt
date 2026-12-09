@@ -17,6 +17,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -25,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -49,6 +54,9 @@ private val spanish = Locale.forLanguageTag("es")
 private val weekdayFormat = DateTimeFormatter.ofPattern("EEEE", spanish)
 
 private val monthFormat = DateTimeFormatter.ofPattern("MMMM", spanish)
+
+/** The header glyph's size (board Abrir-Mensaje): the roulette's winner shrinks to it as it flies in. */
+internal val HeaderGlyphSize = 18.dp
 
 /** Material 3's standard (emphasized) curve: the type line's crossfade. */
 private val Standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -146,6 +154,16 @@ internal fun dayHeaderDescription(dayNumber: Int, date: LocalDate?, line: TypeLi
         },
         "Día especial".takeIf { isSpecial },
     ).joinToString(". ")
+
+/** The header's glyph slot: the roulette's winner flies into it (R5d). */
+@Stable
+internal class DayHeaderSlot {
+    /** Where the slot is laid out; a flight reads it when it starts. */
+    var coordinates: LayoutCoordinates? = null
+
+    /** The dashed box's alpha: it fades out over the flight's last 60 ms. */
+    var dashedAlpha by mutableFloatStateOf(1f)
+}
 
 /**
  * The day's header. [dayNumber] in Alfa Slab One at 80 sp, in [headerTone]'s

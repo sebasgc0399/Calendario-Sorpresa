@@ -80,7 +80,7 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant, 
         is RecipientState.Locked -> Text(closedDayText(unlockAt, Instant.now(), current.isEmpty))
         RecipientState.Waiting -> Text("Tu sorpresa aún se está preparando. Vuelve más tarde.")
         is RecipientState.Ready -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SurpriseContent(current.surprise, canSave = true)
+            SurpriseContent(current.surprise, canSave = true, showsType = false)
             if (open != null) {
                 if (current.surprise.type == SurpriseType.CHALLENGE) {
                     HorizontalDivider()
