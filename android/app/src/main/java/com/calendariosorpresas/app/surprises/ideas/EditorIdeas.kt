@@ -6,6 +6,8 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +29,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -87,6 +91,9 @@ class EditorIdeasState internal constructor(
     internal var phase by mutableIntStateOf(0)
     internal var erase by mutableStateOf(false)
     internal var flying by mutableStateOf(false)
+
+    /** Whether a chosen idea is on its way into the field: it is not in the text until it lands. */
+    val isFlying: Boolean get() = flying
 
     /** The line under the editor (an error or the cap); it stays until the person's next action. */
     var line by mutableStateOf<IdeasLine?>(null)
@@ -219,6 +226,27 @@ fun rememberEditorIdeas(calendarId: String, dayId: String, type: SurpriseType): 
         state.update { it.onTick(nowMs()) }
     }
     return state
+}
+
+/**
+ * Takes [state]'s line away on a committed tap inside this element (answer
+ * 6, L17 #6): a finger that goes down and comes up without moving past the
+ * touch slop. It only watches, before the controls inside see the touch, so
+ * their own taps work as before; a scroll leaves the line.
+ */
+fun Modifier.clearsIdeasLineOnTap(state: EditorIdeasState): Modifier = pointerInput(state) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var moved = false
+        while (true) {
+            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+            if (!change.pressed) {
+                if (!moved) state.clearLine()
+                break
+            }
+        }
+    }
 }
 
 /** Where [idea] would go in [field]: at its cursor, after the space added before it (answer 4). */

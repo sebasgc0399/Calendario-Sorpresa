@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -60,6 +61,7 @@ import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.surprises.ideas.EditorIdeasLine
 import com.calendariosorpresas.app.surprises.ideas.EditorIdeasList
 import com.calendariosorpresas.app.surprises.ideas.IdeaTarget
+import com.calendariosorpresas.app.surprises.ideas.clearsIdeasLineOnTap
 import com.calendariosorpresas.app.surprises.ideas.rememberEditorIdeas
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -487,10 +489,15 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
+        // A tap on the editor's controls takes the ideas' line away (answer 6), as do the fields below.
         when (val kind = type.mediaKind) {
-            MediaKind.PHOTO -> PhotoAlbumEditor(calendarId, dayId, photos, onChanged = { photos = it })
+            MediaKind.PHOTO -> Box(Modifier.clearsIdeasLineOnTap(ideas)) {
+                PhotoAlbumEditor(calendarId, dayId, photos, onChanged = { photos = it })
+            }
             null -> Unit
-            else -> SurpriseMediaEditor(calendarId, dayId, kind, media, onUploaded = { media = it })
+            else -> Box(Modifier.clearsIdeasLineOnTap(ideas)) {
+                SurpriseMediaEditor(calendarId, dayId, kind, media, onUploaded = { media = it })
+            }
         }
         // The AI's ideas for the day and its type (the written message's are its quick
         // messages): a tapped one goes into the text at the cursor; the builder still saves it.
@@ -513,15 +520,15 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
                 ideas.clearLine()
             },
             label = "Título (opcional)",
+            modifier = Modifier.onFocusChanged { if (it.isFocused) ideas.clearLine() },
         )
         NotebookField(
             value = bodyField,
             onValueChange = { next ->
                 // A moved cursor is not an edit: only a changed text unsaves the day.
-                if (next.text != bodyField.text) {
-                    status = SaveStatus.Idle
-                    ideas.clearLine()
-                }
+                // Either one is the person's next action, which takes the ideas' line away.
+                if (next.text != bodyField.text) status = SaveStatus.Idle
+                if (next.text != bodyField.text || next.selection != bodyField.selection) ideas.clearLine()
                 bodyField = if (next.text.length > BODY_MAX) next.copy(text = next.text.take(BODY_MAX)) else next
             },
             placeholder = ideas.placeholder,
@@ -538,26 +545,30 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
         )
         if (deadlineField != null) {
             val isVoucher = type == SurpriseType.VOUCHER
-            DeadlineField(
-                prompt = if (isVoucher) "¿Hasta cuándo vale? Elige su fecha de vencimiento." else "¿Hasta cuándo tiene para cumplirlo?",
-                title = if (isVoucher) "¿Hasta cuándo vale?" else "¿Hasta cuándo tiene para cumplirlo?",
-                chosen = { date -> if (isVoucher) "Vale hasta el $date." else "Plazo: hasta el $date." },
-                deadline = deadline?.let(Instant::ofEpochMilli),
-                firstDay = unlockAt.atZone(ZoneId.systemDefault()).toLocalDate(),
-                enabled = status != SaveStatus.Saving,
-                onPicked = {
-                    deadline = it.toEpochMilli()
-                    status = SaveStatus.Idle
-                },
-            )
+            Box(Modifier.clearsIdeasLineOnTap(ideas)) {
+                DeadlineField(
+                    prompt = if (isVoucher) "¿Hasta cuándo vale? Elige su fecha de vencimiento." else "¿Hasta cuándo tiene para cumplirlo?",
+                    title = if (isVoucher) "¿Hasta cuándo vale?" else "¿Hasta cuándo tiene para cumplirlo?",
+                    chosen = { date -> if (isVoucher) "Vale hasta el $date." else "Plazo: hasta el $date." },
+                    deadline = deadline?.let(Instant::ofEpochMilli),
+                    firstDay = unlockAt.atZone(ZoneId.systemDefault()).toLocalDate(),
+                    enabled = status != SaveStatus.Saving,
+                    onPicked = {
+                        deadline = it.toEpochMilli()
+                        status = SaveStatus.Idle
+                    },
+                )
+            }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             EditorPrimaryButton(
                 text = "Guardar",
                 enabled = canSaveSurprise(type, body, hasDeadline = deadline != null) && status != SaveStatus.Saving,
             ) {
-                status = SaveStatus.Saving
                 ideas.clearLine()
+                // An idea still flying is not in the text yet: saving now would leave it out.
+                if (ideas.isFlying) return@EditorPrimaryButton
+                status = SaveStatus.Saving
                 val dated = deadlineField?.let { field -> deadline?.let { field to Instant.ofEpochMilli(it) } }
                 scope.launch {
                     status = try {
