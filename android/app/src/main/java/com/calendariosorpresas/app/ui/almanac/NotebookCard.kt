@@ -66,6 +66,8 @@ fun NotebookCard(modifier: Modifier = Modifier, content: @Composable ColumnScope
  * 65). A screen reader hears the counts and the rule in one sentence. While a
  * new X is still being drawn, its count shows [mineShown] or [theirsShown],
  * the value before it, and fades to the new one once it lands (x-lapiz §3).
+ * [stacked]: each member's X on a line of its own, as on board Cal-Armo, where
+ * the card is half the page wide; side by side otherwise.
  */
 @Composable
 fun XCard(
@@ -74,6 +76,7 @@ fun XCard(
     modifier: Modifier = Modifier,
     mineShown: Long = mine,
     theirsShown: Long = theirs,
+    stacked: Boolean = false,
 ) {
     val palette = LocalPalette.current
     NotebookCard(
@@ -86,9 +89,14 @@ fun XCard(
             style = MaterialTheme.typography.labelMedium.copy(lineHeight = 24.sp),
             color = palette.muted,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            XCount(who = "Tú", count = mineShown, modifier = Modifier.weight(1f))
-            XCount(who = "Tu pareja", count = theirsShown, modifier = Modifier.weight(1f))
+        if (stacked) {
+            XCount(who = "Tú", count = mineShown, modifier = Modifier.fillMaxWidth(), countFirst = true)
+            XCount(who = "Tu pareja", count = theirsShown, modifier = Modifier.fillMaxWidth(), countFirst = true)
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                XCount(who = "Tú", count = mineShown, modifier = Modifier.weight(1f))
+                XCount(who = "Tu pareja", count = theirsShown, modifier = Modifier.weight(1f))
+            }
         }
         Text(
             text = "A la tercera, se paga",
@@ -102,10 +110,11 @@ fun XCard(
  * One member's X. A count above zero is in primary; on the dark palettes,
  * whose primary is nearly as light as their ink (1.1 to 1.7:1), it is also
  * circled in pencil, so it does not rest on color alone. A new count fades in
- * over 150 ms, linear (x-lapiz §3).
+ * over 150 ms, linear (x-lapiz §3). [countFirst]: the count keeps its width
+ * and the name wraps in what is left, for a narrow card at a large font size.
  */
 @Composable
-private fun XCount(who: String, count: Long, modifier: Modifier) {
+private fun XCount(who: String, count: Long, modifier: Modifier, countFirst: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val dark = LocalPalette.current.isDark
     val circle = rememberPencilPaths(PencilAsset.TODAY_CIRCLE)
@@ -115,7 +124,7 @@ private fun XCount(who: String, count: Long, modifier: Modifier) {
             text = who,
             style = AlmanacType.notebookLine,
             color = colors.onSurface,
-            modifier = Modifier.alignByBaseline(),
+            modifier = (if (countFirst) Modifier.weight(1f, fill = false) else Modifier).alignByBaseline(),
         )
         Crossfade(
             targetState = count,

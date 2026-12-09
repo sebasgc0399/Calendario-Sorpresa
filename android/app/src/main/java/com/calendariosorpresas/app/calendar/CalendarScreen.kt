@@ -574,19 +574,21 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                         if (isBuilder) FillLegend(Modifier.padding(top = 12.dp))
                         notice?.let { Notice(it) }
                         // The count is a total, so it waits for a complete reading (L26).
-                        if (isBuilder) {
-                            fills?.takeIf { it.complete }?.let { reading ->
-                                ToFillCard(toFill(current.days, reading.fills, now), Modifier.padding(top = 18.dp))
-                            }
+                        val toFillCard = fills?.takeIf { isBuilder && it.complete }?.let { toFill(current.days, it.fills, now) }
+                        // Alone and whole wide when there is no «Las X» to sit beside.
+                        if (ledger?.partnerOf(user.uid) == null && toFillCard != null) {
+                            ToFillCard(toFillCard, Modifier.padding(top = 18.dp))
                         }
                         ledger?.let {
                             LedgerPanel(
                                 uid = user.uid,
                                 ledger = it,
-                                modifier = Modifier.padding(top = 22.dp),
+                                modifier = Modifier.padding(top = if (isBuilder) 18.dp else 22.dp),
                                 // From the first frame, each count waits for its owner's
                                 // X not seen yet, placed or still loading (x-lapiz §3 C1).
                                 landing = { owner -> xWaiting(planned, owner, if (owner == user.uid) unplacedDebtX else 0) },
+                                // Board Cal-Armo: «Por llenar» to the left of «Las X» (L45).
+                                beside = if (isBuilder) { half -> ToFillCard(toFillCard, half) } else null,
                             )
                         }
                         Spacer(Modifier.height(24.dp))
@@ -1797,16 +1799,24 @@ private class LegendItem(val label: String, val color: Color, val outlined: Bool
 /**
  * Board Cal-Armo's «Por llenar» card, on a loose sheet of the almanac: how many
  * days the builder still has to fill ([toFill]) and, when there is one, the
- * next. A screen reader hears it as one.
+ * next. A screen reader hears it as one. Without a [card] yet (the fills
+ * still loading), only its label holds the place, silent, so «Las X» beside
+ * it keeps its width. At a large font size «días» goes under the count.
  */
 @Composable
-private fun ToFillCard(card: ToFill, modifier: Modifier = Modifier) {
+private fun ToFillCard(card: ToFill?, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val muted = LocalPalette.current.muted
+    if (card == null) {
+        SheetCard(modifier = modifier.clearAndSetSemantics {}) {
+            Text(text = "Por llenar", style = typography.labelMedium, color = muted)
+        }
+        return
+    }
     SheetCard(modifier = modifier.semantics(mergeDescendants = true) {}) {
         Text(text = "Por llenar", style = typography.labelMedium, color = muted)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "${card.count}",
                 style = typography.displaySmall.copy(fontSize = 40.sp, lineHeight = 40.sp),
