@@ -105,6 +105,27 @@ The user chooses the stack: propose changes, never make them on your own.
   - The notices that start on the other phone, "seen" and reactions (to the
     builder), go through Firebase Cloud Messaging, sent by Cloud Functions
     triggered by Firestore writes. No scheduled Cloud Functions.
+- AI, decided 2026-12-08 ("si vamos con esos 3 puntos"; "ruleta con sonnet
+  esta bien"; cost is not a concern: "no importa el gasto"): Claude through the
+  Anthropic API, called only from Cloud Functions. The API key lives in Secret
+  Manager, set by the user (`firebase functions:secrets:set ANTHROPIC_API_KEY`),
+  never in the app or the chat. Three points, all for the builder:
+  1. Ideas for empty days, in the background, with Claude Opus 5.5
+     (`claude-opus-5-5`): while the builder fills the month, a function
+     prepares the 5 quick messages (requirement 10) for each empty day and
+     stores them in Firestore, so they are ready when the day is tapped.
+  2. The rescue before midnight, in the background, with Opus 5.5: when
+     tomorrow is still empty, the phone's evening job asks for ideas before it
+     shows the reminder, so the reminder arrives with ideas ready.
+  3. During the roulette spin, with Claude Sonnet 5.5 (`claude-sonnet-5-5`)
+     without thinking: the result is decided when the wheel starts, the
+     request goes out then, and the ideas stream in as the wheel stops.
+
+  Never for the roulette draw (random: "lo que sale es ley"), the lock or the
+  midnight opening, or photos, videos and audio. The function checks that the
+  caller is the builder of that calendar and caps requests per user per day;
+  only the occasion, type, date and the builder's hints go to Anthropic.
+  Measure the three models on a real 5-ideas request before tuning speed.
 - No emulators: development, the seed and the lock check run against the cloud
   project.
 - Build: Android Studio 2026.1 is installed with its JDK 21 (`jbr`) and the
@@ -138,10 +159,12 @@ The user chooses the stack: propose changes, never make them on your own.
   - A, calendar: a month grid of 28 to 31 days, the lock until midnight of each
     day, a countdown per occasion, both calendars of each user, the special days.
   - B, surprises: the roulette, the six types, voucher redemption, challenge
-    proof, reactions and the "seen" mark (Storage for media).
+    proof, reactions and the "seen" mark (Storage for media), and the AI
+    points 1 and 3 (see AI above).
   - C, look and notices: colors chosen by the builder, the "surprise waiting"
     notification, the half-screen window in the app, the "seen" and reaction
-    notices, and the reminder to fill the month (see Notifications above).
+    notices, and the reminder to fill the month (see Notifications above),
+    with the AI rescue ideas (AI point 2).
 
   Declare each front's files before launching it, one subagent per front.
   Merge into main as each front works and bring the others up to date.
