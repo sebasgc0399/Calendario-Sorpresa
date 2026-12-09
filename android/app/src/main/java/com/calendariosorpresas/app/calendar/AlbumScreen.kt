@@ -21,11 +21,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -73,6 +73,7 @@ import com.calendariosorpresas.app.surprises.SurpriseType
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
 import com.calendariosorpresas.app.ui.almanac.PencilPen
 import com.calendariosorpresas.app.ui.almanac.rememberPencilPaths
+import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -177,7 +178,19 @@ private fun AlbumTopBar(backLabel: String, title: String?, onBack: () -> Unit, c
             .fillMaxWidth()
             .padding(horizontal = 8.dp),
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.focusProperties { canFocus = !covered }) {
+        // The press veil's 48 dp disc in place of the ripple (album L0, abrir-dia's arrow).
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .focusProperties { canFocus = !covered }
+                .clickable(
+                    interactionSource = null,
+                    indication = rememberPressVeil(CircleShape),
+                    role = SemanticsRole.Button,
+                    onClick = onBack,
+                ),
+        ) {
             Icon(painter = painterResource(R.drawable.album_back), contentDescription = backLabel)
         }
         Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f)) {
@@ -294,7 +307,14 @@ private fun AlbumCard(entry: AlbumEntry, onOpen: () -> Unit, covered: Boolean, m
             .clip(CardShape)
             .focusProperties { canFocus = !covered }
             // While a month lies over the list, even lifting away, the list takes no tap.
-            .clickable(enabled = !covered, role = SemanticsRole.Button, onClick = onOpen)
+            // The press veil, card-shaped, in place of the ripple (album O0).
+            .clickable(
+                interactionSource = null,
+                indication = rememberPressVeil(CardShape),
+                enabled = !covered,
+                role = SemanticsRole.Button,
+                onClick = onOpen,
+            )
             .padding(start = 14.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
     ) {
         MonthSheet(calendar)
