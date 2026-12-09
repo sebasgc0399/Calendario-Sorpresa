@@ -23,7 +23,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore'
-import { getStorage, ref as storageRef, uploadBytes } from 'firebase/storage'
+import { getMetadata, getStorage, ref as storageRef, uploadBytes } from 'firebase/storage'
 import {
   CHRISTMAS_DAY,
   TEST_CALENDAR_ID,
@@ -130,8 +130,18 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
     }
     await Promise.all(writes)
   }
+  // storage.rules never overwrites a surprise file, and the test photo never
+  // changes: upload it only when it is missing.
   for (const day of photoDays) {
-    await uploadBytes(storageRef(storage, testPhotoPath(day)), TEST_PHOTO, { contentType: 'image/png' })
+    const photo = storageRef(storage, testPhotoPath(day))
+    const exists = await getMetadata(photo).then(
+      () => true,
+      (error) => {
+        if (error.code === 'storage/object-not-found') return false
+        throw error
+      },
+    )
+    if (!exists) await uploadBytes(photo, TEST_PHOTO, { contentType: 'image/png' })
   }
   console.log(
     `Seeded calendars/${id}: ${DAYS_IN_MONTH} days, ${surpriseDays.length} surprises` +
