@@ -37,6 +37,8 @@ android/local.properties
 *.iml
 # Firebase app config, provided by the user like .env.local
 android/app/google-services.json
+# Firebase Admin SDK service account keys: full admin access, never in the repo
+*-firebase-adminsdk-*.json
 
 # Agent tooling output (skill registry)
 .atl/
