@@ -1,6 +1,9 @@
 package com.calendariosorpresas.app.calendar
 
 import android.util.Log
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,18 +17,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +48,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -54,6 +59,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -71,19 +77,21 @@ import com.calendariosorpresas.app.ui.PaletteAction
 import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
 import com.calendariosorpresas.app.ui.almanac.LockGlyph
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
+import com.calendariosorpresas.app.ui.almanac.PencilEasing
 import com.calendariosorpresas.app.ui.almanac.PencilMark
+import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.Role as SemanticsRole
 
 private const val DEFAULT_TITLE = "Calendario de Sorpresas"
@@ -240,13 +248,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                     } else {
                         val isBuilder = role == Role.BUILDER
                         if (shown.size > 1) {
-                            RoleSwitch(
+                            RoleTabs(
                                 roles = roleLabels.filter { (option, _) -> option in shown },
                                 selected = role,
                                 onSelect = {
                                     chosenRole = it
                                     notice = null
                                 },
+                                modifier = Modifier.padding(top = 10.dp),
                             )
                         }
                         ledger?.let { DebtCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 22.dp)) }
@@ -490,22 +499,128 @@ private fun Status(message: String) {
     )
 }
 
+/** The leaving tab's underline fades on this curve (U1). */
+private val UnderlineLeaveEasing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
+
+/** A tab's pencil underline: how much of it is drawn, and how much it shows. */
+private class TabInk(shown: Boolean) {
+    val progress = Animatable(if (shown) 1f else 0f)
+    val alpha = Animatable(if (shown) 1f else 0f)
+
+    suspend fun snap(shown: Boolean) {
+        val value = if (shown) 1f else 0f
+        progress.snapTo(value)
+        alpha.snapTo(value)
+    }
+}
+
+/**
+ * The board's two text tabs over a rule, with the pencil underline under the
+ * active one (the motion index, "The tab underline"). On a tap the old
+ * underline fades (U1) while the new one draws on (U2), and the content
+ * switches at once (U3); on first show, at animator scale 0 and when the role
+ * changes without a tap, the underline just sits under the active tab. No
+ * haptics: switching is navigation, not news.
+ */
 @Composable
-private fun RoleSwitch(roles: List<Pair<Role, String>>, selected: Role, onSelect: (Role) -> Unit) {
-    SingleChoiceSegmentedButtonRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 8.dp),
-    ) {
-        roles.forEachIndexed { index, (role, label) ->
-            SegmentedButton(
-                selected = role == selected,
-                onClick = { onSelect(role) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = roles.size),
-            ) {
-                Text(label)
+private fun RoleTabs(
+    roles: List<Pair<Role, String>>,
+    selected: Role,
+    onSelect: (Role) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val palette = LocalPalette.current
+    // One per tab: a quick double switch cuts the leaving one short.
+    val inks = remember { Role.entries.associateWith { TabInk(shown = it == selected) } }
+    val underlined = remember { arrayOf(selected) }
+    var tapped by remember { mutableStateOf<Role?>(null) }
+
+    LaunchedEffect(selected) {
+        val leaving = underlined[0]
+        if (leaving == selected) return@LaunchedEffect
+        underlined[0] = selected
+        val byFinger = tapped == selected
+        tapped = null
+        val old = inks.getValue(leaving)
+        val new = inks.getValue(selected)
+        if (!byFinger || !animatorsEnabled()) {
+            old.snap(shown = false)
+            new.snap(shown = true)
+            return@LaunchedEffect
+        }
+        new.alpha.snapTo(1f)
+        new.progress.snapTo(0f)
+        launch {
+            if (old.progress.value < 1f) {
+                // Still drawing on: it never finished, so it goes at once.
+                old.snap(shown = false)
+            } else {
+                old.alpha.animateTo(0f, tween(durationMillis = 90, easing = UnderlineLeaveEasing))
+                old.progress.snapTo(0f)
             }
         }
+        new.progress.animateTo(1f, tween(durationMillis = 180, easing = PencilEasing))
+    }
+
+    val rule = palette.muted.copy(alpha = 0.3f)
+    // At a large font size a label wraps and its tab grows; both stay on the rule.
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(28.dp),
+        verticalAlignment = Alignment.Bottom,
+        modifier = modifier
+            .fillMaxWidth()
+            .drawBehind {
+                val line = 1.dp.toPx()
+                drawRect(rule, Offset(0f, size.height - line), Size(size.width, line))
+            }
+            .selectableGroup(),
+    ) {
+        roles.forEach { (role, label) ->
+            val active = role == selected
+            val ink = inks.getValue(role)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .selectable(
+                        selected = active,
+                        role = SemanticsRole.Tab,
+                        onClick = {
+                            if (!active) tapped = role
+                            onSelect(role)
+                        },
+                    ),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (active) colors.onSurface else palette.muted,
+                )
+                PencilMark(
+                    asset = PencilAsset.TAB_UNDERLINE,
+                    color = colors.primary,
+                    progress = { ink.progress.value },
+                    modifier = Modifier
+                        .matchParentSize()
+                        .tabUnderline()
+                        .graphicsLayer { alpha = ink.alpha.value },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The underline's box on the board: 2 dp past each side of the tab, 8 dp high,
+ * centered on the tab's lower edge, so the pencil crosses the rule.
+ */
+private fun Modifier.tabUnderline(): Modifier = layout { measurable, constraints ->
+    val overhang = 2.dp.roundToPx()
+    val height = 8.dp.roundToPx()
+    val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth + 2 * overhang, height))
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.place(-overhang, constraints.maxHeight - height / 2)
     }
 }
 
