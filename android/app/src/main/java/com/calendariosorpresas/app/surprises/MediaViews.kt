@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
@@ -1004,6 +1005,25 @@ internal fun videoChip(positionMs: Long, durationMs: Long, started: Boolean): St
     else -> playerTime(positionMs)
 }
 
+/**
+ * Whether the film frame's controls show: paused, with the slider held, after
+ * a tap on the picture ([tapped]) while it plays, and always while TalkBack
+ * explores by touch, so its user can reach them.
+ */
+internal fun filmControlsShown(showsPlay: Boolean, tapped: Boolean, dragging: Boolean, touchExploring: Boolean): Boolean =
+    showsPlay || tapped || dragging || touchExploring
+
+/**
+ * What a tap on the picture does, as TalkBack offers it: shows or hides the
+ * controls. Null when they stay whatever a tap does (paused, the slider held,
+ * TalkBack exploring by touch): then no tap is offered.
+ */
+internal fun filmTapLabel(showsPlay: Boolean, tapped: Boolean, dragging: Boolean, touchExploring: Boolean): String? = when {
+    showsPlay || dragging || touchExploring -> null
+    tapped -> "Ocultar los controles"
+    else -> "Mostrar los controles"
+}
+
 /** How long the film frame's controls stay after a tap while the video plays. */
 private const val CONTROLS_SHOWN_MS = 3_000L
 
@@ -1014,23 +1034,29 @@ private val FilmPoster = Brush.verticalGradient(0f to Color(0xFF6B4A3A), 0.7f to
  * The video's player (board Abrir-Video): the picture in a dark film frame
  * with sprocket holes on both sides, the round play button in the middle and
  * the length in a chip. While it plays the controls hide; a tap on the picture
- * brings them back, with the slider, for a few seconds.
+ * brings them back, with the slider, for a few seconds. With TalkBack
+ * exploring by touch they stay ([filmControlsShown]).
  */
 @OptIn(UnstableApi::class)
 @Composable
 private fun FilmPlayer(player: Player, playback: Playback, aspectRatio: Float, description: String) {
+    val context = LocalContext.current
     val palette = LocalPalette.current
     val tones = remember(palette) { cassetteTones(palette) }
+    // Read once as the player opens: enough for a video watched with TalkBack on or off.
+    val touchExploring = remember(context) {
+        context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+    }
     var controlsShown by remember(playback) { mutableStateOf(false) }
     var dragging by remember(playback) { mutableStateOf<Float?>(null) }
-    val showsControls = playback.showsPlay || controlsShown || dragging != null
+    val showsControls = filmControlsShown(playback.showsPlay, controlsShown, dragging != null, touchExploring)
+    val tapLabel = filmTapLabel(playback.showsPlay, controlsShown, dragging != null, touchExploring)
     LaunchedEffect(controlsShown, playback.isPlaying, dragging) {
-        if (controlsShown && playback.isPlaying && dragging == null) {
+        if (controlsShown && playback.isPlaying && dragging == null && !touchExploring) {
             delay(CONTROLS_SHOWN_MS)
             controlsShown = false
         }
     }
-    val shownPosition = dragging?.let { (it * playback.durationMs).toLong() } ?: playback.positionMs
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
             Modifier
@@ -1060,11 +1086,16 @@ private fun FilmPlayer(player: Player, playback: Playback, aspectRatio: Float, d
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .clickable(
-                            interactionSource = null,
-                            indication = null,
-                            onClickLabel = if (showsControls) "Ocultar los controles" else "Mostrar los controles",
-                        ) { controlsShown = !controlsShown }
+                        // A tap only where it changes what shows, and TalkBack names what it does.
+                        .then(
+                            if (tapLabel != null) {
+                                Modifier.clickable(interactionSource = null, indication = null, onClickLabel = tapLabel) {
+                                    controlsShown = !controlsShown
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
                         .semantics { contentDescription = description },
                 )
                 if (showsControls) {
@@ -1080,41 +1111,16 @@ private fun FilmPlayer(player: Player, playback: Playback, aspectRatio: Float, d
                         },
                         modifier = Modifier.align(Alignment.Center),
                     )
-                    Row(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (playback.started && playback.durationMs > 0) {
-                            PlayerSeekBar(
-                                fraction = dragging ?: playbackFraction(playback.positionMs, playback.durationMs),
-                                enabled = true,
-                                label = "Posición del vídeo",
-                                stateText = playerPositionText(shownPosition, playback.durationMs),
-                                inactive = Paper.copy(alpha = 0.35f),
-                                onDrag = { dragging = it },
-                                onDragEnd = {
-                                    dragging?.let(playback::seekTo)
-                                    dragging = null
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
-                        videoChip(shownPosition, playback.durationMs, playback.started)?.let { chip ->
-                            // Over the picture, the board's fixed ink and paper, whatever the palette.
-                            Text(
-                                chip,
-                                style = playerClockStyle(),
-                                color = Paper,
-                                modifier = Modifier
-                                    .background(Ink.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                                    .clearAndSetSemantics {},
-                            )
-                        }
-                    }
+                    FilmControlsBar(
+                        playback = playback,
+                        dragging = dragging,
+                        onDrag = { dragging = it },
+                        onDragEnd = {
+                            dragging?.let(playback::seekTo)
+                            dragging = null
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp),
+                    )
                 }
             }
         }
@@ -1123,6 +1129,54 @@ private fun FilmPlayer(player: Player, playback: Playback, aspectRatio: Float, d
                 StatusMark.Problem,
                 "No se pudo cargar el vídeo.",
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
+}
+
+/**
+ * The film frame's slider and chip. While the video plays they follow the
+ * position every frame, so they read it here: only this bar recomposes then,
+ * not the whole player.
+ */
+@Composable
+private fun FilmControlsBar(
+    playback: Playback,
+    dragging: Float?,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shownPosition = dragging?.let { (it * playback.durationMs).toLong() } ?: playback.positionMs
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (playback.started && playback.durationMs > 0) {
+            PlayerSeekBar(
+                fraction = dragging ?: playbackFraction(playback.positionMs, playback.durationMs),
+                enabled = true,
+                label = "Posición del vídeo",
+                stateText = playerPositionText(shownPosition, playback.durationMs),
+                inactive = Paper.copy(alpha = 0.35f),
+                onDrag = onDrag,
+                onDragEnd = onDragEnd,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        videoChip(shownPosition, playback.durationMs, playback.started)?.let { chip ->
+            // Over the picture, the board's fixed ink and paper, whatever the palette.
+            Text(
+                chip,
+                style = playerClockStyle(),
+                color = Paper,
+                modifier = Modifier
+                    .background(Ink.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                    .clearAndSetSemantics {},
             )
         }
     }
@@ -1147,12 +1201,14 @@ internal enum class StatusMark { Working, Done, Problem }
 
 /**
  * A media status line as the boards draw it: a spinner while loading or
- * saving, the pencil check once done, the circled «!» on a problem.
+ * saving, the pencil check once done, the circled «!» on a problem. The line
+ * is one node for TalkBack, the silent mark merged with its text, so a live
+ * region the caller puts on [modifier] reads the text out.
  */
 @Composable
 internal fun MediaStatusLine(mark: StatusMark, text: String, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val markModifier = Modifier.size(22.dp).clearAndSetSemantics {}
         when (mark) {
             StatusMark.Working -> CircularProgressIndicator(
