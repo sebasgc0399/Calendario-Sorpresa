@@ -398,17 +398,19 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // The shown calendar's day fills (L23): each day's surprise type, for its
     // glyph on the days the recipient opened (board Main), and on the builder's
     // grid whether it is filled (board Cal-Armo). Read beside the page, which never
-    // waits for them, and apart from its motion. Null until the shown calendar's
-    // first reading is in, so another calendar's never stands in; read again, the
-    // last reading still shown, when the surprise dialog closes (the builder may
-    // have just filled a day), when a day opens, is left empty or, for the
-    // recipient, is opened, and for the recipient when the debt changes.
+    // waits for them, and apart from its motion. Kept per calendar and role
+    // ([ShownFills], F1): null until that source's first reading is in, so
+    // another's never stands in; after a switch back, its last reading shows at
+    // once. Read again, the last reading still shown, on a switch, when the
+    // surprise dialog closes (the builder may have just filled a day), when a day
+    // opens, is left empty or, for the recipient, is opened, and for the
+    // recipient when the debt changes.
     val fillSource = current?.let { FillSource(it.calendar.id, isBuilderShown) }
     val fillDays = current?.let { fillDayIds(it, isBuilderShown, now, openedDayIds) }.orEmpty()
-    val loadedFills by produceState<ShownFills?>(null, fillSource, fillDays, owesDebt && !isBuilderShown, fillReads) {
-        value = fillSource?.let { ShownFills(it, loadDayFillReading(it.calendarId, fillDays)) }
+    val loadedFills by produceState(ShownFills(), fillSource, fillDays, owesDebt && !isBuilderShown, fillReads) {
+        fillSource?.let { source -> value = value.with(source, loadDayFillReading(source.calendarId, fillDays)) }
     }
-    val fills = loadedFills?.takeIf { it.source == fillSource }?.reading
+    val fills = loadedFills.of(fillSource)
 
     val unlocking = current?.let { shownCalendar ->
         unlockingToday(shownCalendar, isBuilderShown, now) { gridBlocked(owesDebt, seenDayIds, it) }
@@ -631,9 +633,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             ?.firstOrNull { it.calendar.id == open.calendarId }?.calendar
         // The type the grid already read for this day and role, so the header shows it
         // before the day's own read. The recipient's reading holds only opened days.
-        val knownType = loadedFills
-            ?.takeIf { it.source == FillSource(open.calendarId, open.isBuilder) }
-            ?.reading?.fills?.get(open.day.id)?.type
+        val knownType = loadedFills.of(FillSource(open.calendarId, open.isBuilder))?.fills?.get(open.day.id)?.type
         SurpriseDialog(
             calendarId = open.calendarId,
             dayId = open.day.id,
@@ -699,10 +699,21 @@ internal fun debtBlocksDay(
 internal data class SeenDays(val calendarId: String, val ids: Set<String>)
 
 /** Whose day fills the page reads: a calendar's, as its builder or as its recipient. */
-private data class FillSource(val calendarId: String, val isBuilder: Boolean)
+internal data class FillSource(val calendarId: String, val isBuilder: Boolean)
 
-/** The day fills the page read for [source]. */
-private class ShownFills(val source: FillSource, val reading: DayFillReading)
+/**
+ * The day fills the page read: the last reading of each source, for as long as the screen lives
+ * (L55, F1). Switching calendars or roles shows the source's last reading at once while it is read
+ * again; only before a source's first reading is there none ([of] is null), so the grid shows its
+ * neutral look. Another source's reading never stands in.
+ */
+internal class ShownFills(private val bySource: Map<FillSource, DayFillReading> = emptyMap()) {
+    /** The last reading of [source], or null before its first one. */
+    fun of(source: FillSource?): DayFillReading? = source?.let(bySource::get)
+
+    /** These readings, with [reading] as [source]'s last. */
+    fun with(source: FillSource, reading: DayFillReading): ShownFills = ShownFills(bySource + (source to reading))
+}
 
 /**
  * The seen days of [calendarId] (the calendar of a member who owes; null when
