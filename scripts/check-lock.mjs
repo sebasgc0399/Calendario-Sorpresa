@@ -1,13 +1,13 @@
 // Checks the security rules against the cloud Firestore with the test accounts:
-// the date lock, the "seen" mark and the reactions, the surprise type, pairing,
-// that a builder can create a calendar only for their partner, and that only
-// its owner reads and writes users/{uid}. Run `npm run seed` first. Exits with
-// 1 if any check fails.
-// The lock, mark, reaction and type writes stay on the test calendar: each run
-// marks one more unlocked day seen (until every unlocked day has a mark),
-// rewrites the reaction of the first unlocked day and always ends it with the
-// same 200-character text, and rewrites the type of a surprise not yet seen with
-// the type it already has. The pairing and creation checks write a few documents
+// the date lock, the "seen" mark, the day's conversation, the surprise type,
+// pairing, that a builder can create a calendar only for their partner, and that
+// only its owner reads and writes users/{uid}. Run `npm run seed` first. Exits
+// with 1 if any check fails.
+// The lock, mark, conversation and type writes stay on the test calendar: each
+// run marks one more unlocked day seen (until every unlocked day has a mark),
+// adds a few messages to today's conversation (messages are never deleted), and
+// rewrites the type of a surprise not yet seen with the type it already has.
+// The pairing and creation checks write a few documents
 // and delete them at the end. The push ID checks write back the IDs they read
 // from the recipient's users/{uid}. The Storage section at the end only reads:
 // the test photos the seed put in Storage follow the same lock.
@@ -15,6 +15,7 @@ import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
 import {
   Timestamp,
+  addDoc,
   arrayUnion,
   collection,
   deleteDoc,
@@ -102,20 +103,19 @@ async function readOwnPushIds(label) {
 
 const opensRef = (day) => doc(db, calendarPath, 'opens', day.id)
 const surpriseRef = (day) => doc(db, calendarPath, 'surprises', day.id)
+const messagesOf = (day) => collection(db, calendarPath, 'opens', day.id, 'messages')
 const hasMark = async (day) => (await getDoc(opensRef(day))).exists()
 const seenMark = () => ({ seenAt: serverTimestamp() })
+// The reaction the recipient used to write on opens/{dayId}, before the conversation.
 const textReaction = (text) => ({ reaction: { text, at: serverTimestamp() } })
-const emojiReaction = (emoji) => ({ reaction: { emoji, at: serverTimestamp() } })
+const message = (authorUid, text) => ({ authorUid, text, sentAt: serverTimestamp() })
+// A day's conversation stays open for 24 hours from its unlockAt.
+const DAY_MS = 24 * 60 * 60 * 1000
 
-// The rules' size() counts "characters" without naming the unit. On these
-// reactions code points, UTF-16 units and UTF-8 bytes disagree; all of them
-// pass the app's own checks, so the rules must allow them too.
-//   200 x U+00F1 (ñ):             200 code points, 200 UTF-16 units, 400 bytes
-//   100 x U+1F600 (grinning face): 100 code points, 200 UTF-16 units, 400 bytes
-//   the family emoji:               7 code points,  11 UTF-16 units,  25 bytes
-const ENYE_TEXT = 'ñ'.repeat(200)
-const EMOJI_TEXT = '\u{1F600}'.repeat(100)
-const FAMILY_EMOJI = '\u{1F468}‍\u{1F469}‍\u{1F467}‍\u{1F466}'
+// The rules' size() counts "characters" without naming the unit. 1000 x U+00F1
+// (ñ) is 1000 code points and 1000 UTF-16 units but 2000 UTF-8 bytes: the app
+// allows it as a message, so the rules must too.
+const ENYE_TEXT = 'ñ'.repeat(1000)
 
 // Signed out.
 await expectRead('without signing in, the calendar is denied', calendarPath, 'denied')
@@ -153,18 +153,13 @@ if (seenDay) {
   skipped.push('the recipient marks a day seen: every unlocked day already has a mark')
 }
 if (openDay) {
-  // The first unlocked day got its mark on the first run.
-  const number = openDay.data().number
-  const react = (label, reaction, expected) =>
-    expectWrite(`the recipient ${label} day ${number}`, () => updateDoc(opensRef(openDay), reaction), expected)
-  await react('cannot send a 99-character text to', textReaction('a'.repeat(99)), 'denied')
-  await react('cannot send a 201-character text to', textReaction('a'.repeat(201)), 'denied')
-  await react('sends 200 ñ (400 UTF-8 bytes) to', textReaction(ENYE_TEXT), 'allowed')
-  await react('sends 100 emoji (200 UTF-16 units) to', textReaction(EMOJI_TEXT), 'allowed')
-  await react('sends the family emoji (25 UTF-8 bytes) to', emojiReaction(FAMILY_EMOJI), 'allowed')
-  await react('sends a 100-character text to', textReaction('a'.repeat(100)), 'allowed')
-  // Last and fixed, so the reaction ends the same on every run.
-  await react('sends a 200-character text to', textReaction('a'.repeat(200)), 'allowed')
+  // The first unlocked day got its mark on the first run. The reaction gave way
+  // to the day's conversation: opens/{dayId} never changes after its create.
+  await expectWrite(
+    `the recipient cannot add a reaction to day ${openDay.data().number} any more`,
+    () => updateDoc(opensRef(openDay), textReaction('a'.repeat(100))),
+    'denied',
+  )
 }
 
 // Pairing: the test recipient joined the test couple in the seed.
@@ -209,12 +204,6 @@ if (lockedDay) {
   await expectRead(`the builder opens day ${lockedDay.data().number} before its date`, `${calendarPath}/surprises/${lockedDay.id}`, 'allowed')
 }
 if (openDay) {
-  // The same write the recipient was just allowed: only the identity differs.
-  await expectWrite(
-    `the builder cannot send a 100-character text to day ${openDay.data().number}`,
-    () => updateDoc(opensRef(openDay), textReaction('a'.repeat(100))),
-    'denied',
-  )
   // A create the recipient would be allowed: unlocked, with a surprise, no mark yet.
   const builderDay = unmarked[1]
   if (builderDay) {
@@ -247,6 +236,93 @@ if (openDay && (await hasMark(openDay))) {
   )
 } else if (openDay) {
   skipped.push(`the freeze of a seen surprise: day ${openDay.data().number} has no seen mark`)
+}
+
+// The day's conversation (opens/{dayId}/messages): both write, only on that day
+// (24 hours from its unlockAt) and only once the recipient has opened it; the
+// recipient's first reply (id firstReply) has 100 to 200 characters. Messages
+// are never changed or deleted, so each run adds two short messages and one of
+// 1000 ñ to today's day, and the first run of each day adds its first reply.
+// Still signed in as the test builder.
+const talkDay = withSurprise.find((day) => {
+  const opensAt = day.data().unlockAt.toMillis()
+  return opensAt <= now && now < opensAt + DAY_MS
+})
+if (talkDay) {
+  const number = talkDay.data().number
+  const firstReply = doc(messagesOf(talkDay), 'firstReply')
+  if (!(await hasMark(talkDay))) {
+    await expectWrite(
+      `the builder cannot write in day ${number} before the recipient opens it`,
+      () => addDoc(messagesOf(talkDay), message(builderUid, 'Hola')),
+      'denied',
+    )
+    await signInAs(auth, 'TEST_RECIPIENT')
+    await expectWrite(`the recipient marks day ${number} seen, which opens its conversation`, () => setDoc(opensRef(talkDay), seenMark()), 'allowed')
+    await signInAs(auth, 'TEST_BUILDER')
+  }
+  const hadFirstReply = (await getDoc(firstReply)).exists()
+  if (!hadFirstReply) {
+    await expectWrite(
+      `the builder cannot write the recipient's first reply in day ${number}`,
+      () => setDoc(firstReply, message(builderUid, 'a'.repeat(100))),
+      'denied',
+    )
+  }
+  await expectWrite(`the builder writes in day ${number}`, () => addDoc(messagesOf(talkDay), message(builderUid, 'Mensaje de check:lock')), 'allowed')
+  await expectWrite(
+    `the builder cannot write in day ${number} in the recipient's name`,
+    () => addDoc(messagesOf(talkDay), message(recipientUid, 'Hola')),
+    'denied',
+  )
+
+  await signInAs(auth, 'TEST_RECIPIENT')
+  const write = (label, data, expected) =>
+    expectWrite(`the recipient ${label} in day ${number}`, () => addDoc(messagesOf(talkDay), data), expected)
+  if (!hadFirstReply) {
+    await write('cannot write another message before the first reply', message(recipientUid, 'Hola'), 'denied')
+    await expectWrite(`the recipient cannot send a first reply of 99 characters in day ${number}`, () => setDoc(firstReply, message(recipientUid, 'a'.repeat(99))), 'denied')
+    await expectWrite(`the recipient cannot send a first reply of 201 characters in day ${number}`, () => setDoc(firstReply, message(recipientUid, 'a'.repeat(201))), 'denied')
+    await expectWrite(`the recipient sends a first reply of 100 characters in day ${number}`, () => setDoc(firstReply, message(recipientUid, 'a'.repeat(100))), 'allowed')
+  } else {
+    skipped.push(`the first reply's length: day ${number} already has one`)
+  }
+  await expectWrite(
+    `the recipient cannot rewrite the first reply in day ${number}`,
+    () => setDoc(firstReply, message(recipientUid, 'b'.repeat(100))),
+    'denied',
+  )
+  const sent = doc(messagesOf(talkDay))
+  await expectWrite(`the recipient writes a short message in day ${number}`, () => setDoc(sent, message(recipientUid, '¡Gracias!')), 'allowed')
+  await write('writes 1000 ñ (2000 UTF-8 bytes)', message(recipientUid, ENYE_TEXT), 'allowed')
+  await write('cannot write 1001 characters', message(recipientUid, 'a'.repeat(1001)), 'denied')
+  await write('cannot write an empty message', message(recipientUid, ''), 'denied')
+  await write("cannot date a message with the phone's clock", { authorUid: recipientUid, text: 'Hola', sentAt: Timestamp.now() }, 'denied')
+  await write('cannot add another field to a message', { ...message(recipientUid, 'Hola'), extra: true }, 'denied')
+  await expectWrite(`the recipient cannot change a sent message in day ${number}`, () => updateDoc(sent, { text: 'Cambiado' }), 'denied')
+  await expectWrite(`the recipient cannot delete a sent message in day ${number}`, () => deleteDoc(sent), 'denied')
+  await signInAs(auth, 'TEST_BUILDER')
+} else {
+  skipped.push('the conversation: no day with a surprise is open today')
+}
+// After its day, or before its date, nobody writes. The builder needs no first
+// reply, so only the time can refuse these.
+const pastDay = openDays.find((day) => day.data().unlockAt.toMillis() + DAY_MS <= now)
+if (pastDay && (await hasMark(pastDay))) {
+  await expectWrite(
+    `the builder cannot write in day ${pastDay.data().number} after that day`,
+    () => addDoc(messagesOf(pastDay), message(builderUid, 'Tarde')),
+    'denied',
+  )
+} else {
+  skipped.push('the conversation after its day: no past day with a seen mark')
+}
+if (lockedDay) {
+  await expectWrite(
+    `the builder cannot write in day ${lockedDay.data().number} before its date`,
+    () => addDoc(messagesOf(lockedDay), message(builderUid, 'Pronto')),
+    'denied',
+  )
 }
 
 // Pairing: an invitation to an address no account can prove, so nobody can

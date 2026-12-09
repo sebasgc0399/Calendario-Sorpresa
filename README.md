@@ -99,18 +99,29 @@ zone of the machine that runs it, counting down to the 24th:
 - The lock: a signed-out user is denied, the recipient reads an unlocked day but
   not a locked one, and the builder reads every day. It only picks days of
   `christmas-2026-test` that hold a surprise.
-- The "seen" mark and the reactions:
+- The "seen" mark:
   - A locked day has no mark, and the recipient cannot create one.
   - The recipient marks an unlocked day seen. The mark is written once and never
   deleted, so each run marks the next unlocked day without one (SKIP once
   every unlocked day has a mark).
-  - On the first unlocked day, a text reaction of 99 or 201 characters is denied,
-  and texts of 100 and 200 characters, 200 `ñ`, 100 emoji and the family
-  emoji are allowed: their code points, UTF-16 units and UTF-8 bytes differ, so
-  they show which unit the rules' `size()` counts. Every run ends that reaction
-  with the same 200-character text.
-  - The builder cannot send the reaction the recipient was just allowed, and
-  cannot mark seen an unlocked day the recipient could mark.
+  - The recipient can no longer add a reaction to the mark (the conversation
+  replaced it), and the builder cannot mark seen an unlocked day the recipient
+  could mark.
+- The day's conversation, on today's day (SKIP when no day with a surprise is
+  open today):
+  - Before the recipient opens the day, the builder cannot write in it; the
+  recipient then marks it seen.
+  - The builder writes, but not in the recipient's name and not the recipient's
+  first reply.
+  - On the first run of each day: the recipient cannot write before the first
+  reply, nor send a first reply of 99 or 201 characters, and sends one of 100.
+  - The recipient cannot rewrite the first reply; writes a short message and
+  one of 1000 `ñ` (2000 UTF-8 bytes, so a rules `size()` counting bytes would
+  show); cannot write 1001 characters, an empty message, a message dated with
+  the phone's clock or one with another field; cannot change or delete a sent
+  message.
+  - The builder cannot write in a seen day after that day, nor in a day before
+  its date.
 - The surprise type: on a day the recipient has not seen, the builder can write
   the stored type again but cannot change it. On a seen day, the builder cannot
   change the title (the freeze).
@@ -127,7 +138,7 @@ downloads the photo of day 1, but cannot download the photo of day 24 nor get
 a download link to it before its date, and the builder downloads it. After
 December 24 no test photo is locked, and that part prints SKIP.
 
-The seen mark, reaction and type checks leave their writes on the test calendar,
+The seen mark, conversation and type checks leave their writes on the test calendar,
 as described above. The pairing and creation checks write a few documents and
 delete them at the end.
 
@@ -145,7 +156,8 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette    | both members                              |
 | `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                              | both members, always (the grid)           |
 | `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body; optional media, redeemedAt                                       | builder always; recipient from `unlockAt` |
-| `calendars/{id}/opens/{dayId}`     | seenAt, reaction (`emoji` or `text`, with `at`)                                               | both members                              |
+| `calendars/{id}/opens/{dayId}`     | seenAt                                                                                        | both members                              |
+| `calendars/{id}/opens/{dayId}/messages/{messageId}` | authorUid, text, sentAt                                                      | both members                              |
 
 Days and surprises are separate because Firestore rules are not filters: the grid
 must read every day, while the surprise content stays locked.
@@ -202,10 +214,17 @@ must read every day, while the surprise content stays locked.
   and the builder sees it. There is no approval step yet.
 - `opens/{dayId}` is written only by the recipient, and only from the
   surprise's `unlockAt`: `seenAt` (server time) once, when the recipient first
-  opens a filled surprise, then `reaction`, an `emoji` or a `text` of 100 to
-  200 characters, with `at` (server time). The reaction can be changed later;
-  `seenAt` cannot, and nothing deletes the document. Its create ("seen") and
-  its updates (reaction) are what notify the builder.
+  opens a filled surprise. It never changes and nothing deletes it; its create
+  ("seen") notifies the builder. Older documents may still hold a `reaction`
+  (an emoji or a text), from before the conversation; the app no longer shows it.
+- `opens/{dayId}/messages/{messageId}`, the day's conversation: both members
+  write (`authorUid` is the writer, `sentAt` the server time), only on that day
+  (24 hours from the surprise's `unlockAt`) and only once the recipient has
+  opened it. The recipient's first reply has the id `firstReply` and 100 to 200
+  characters, and the recipient writes nothing else before it; every other
+  message has 1 to 1000. More than 60% of each message must be text, not emoji:
+  the app checks that, not the rules. A message is never changed or deleted;
+  each new one notifies the other member.
 
 Files in Storage (`storage.rules`), behind the same lock as the surprise:
 
