@@ -1,47 +1,98 @@
 package com.calendariosorpresas.app.surprises
 
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
+import java.time.Instant
 
 data class Surprise(
-    val type: String,
+    /** Null only for a document whose type the app does not know. */
+    val type: SurpriseType?,
     val title: String,
     val body: String,
-)
+) {
+    /** Whether there is something to show yet: the written types need a body; media comes later. */
+    val isFilled: Boolean get() = type != null && !type.hasMedia && body.isNotBlank()
+}
 
 sealed interface SurpriseResult {
     data class Ready(val surprise: Surprise) : SurpriseResult
 
+    /** No surprise stored for the day yet. Only the builder sees this: the rules deny the recipient. */
+    data object Empty : SurpriseResult
+
     /** The rules refused the read: the day has not opened yet on the server clock. */
     data object Locked : SurpriseResult
 }
+
+private fun calendarRef(calendarId: String): DocumentReference =
+    FirebaseFirestore.getInstance().collection("calendars").document(calendarId)
+
+private fun surpriseRef(calendarId: String, dayId: String): DocumentReference =
+    calendarRef(calendarId).collection("surprises").document(dayId)
 
 /**
  * Reads the surprise behind a day. The server decides whether the day is
  * open: a read before its `unlockAt` is rejected by `firestore.rules`, even
  * if the phone's clock says otherwise.
  *
- * Throws [FirebaseFirestoreException] for any other Firestore failure, and
- * [NoSuchElementException] when the day has no surprise stored.
+ * Throws [FirebaseFirestoreException] for any other Firestore failure.
  */
 suspend fun fetchSurprise(calendarId: String, dayId: String): SurpriseResult {
     val snapshot = try {
-        FirebaseFirestore.getInstance()
-            .collection("calendars").document(calendarId)
-            .collection("surprises").document(dayId)
-            .get()
-            .await()
+        surpriseRef(calendarId, dayId).get().await()
     } catch (e: FirebaseFirestoreException) {
         if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) return SurpriseResult.Locked
         throw e
     }
-    if (!snapshot.exists()) throw NoSuchElementException("Surprise $calendarId/$dayId not found")
+    if (!snapshot.exists()) return SurpriseResult.Empty
     return SurpriseResult.Ready(
         Surprise(
-            type = snapshot.getString("type").orEmpty(),
+            type = SurpriseType.fromId(snapshot.getString("type")),
             title = snapshot.getString("title").orEmpty(),
             body = snapshot.getString("body").orEmpty(),
         ),
     )
+}
+
+/**
+ * Stores the type of a day, drawn by the roulette or picked by hand on a
+ * special day, with the day's [unlockAt], and adds the day to the grid when
+ * it is not there yet. "Lo que sale es ley": a type already stored wins, so a
+ * second draw for the same day (another phone, or a dialog reopened while the
+ * first save was still in flight) never replaces it.
+ *
+ * Returns the type that stands. Throws [FirebaseFirestoreException] when the
+ * transaction fails (for example, without a connection).
+ */
+suspend fun saveSurpriseType(
+    calendarId: String,
+    dayId: String,
+    dayNumber: Int,
+    unlockAt: Instant,
+    type: SurpriseType,
+): SurpriseType {
+    val db = FirebaseFirestore.getInstance()
+    val surprise = surpriseRef(calendarId, dayId)
+    val day = calendarRef(calendarId).collection("days").document(dayId)
+    val unlockTimestamp = Timestamp(unlockAt.epochSecond, unlockAt.nano)
+    return db.runTransaction { transaction ->
+        val storedType = SurpriseType.fromId(transaction.get(surprise).getString("type"))
+        val dayExists = transaction.get(day).exists()
+        if (storedType != null) {
+            storedType
+        } else {
+            transaction.set(surprise, mapOf("unlockAt" to unlockTimestamp, "type" to type.id), SetOptions.merge())
+            if (!dayExists) transaction.set(day, mapOf("number" to dayNumber, "unlockAt" to unlockTimestamp))
+            type
+        }
+    }.await()
+}
+
+/** Saves the written part of a surprise whose type is already stored. */
+suspend fun saveSurpriseText(calendarId: String, dayId: String, title: String, body: String) {
+    surpriseRef(calendarId, dayId).update(mapOf("title" to title, "body" to body)).await()
 }

@@ -168,13 +168,15 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         }
     }
 
-    // The only call site of the surprise dialog. Front B owns its signature;
-    // open.day.unlockAt and open.isBuilder are at hand for it.
+    // The only call site of the surprise dialog (front B owns its signature).
     openDay?.let { open ->
         SurpriseDialog(
             calendarId = open.calendarId,
             dayId = open.day.id,
             dayNumber = open.day.number,
+            unlockAt = open.day.unlockAt,
+            isBuilder = open.isBuilder,
+            isSpecialDay = specialDayOn(open.day.date) != null,
             onClose = { openDay = null },
         )
     }

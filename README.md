@@ -92,6 +92,20 @@ zone of the machine that runs it, counting down to the 24th:
 - The lock: a signed-out user is denied, the recipient reads an unlocked day but
   not a locked one, and the builder reads every day. It only picks days of
   `christmas-2026-test` that hold a surprise.
+- The "seen" mark and the reactions:
+  - A locked day has no mark, and the recipient cannot create one.
+  - The recipient marks an unlocked day seen. The mark is written once and never
+    deleted, so each run marks the next unlocked day without one (SKIP once
+    every unlocked day has a mark).
+  - On the first unlocked day, a text reaction of 99 or 201 characters is denied,
+    and texts of 100 and 200 characters, 200 `ñ`, 100 emoji and the family
+    emoji are allowed: their code points, UTF-16 units and UTF-8 bytes differ, so
+    they show which unit the rules' `size()` counts. Every run ends that reaction
+    with the same 200-character text.
+  - The builder cannot send the reaction the recipient was just allowed, and
+    cannot mark seen an unlocked day the recipient could mark.
+- The surprise type: the builder can write a surprise's stored type again but
+  cannot change it.
 - Pairing: a member reads their couple but cannot add a third member; an
   invitation cannot claim another email as its sender; nobody else reads or
   joins an invitation to another email.
@@ -99,7 +113,9 @@ zone of the machine that runs it, counting down to the 24th:
   recipient (not without a couple, not for someone else, not for themself, not
   through an invitation still waiting).
 
-The pairing and creation checks write a few documents and delete them at the end.
+The seen mark, reaction and type checks leave their writes on the test calendar,
+as described above. The pairing and creation checks write a few documents and
+delete them at the end.
 
 Deploy the rules before seeding: the seed and the app need the `couples` rules.
 Right after the first deploy on a new Firestore database, the rules can take
@@ -114,6 +130,7 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette    | both members                              |
 | `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                                           | both members, always (the grid)           |
 | `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body                                                                                | builder always; recipient from `unlockAt` |
+| `calendars/{id}/opens/{dayId}`     | seenAt, reaction (`emoji` or `text`, with `at`)                                                            | both members                              |
 
 Days and surprises are separate because Firestore rules are not filters: the grid
 must read every day, while the surprise content stays locked.
@@ -143,6 +160,19 @@ must read every day, while the surprise content stays locked.
 - `palette`: the id of the colors the builder picked (front C).
 - `dayId`: the two-digit day number, `01` to `31`. The grid shows every day of the
   month, even one without a day document.
+- `type` is one of `message`, `photo`, `video`, `voucher`, `audio` or
+  `challenge` (shown as Mensaje, Foto, Vídeo, Vale, Audio and Reto). The
+  roulette stores it as soon as it is drawn, with the day's `unlockAt`, and
+  adds the day to `days` if it is not there yet, so reopening the day never
+  spins again; the rules refuse to change a stored type. On special days the
+  builder picks it by hand. `title` and
+  `body` are the written part of a message, a voucher or a challenge.
+- `opens/{dayId}` is written only by the recipient, and only from the
+  surprise's `unlockAt`: `seenAt` (server time) once, when the recipient first
+  opens a filled surprise, then `reaction`, an `emoji` or a `text` of 100 to
+  200 characters, with `at` (server time). The reaction can be changed later;
+  `seenAt` cannot, and nothing deletes the document. Its create ("seen") and
+  its updates (reaction) are what notify the builder.
 
 ## Deploy
 
