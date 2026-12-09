@@ -1,7 +1,9 @@
 package com.calendariosorpresas.app.surprises
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -134,6 +136,38 @@ class DayHeaderTest {
             TypeLine.None,
             dayTypeLine(isBuilder = true, knownType = null, builderRead = BuilderHeader(type = null, fillable = false)),
         )
+    }
+
+    @Test
+    fun aHeaderLineWrapsOnlyBetweenWords() {
+        // Widths in px, 5 px of space between two words on a line.
+        assertEquals(listOf(0..2), wrapAtSpaces(listOf(60, 10, 90), space = 5, maxWidth = 200))
+        // Exactly full still fits (60 + 5 + 90); one px less sends the next word, whole, to the next line.
+        assertEquals(listOf(0..1), wrapAtSpaces(listOf(60, 90), space = 5, maxWidth = 155))
+        assertEquals(listOf(0..0, 1..1), wrapAtSpaces(listOf(60, 90), space = 5, maxWidth = 154))
+        // A word wider than the line sits alone on its own line, never split (its text ends in «…»).
+        assertEquals(listOf(0..0, 1..1, 2..2), wrapAtSpaces(listOf(30, 150, 30), space = 5, maxWidth = 100))
+        assertEquals(emptyList<IntRange>(), wrapAtSpaces(emptyList(), space = 5, maxWidth = 100))
+    }
+
+    @Test
+    fun theCapsLineWrapsAfterItsDotAndTheTypeAtItsSpace() {
+        // «·» stays with the word before it, so no line starts with it.
+        assertEquals(listOf("JUEVES ·", "DICIEMBRE"), headerWords(dayCapsLine(december(24))))
+        assertEquals(listOf("MIÉRCOLES ·", "SEPTIEMBRE"), headerWords(dayCapsLine(LocalDate.of(2026, 9, 2))))
+        assertEquals(listOf("Por", "llenar"), headerWords("Por llenar"))
+        assertEquals(listOf("Fotos"), headerWords("Fotos"))
+    }
+
+    @Test
+    fun theSpecialTagTakesItsOwnLineRatherThanSqueezeTheColumn() {
+        // Widths in dp from the bundled fonts at 100 %: the caps line «VIERNES · DICIEMBRE» 146,
+        // «★ ESPECIAL» about 80, the 16 dp gap. Board Abrir-Audio, day 4 at 412 dp: about 300 dp beside the number.
+        assertFalse(specialTagOnOwnLine(width = 300, metaWidth = 146, tagWidth = 80, gap = 16))
+        // Exactly full still fits; one dp short (a larger font, a narrower screen), the tag
+        // takes its own line and the column keeps its whole width.
+        assertFalse(specialTagOnOwnLine(width = 242, metaWidth = 146, tagWidth = 80, gap = 16))
+        assertTrue(specialTagOnOwnLine(width = 241, metaWidth = 146, tagWidth = 80, gap = 16))
     }
 
     @Test
