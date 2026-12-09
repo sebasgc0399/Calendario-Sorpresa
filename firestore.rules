@@ -144,10 +144,12 @@ service cloud.firestore {
         return uid != otherUid && members.size() == 2 && members.hasAll([uid, otherUid]);
       }
 
-      // The debt block (answers 27-28): whoever owes their partner cannot open a
-      // day they have not seen yet (no opens/{dayId}); the days they already saw
-      // stay readable. A calendar older than couples has no coupleId and no debt.
-      // Storage does not enforce it: without the surprise, the media path is unknown.
+      // The debt block (answers 27-28 and 45, "no puede armar ni abrir, hasta
+      // pagar"): whoever owes their partner cannot open a day they have not seen
+      // yet (no opens/{dayId}), and cannot fill or change a surprise of the
+      // calendar they build; the days they already saw stay readable. A calendar
+      // older than couples has no coupleId and no debt. Storage does not enforce
+      // it: without the surprise, the media path is unknown.
       function owesDebt(calendarId) {
         let calendar = calendarData(calendarId);
         return 'coupleId' in calendar
@@ -212,14 +214,18 @@ service cloud.firestore {
               && isSeen());
         }
 
+        // A builder who owes their partner builds nothing until paid (answer 45).
         allow create: if isBuilder(calendarId)
           && hasKnownType()
-          && !('redeemedAt' in request.resource.data);
+          && !('redeemedAt' in request.resource.data)
+          && !owesDebt(calendarId);
         // "Lo que sale es ley": once a type is stored, it never changes. (On create
         // there is no stored document, so this check lives on update only.) Once the
         // recipient has seen the day, the surprise is part of the album: the builder
-        // may only redeem a voucher.
+        // may only redeem a voucher. A builder who owes changes nothing, not even
+        // a redemption (answer 45).
         allow update: if isBuilder(calendarId)
+          && !owesDebt(calendarId)
           && hasKnownType()
           && (!('type' in resource.data) || request.resource.data.type == resource.data.type)
           && keepsRedemptionRules()

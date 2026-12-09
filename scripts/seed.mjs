@@ -4,7 +4,8 @@
 // and the test recipient builds TEST_SWAPPED_CALENDAR_ID for the test builder.
 // It signs in as each account and goes through the security rules like the app
 // does, so it needs no admin credentials. Running it again overwrites what it
-// wrote and leaves the couple as it is; each test surprise is deleted and
+// wrote and leaves the couple as it is, except that it settles the test
+// accounts' open debts ("Ya me pagó"); each test surprise is deleted and
 // written again, because the rules keep a stored type and freeze a seen surprise.
 // TEST_PHOTO_DAYS of TEST_CALENDAR_ID get a test photo in Storage.
 import { deleteApp, initializeApp } from 'firebase/app'
@@ -14,7 +15,9 @@ import {
   arrayUnion,
   collection,
   deleteDoc,
+  deleteField,
   doc,
+  getDoc,
   getDocs,
   getFirestore,
   query,
@@ -80,6 +83,26 @@ async function pairTestAccounts(builderUid, recipientUid) {
     await updateDoc(coupleRef, { memberUids: arrayUnion(recipientUid) })
   }
   console.log(`Paired the test accounts in couples/${TEST_COUPLE_ID}.`)
+}
+
+// A member who owes their partner can neither fill nor open a day (answer 45),
+// and the X come from the server alone, so the test accounts may owe each other
+// for test days left empty. Each open debt is settled the way the app does it:
+// the creditor taps "Ya me pagó", which removes the debt and sets the debtor's
+// X back to 0. X below the third stay as they are: no client can change them.
+async function settleTestDebts(builderUid, recipientUid) {
+  const coupleRef = doc(db, 'couples', TEST_COUPLE_ID)
+  const debts = (await getDoc(coupleRef)).data()?.debts ?? {}
+  const creditors = [
+    { debtor: recipientUid, creditorAccount: 'TEST_BUILDER' },
+    { debtor: builderUid, creditorAccount: 'TEST_RECIPIENT' },
+  ]
+  for (const { debtor, creditorAccount } of creditors) {
+    if (!(debtor in debts)) continue
+    await signInAs(auth, creditorAccount)
+    await updateDoc(coupleRef, { [`debts.${debtor}`]: deleteField(), [`xCounts.${debtor}`]: 0 })
+    console.log(`Settled the open debt of ${debtor === builderUid ? 'the test builder' : 'the test recipient'}.`)
+  }
 }
 
 const unlockAt = (day) => Timestamp.fromDate(new Date(YEAR, MONTH, day))
@@ -152,6 +175,7 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
 const recipientUid = await signInAs(auth, 'TEST_RECIPIENT')
 const builderUid = await signInAs(auth, 'TEST_BUILDER')
 await pairTestAccounts(builderUid, recipientUid)
+await settleTestDebts(builderUid, recipientUid)
 
 // The create rule requires builderUid == auth.uid and a complete couple of the
 // builder and the recipient: write each calendar as its builder, after pairing.

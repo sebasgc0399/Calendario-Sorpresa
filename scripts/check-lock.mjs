@@ -187,8 +187,10 @@ await expectWrite(
 // The debt of the third X. Only the server writes X and debts, and no Admin SDK
 // key is at hand, so no debt can be opened here: these probes show that a
 // client cannot write either one. The block itself (a debtor cannot open an
-// unseen day; seen days stay readable) and "only the creditor clears" are read
-// in firestore.rules (owesDebt, mayOpenDay, clearsPartnerDebt).
+// unseen day, nor fill or change a surprise of the calendar they build; seen
+// days stay readable) and "only the creditor clears" are read in
+// firestore.rules (owesDebt, mayOpenDay, clearsPartnerDebt). The builder probes
+// below, made without a debt, are the allowed side of the building block.
 const coupleRef = doc(db, couplePath)
 const partnerUid = (await getDoc(coupleRef)).data().memberUids.find((uid) => uid !== recipientUid)
 // The control: a couple update the rules allow, so the denials below do not

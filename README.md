@@ -81,7 +81,9 @@ npm run lint         # lints the scripts
 
 `npm run seed` first pairs the two test accounts in `couples/test-couple`, as
 the app does: the test builder invites the test recipient's email (and takes
-the 3 November birthday), and the test recipient joins. Then it writes two
+the 3 November birthday), and the test recipient joins. A debtor can neither
+fill nor open a day, so it then settles any open debt between them as the app
+does ("Ya me pagó", by the creditor). Then it writes two
 calendars of that couple for the whole December 2026 (31 days each), in the time
 zone of the machine that runs it, counting down to the 24th:
 
@@ -124,9 +126,11 @@ zone of the machine that runs it, counting down to the 24th:
 - The debt of the third X: the recipient saves their own payment account, but
   cannot write their own X, open a debt, or clear a debt their partner does not
   have. Only the server can open a debt, and the script has no Admin SDK key, so
-  the block itself (a debtor cannot open a day they have not seen; seen days
-  stay readable) and "only the creditor clears" rest on reading the rules
-  (`owesDebt`, `mayOpenDay`, `clearsPartnerDebt`), not on a probe.
+  the block itself (a debtor cannot open a day they have not seen, nor fill or
+  change a surprise of the calendar they build; seen days stay readable) and
+  "only the creditor clears" rest on reading the rules (`owesDebt`,
+  `mayOpenDay`, `clearsPartnerDebt`), not on a probe. The builder's surprise
+  writes above, made without a debt, are the allowed side.
 
 A last section checks Storage on the test photos (it only reads): the recipient
 downloads the photo of day 1, but cannot download the photo of day 24 nor get
@@ -180,9 +184,11 @@ must read every day, while the surprise content stays locked.
   maps a member's uid to their open debt (`amount`, the `debtAmount` when it was
   opened, and `since`). Only the server writes `xCounts` and `debts`, except
   "Ya me pagó": the creditor removes the partner's debt and sets their X to 0 in
-  one write. While a member owes, the rules deny them the surprise of a day they
-  have not seen yet (no `opens/{dayId}`) and a new seen mark; the days they saw
-  stay readable. Storage does not enforce the block: without the surprise, the
+  one write. While a member owes ("no puede armar ni abrir, hasta pagar"), the
+  rules deny them the surprise of a day they have not seen yet (no
+  `opens/{dayId}`) and a new seen mark, and any create or update of a surprise
+  in the calendar they build (a voucher's redemption included); the days they
+  saw stay readable. Storage does not enforce the block: without the surprise, the
   media path is unknown. An unpaid debt stays until it is cleared.
 
 - `occasion`: `christmas`, `valentines`, `anniversary` or `birthday`
