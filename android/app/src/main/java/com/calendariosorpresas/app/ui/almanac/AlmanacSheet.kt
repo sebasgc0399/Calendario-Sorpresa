@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -37,6 +38,9 @@ private val TornEdge = GenericShape { size, _ ->
 }
 
 private val RingShadow = Color.Black.copy(alpha = 0.35f)
+
+/** The most the band's label grows with the phone's font size. */
+private const val BAND_LABEL_MAX_SCALE = 1.3f
 
 /**
  * The almanac's sheet (board "Main", "Cuenta regresiva"): the band with its two
@@ -65,7 +69,15 @@ fun AlmanacSheet(label: String, modifier: Modifier = Modifier, content: @Composa
                     }
                 },
         ) {
-            Text(text = label, style = AlmanacType.bandLabel, color = tones.onBand)
+            // Drawing only, in an 18 dp band: it grows at most 1.3 times with the font size,
+            // so a large font keeps it between the rings.
+            val scale = LocalDensity.current.fontScale
+            val labelSize = AlmanacType.bandLabel.fontSize * minOf(1f, BAND_LABEL_MAX_SCALE / scale)
+            Text(
+                text = label,
+                style = AlmanacType.bandLabel.copy(fontSize = labelSize, lineHeight = labelSize),
+                color = tones.onBand,
+            )
         }
         Box(
             modifier = Modifier

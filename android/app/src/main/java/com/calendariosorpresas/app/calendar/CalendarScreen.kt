@@ -7,15 +7,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,9 +49,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -85,9 +91,13 @@ private const val DEFAULT_TITLE = "Calendario de Sorpresas"
 private val spanish = Locale.forLanguageTag("es")
 private val dayFormat = DateTimeFormatter.ofPattern("d 'de' MMMM", spanish)
 private val monthFormat = DateTimeFormatter.ofPattern("MMMM 'de' yyyy", spanish)
+private val monthNameFormat = DateTimeFormatter.ofPattern("MMMM", spanish)
 
 /** The tabs, in this order; only the roles the user has show up. */
 private val roleLabels = listOf(Role.BUILDER to "El que armo", Role.RECIPIENT to "El que abro")
+
+/** The builder's line on the countdown's sheet (board Cal-Armo; its phrases are answer 65's). */
+private const val BUILDER_HINT = "Tú lo armas: ves todos los días"
 
 /** Monday-first weekday header: initial and full name for screen readers. */
 private val weekdays = listOf(
@@ -239,16 +249,22 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                 },
                             )
                         }
+                        ledger?.let { DebtCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 22.dp)) }
                         CalendarInfo(current.calendar, isBuilder, now)
-                        if (isBuilder) {
-                            PaletteAction(
-                                calendarId = current.calendar.id,
-                                paletteId = paletteId,
-                                onPaletteChange = { chosenPalettes = chosenPalettes + (current.calendar.id to it) },
-                            )
-                        }
-                        ledger?.let { DebtCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 8.dp)) }
-                        ledger?.let { LedgerPanel(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 8.dp)) }
+                        MonthLine(
+                            calendar = current.calendar,
+                            action = if (isBuilder) {
+                                {
+                                    PaletteAction(
+                                        calendarId = current.calendar.id,
+                                        paletteId = paletteId,
+                                        onPaletteChange = { chosenPalettes = chosenPalettes + (current.calendar.id to it) },
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        )
                         val seen = seenDayIds
                         CalendarGrid(
                             loaded = current,
@@ -282,18 +298,11 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                     openDay = OpenDay(current.calendar.id, day, isBuilder)
                                 }
                             },
-                            modifier = Modifier.padding(top = 8.dp),
+                            modifier = Modifier.padding(top = if (isBuilder) 6.dp else 14.dp),
                         )
-                        notice?.let { message ->
-                            Text(
-                                text = message,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 16.dp)
-                                    .semantics { liveRegion = LiveRegionMode.Polite },
-                            )
-                        }
+                        notice?.let { Notice(it) }
+                        ledger?.let { LedgerPanel(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 22.dp)) }
+                        Spacer(Modifier.height(24.dp))
                     }
                 }
             }
@@ -432,25 +441,30 @@ internal fun dayNumberSp(cellWidthDp: Float, fontScale: Float): Float =
 /**
  * The title, the album's entry once a month has ended ([onAlbum]), this phone's
  * midnight notice ("Avisos", answer 55: each one decides on their own phone, so
- * it shows in both roles), and signing out.
+ * it shows in both roles), and signing out. The board's single account button
+ * comes later (T8); until then the three sit quietly above the title.
  */
 @Composable
 private fun Header(title: String, onAlbum: (() -> Unit)?) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                // The last button's text ends on the page's edge, not its padding.
+                .offset(x = 12.dp),
+        ) {
+            onAlbum?.let { TextButton(onClick = it) { Text("Álbum") } }
+            NoticeSoundAction()
+            SignOutButton()
+        }
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineLarge,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.semantics { heading() },
         )
-        onAlbum?.let { TextButton(onClick = it) { Text("Álbum") } }
-        NoticeSoundAction()
-        SignOutButton()
     }
 }
 
@@ -495,38 +509,43 @@ private fun RoleSwitch(roles: List<Pair<Role, String>>, selected: Role, onSelect
     }
 }
 
-/** The countdown on its sheet, the builder's hint and the month name above the grid. */
+/** The countdown on its sheet, with the builder's line on it (board Cal-Armo). */
 @Composable
 private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, now: Instant) {
-    countdownSheet(calendar, now)?.let { CountdownOnSheet(it) }
-    if (isBuilder) {
+    val hint = BUILDER_HINT.takeIf { isBuilder }
+    val sheet = countdownSheet(calendar, now)
+    if (sheet != null) {
+        CountdownOnSheet(sheet, hint)
+    } else if (hint != null) {
         Text(
-            text = "Tú armas este calendario: puedes ver todos los días.",
+            text = hint,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 22.dp),
         )
     }
-    Text(
-        text = monthFormat.format(calendar.month()).replaceFirstChar { it.titlecase(spanish) },
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(top = 8.dp),
-    )
 }
 
 /**
  * The countdown on the almanac's sheet (board "Main"): "Faltan" over the big
- * number, "días para Navidad" beside it, and the date; on the day itself, only
- * "¡Hoy es Navidad!". A screen reader hears it as one sentence.
+ * number, "días para Navidad" beside it, and the date, or for the builder
+ * their line ([hint], board Cal-Armo); on the day itself, only "¡Hoy es
+ * Navidad!". A screen reader hears it as one sentence.
  */
 @Composable
-private fun CountdownOnSheet(sheet: CountdownSheet) {
+private fun CountdownOnSheet(sheet: CountdownSheet, hint: String?) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    // A long name ("el cumpleaños") shrinks to keep its line on a narrow phone;
+    // at a large font size it wraps instead, as it did before.
+    val fits = LocalDensity.current.fontScale <= 1.15f
     AlmanacSheet(
         label = "ALMANAQUE ${sheet.year}",
         modifier = Modifier
-            .padding(top = 8.dp, bottom = 8.dp)
-            .clearAndSetSemantics { contentDescription = sheet.spoken },
+            .padding(top = 22.dp)
+            .clearAndSetSemantics {
+                contentDescription = listOfNotNull(sheet.spoken, hint).joinToString(". ")
+            },
     ) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             if (sheet.number != null) {
@@ -539,10 +558,86 @@ private fun CountdownOnSheet(sheet: CountdownSheet) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.padding(bottom = 8.dp),
             ) {
-                Text(text = sheet.rest, style = typography.headlineSmall, color = colors.onSurface)
-                Text(text = sheet.date, style = typography.bodySmall, color = LocalPalette.current.muted)
+                BasicText(
+                    text = sheet.rest,
+                    style = typography.headlineSmall.copy(color = colors.onSurface),
+                    maxLines = if (fits) maxOf(2, sheet.rest.lines().size) else Int.MAX_VALUE,
+                    overflow = if (fits) TextOverflow.Ellipsis else TextOverflow.Clip,
+                    autoSize = if (fits) {
+                        TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = typography.headlineSmall.fontSize)
+                    } else {
+                        null
+                    },
+                )
+                Text(text = hint ?: sheet.date, style = typography.bodySmall, color = LocalPalette.current.muted)
             }
         }
+    }
+}
+
+/**
+ * The month over the grid: «Diciembre» and «2026» (boards Main and Cal-Armo),
+ * with the builder's [action] at the end. A screen reader hears it as a heading.
+ */
+@Composable
+private fun MonthLine(calendar: Calendar, action: (@Composable () -> Unit)?) {
+    val month = calendar.month()
+    // At a large font size the action moves under the month instead of squeezing it.
+    FlowRow(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = if (action == null) 26.dp else 18.dp),
+    ) {
+        Row(
+            horizontalArrangement = if (action == null) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .then(if (action == null) Modifier.fillMaxWidth() else Modifier)
+                .clearAndSetSemantics {
+                    contentDescription = monthFormat.format(month).replaceFirstChar { it.titlecase(spanish) }
+                    heading()
+                },
+        ) {
+            Text(
+                text = monthNameFormat.format(month).replaceFirstChar { it.titlecase(spanish) },
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.alignByBaseline(),
+            )
+            Text(
+                text = "${month.year}",
+                style = MaterialTheme.typography.labelLarge,
+                color = LocalPalette.current.muted,
+                softWrap = false,
+                modifier = Modifier.alignByBaseline(),
+            )
+        }
+        action?.invoke()
+    }
+}
+
+/** Why a tap did not open the day, under the grid with the board's lock (Cal-Deuda). */
+@Composable
+private fun Notice(message: String) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp),
+    ) {
+        Icon(
+            imageVector = LockGlyph,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(16.dp),
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 1.45.em),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
 }
 
