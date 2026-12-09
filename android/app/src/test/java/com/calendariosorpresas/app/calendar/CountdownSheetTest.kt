@@ -3,7 +3,9 @@ package com.calendariosorpresas.app.calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 class CountdownSheetTest {
 
@@ -51,6 +53,37 @@ class CountdownSheetTest {
     @Test
     fun `a passed date has no sheet`() {
         assertNull(countdownSheet(LocalDate.of(2026, 12, 25), christmas, "Navidad"))
+    }
+
+    private val christmasCalendar = Calendar(
+        id = "cal-1",
+        title = "Navidad",
+        occasion = "christmas",
+        builderUid = "luis",
+        recipientUid = "ana",
+        targetDate = Instant.parse("2026-12-24T05:00:00Z"),
+        timeZone = ZoneId.of("America/Bogota"),
+        palette = null,
+    )
+
+    @Test
+    fun `the days left count whole days in the calendar's zone`() {
+        // 23:30 on the 8th in Bogotá, already the 9th in UTC.
+        assertEquals(16L, daysLeft(christmasCalendar, Instant.parse("2026-12-09T04:30:00Z")))
+        assertEquals(15L, daysLeft(christmasCalendar, Instant.parse("2026-12-09T15:00:00Z")))
+    }
+
+    @Test
+    fun `the sheet the ritual tears off reads the count it had`() {
+        val torn = countdownSheetAt(christmasCalendar, daysLeft = 16)!!
+        assertEquals(16L, torn.number)
+        assertEquals("Faltan", torn.lead)
+        assertEquals("días para\nNavidad", torn.rest)
+        assertEquals("Jueves 24 de diciembre", torn.date)
+        assertEquals(
+            countdownSheet(christmasCalendar, Instant.parse("2026-12-09T15:00:00Z")),
+            countdownSheetAt(christmasCalendar, daysLeft = 15),
+        )
     }
 
     @Test

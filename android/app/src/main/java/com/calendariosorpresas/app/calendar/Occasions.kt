@@ -122,11 +122,27 @@ data class CountdownSheet(
  * whole days between today and its target date, both in the calendar's zone.
  * Null once the date has passed.
  */
-fun countdownSheet(calendar: Calendar, now: Instant): CountdownSheet? = countdownSheet(
-    today = now.atZone(calendar.timeZone).toLocalDate(),
-    target = calendar.targetDate.atZone(calendar.timeZone).toLocalDate(),
-    name = Occasion.fromId(calendar.occasion)?.countdownName ?: "el gran día",
-)
+fun countdownSheet(calendar: Calendar, now: Instant): CountdownSheet? =
+    countdownSheetAt(calendar, daysLeft(calendar, now))
+
+/** Whole days from [now] to the calendar's target date, both in its zone; negative once it passed. */
+fun daysLeft(calendar: Calendar, now: Instant): Long =
+    ChronoUnit.DAYS.between(now.atZone(calendar.timeZone).toLocalDate(), targetDay(calendar))
+
+/**
+ * The calendar's sheet as it read with [daysLeft] to go: the one the daily
+ * ritual tears off shows the last count the person saw. Null for a past date.
+ */
+fun countdownSheetAt(calendar: Calendar, daysLeft: Long): CountdownSheet? {
+    val target = targetDay(calendar)
+    return countdownSheet(
+        today = target.minusDays(daysLeft),
+        target = target,
+        name = Occasion.fromId(calendar.occasion)?.countdownName ?: "el gran día",
+    )
+}
+
+private fun targetDay(calendar: Calendar): LocalDate = calendar.targetDate.atZone(calendar.timeZone).toLocalDate()
 
 /** The sheet for [target], named [name], seen on [today]; null once [target] has passed. */
 fun countdownSheet(today: LocalDate, target: LocalDate, name: String): CountdownSheet? {
