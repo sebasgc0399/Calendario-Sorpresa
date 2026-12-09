@@ -44,7 +44,6 @@ class DayHeaderTest {
         )
         // No type: no line, never «Por llenar» (board Abrir-Estados).
         assertEquals(TypeLine.None, dayTypeLine(isBuilder = false, knownType = null))
-        assertEquals(TypeLine.None, dayTypeLine(isBuilder = false, knownType = null, isEmptyDay = true))
     }
 
     @Test
@@ -57,8 +56,7 @@ class DayHeaderTest {
         )
         // Before the read, a type the grid didn't know is not claimed: no line.
         assertEquals(TypeLine.None, dayTypeLine(isBuilder = true, knownType = null))
-        // A day left empty for good can no longer be filled: no line.
-        assertEquals(TypeLine.None, dayTypeLine(isBuilder = true, knownType = null, isEmptyDay = true))
+        // A day left empty for good, once read, can no longer be filled: no line.
         assertEquals(
             TypeLine.None,
             dayTypeLine(isBuilder = true, knownType = null, builderRead = BuilderHeader(type = null, fillable = false)),
