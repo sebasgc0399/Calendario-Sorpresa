@@ -5,17 +5,27 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
 
 /*
  * The almanac's two fonts (design direction C), bundled so every phone shows
- * them. Both come from Google Fonts' Latin subset (Alfa Slab One v21, Roboto
- * v51), which holds Spanish's letters and signs (á, ñ, ¡, ¿, «», …); a glyph
- * outside it falls back to the system font. Both are under the SIL Open Font
- * License 1.1, whose text ships in assets/licenses.
+ * them, both under the SIL Open Font License 1.1, whose texts ship in
+ * assets/licenses. Alfa Slab One is the unmodified font from the google/fonts
+ * repository (ofl/alfaslabone): a subset would be a modified version, which
+ * may not keep its reserved name "Alfa Slab". Roboto, which reserves no name,
+ * is Google Fonts' Latin subset (v51), which holds Spanish's letters and signs
+ * (á, ñ, ¡, ¿, «», …); a glyph outside it falls back to the system font.
  */
+
+/**
+ * Lines as the boards' CSS sets them: the line height split evenly above and
+ * below the text, the first line's and the last's included, so a 24-high line
+ * sits on a notebook rule.
+ */
+private val BoardLines = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 
 /** Alfa Slab One: titles and numbers. */
 val AlfaSlabOne = FontFamily(Font(R.font.alfa_slab_one, FontWeight.Normal))
@@ -32,6 +42,7 @@ private fun alfa(size: Int, lineHeight: Float) = TextStyle(
     fontWeight = FontWeight.Normal,
     fontSize = size.sp,
     lineHeight = (size * lineHeight).sp,
+    lineHeightStyle = BoardLines,
 )
 
 private fun roboto(size: Int, lineHeight: Float, weight: FontWeight = FontWeight.Normal) = TextStyle(
@@ -39,6 +50,7 @@ private fun roboto(size: Int, lineHeight: Float, weight: FontWeight = FontWeight
     fontWeight = weight,
     fontSize = size.sp,
     lineHeight = (size * lineHeight).sp,
+    lineHeightStyle = BoardLines,
 )
 
 /**
@@ -80,6 +92,7 @@ object AlmanacType {
         fontSize = 8.sp,
         lineHeight = 8.sp,
         letterSpacing = 0.3.em,
+        lineHeightStyle = BoardLines,
     )
 
     /** A day's number in the grid. */
@@ -89,8 +102,8 @@ object AlmanacType {
     val weekday = alfa(13, 1.0f)
 
     /** An X count in the notebook. */
-    val xCount = TextStyle(fontFamily = AlfaSlabOne, fontSize = 18.sp, lineHeight = 24.sp)
+    val xCount = TextStyle(fontFamily = AlfaSlabOne, fontSize = 18.sp, lineHeight = 24.sp, lineHeightStyle = BoardLines)
 
     /** A line of the notebook: its rules are 24 apart. */
-    val notebookLine = TextStyle(fontFamily = Roboto, fontSize = 14.sp, lineHeight = 24.sp)
+    val notebookLine = TextStyle(fontFamily = Roboto, fontSize = 14.sp, lineHeight = 24.sp, lineHeightStyle = BoardLines)
 }
