@@ -62,9 +62,13 @@ private enum class AccountPage { HOME, NOTICES }
  * the entry only says that [albumMonth] goes there); and signing out, asked
  * first (board Cuenta-Salir).
  *
+ * Once paired, «Cuenta y monto» (board Cuenta-Hoja) counts both X from
+ * [ledger] and opens its page over the sheet (board Cuenta-Monto): the X
+ * boxes, the amount and where [user] gets paid. It is the only way to those
+ * settings: the calendar page no longer has its own button.
+ *
  * Its state lives here, as long as the header: a palette's save and a
- * sign-out finish even if the sheet closes. Part 2 of T8 adds «Cuenta y monto»
- * from [ledger] and [user]'s uid, without new parameters.
+ * sign-out finish even if the sheet closes.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,6 +84,7 @@ fun AccountAction(
     var open by rememberSaveable { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf(AccountPage.HOME) }
     var colorsOpen by rememberSaveable { mutableStateOf(false) }
+    var ledgerOpen by rememberSaveable { mutableStateOf(false) }
     var askingSignOut by rememberSaveable { mutableStateOf(false) }
     val sound = rememberMidnightSound()
     val signOut = rememberSignOut()
@@ -95,6 +100,7 @@ fun AccountAction(
             value = loadPartnerEmail(coupleId, user.email)
         }
     }
+    val ledgerLine = ledgerSummary(ledger, user.uid)
 
     AccountButton(
         onClick = {
@@ -138,13 +144,20 @@ fun AccountAction(
                     AccountPage.HOME -> AccountHome(
                         email = user.email,
                         partnerEmail = partnerEmail,
-                        entries = accountEntries(builds = built != null, albumMonth = albumMonth, albumOpens = onAlbum != null),
+                        entries = accountEntries(
+                            builds = built != null,
+                            paired = ledgerLine != null,
+                            albumMonth = albumMonth,
+                            albumOpens = onAlbum != null,
+                        ),
                         soundOn = sound.on,
                         colors = built?.let { paletteById(it.paletteId) },
+                        ledger = ledgerLine,
                         albumMonth = albumMonth,
                         onClose = { close {} },
                         onNotices = { page = AccountPage.NOTICES },
                         onColors = { colorsOpen = true },
+                        onLedger = { ledgerOpen = true },
                         onAlbum = onAlbum?.let { openAlbum -> { close(openAlbum) } },
                         onSignOut = { askingSignOut = true },
                     )
@@ -161,6 +174,9 @@ fun AccountAction(
             choice = colorChoice,
             onBack = { colorsOpen = false },
         )
+    }
+    if (ledgerOpen && ledgerLine != null && ledger != null) {
+        LedgerPage(uid = user.uid, ledger = ledger, onBack = { ledgerOpen = false })
     }
     if (askingSignOut) {
         SignOutDialog(signOut = signOut, onCancel = { askingSignOut = false })

@@ -1,5 +1,7 @@
 package com.calendariosorpresas.app.account
 
+import com.calendariosorpresas.app.couple.Ledger
+import com.calendariosorpresas.app.couple.xTally
 import com.calendariosorpresas.app.ui.theme.Palette
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -47,17 +49,26 @@ internal fun albumSummary(month: YearMonth?): String =
         ?: ALBUM_KEPT
 
 /** An entry of the account sheet, in the board's order. */
-internal enum class AccountEntry { NOTICES, COLORS, ALBUM }
+internal enum class AccountEntry { NOTICES, COLORS, LEDGER, ALBUM }
 
 /**
  * The sheet's entries: this phone's notices always; the colors when the person
- * [builds] a calendar (only its builder chooses them, requirement 8); the album
- * once a calendar month is shown ([albumMonth]) or a month is kept ([albumOpens]).
- * Signing out sits apart, under them.
+ * [builds] a calendar (only its builder chooses them, requirement 8); the X,
+ * the account and the amount once [paired]; the album once a calendar month is
+ * shown ([albumMonth]) or a month is kept ([albumOpens]). Signing out sits
+ * apart, under them.
  */
-internal fun accountEntries(builds: Boolean, albumMonth: YearMonth?, albumOpens: Boolean): List<AccountEntry> =
+internal fun accountEntries(builds: Boolean, paired: Boolean, albumMonth: YearMonth?, albumOpens: Boolean): List<AccountEntry> =
     buildList {
         add(AccountEntry.NOTICES)
         if (builds) add(AccountEntry.COLORS)
+        if (paired) add(AccountEntry.LEDGER)
         if (albumMonth != null || albumOpens) add(AccountEntry.ALBUM)
     }
+
+/** The ledger's entry and page (boards Cuenta-Hoja and Cuenta-Monto). */
+internal const val LEDGER_ENTRY = "Cuenta y monto"
+
+/** What the ledger's entry says: both X counts, [uid]'s first; null without a partner, when it does not show. */
+internal fun ledgerSummary(ledger: Ledger?, uid: String): String? =
+    ledger?.partnerOf(uid)?.let { partner -> xTally(mine = ledger.xCount(uid), theirs = ledger.xCount(partner)) }

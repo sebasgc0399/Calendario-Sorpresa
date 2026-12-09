@@ -96,9 +96,9 @@ internal fun ColorsPage(calendarTitle: String, paletteId: String?, choice: Palet
     }
 }
 
-/** A failed save, under a dashed rule, with its circled mark (board Cuenta-Colores). */
+/** A failed save, under a dashed rule, with its circled mark (boards Cuenta-Colores and Cuenta-Monto). */
 @Composable
-private fun SaveFailed(message: String) {
+internal fun SaveFailed(message: String) {
     val error = MaterialTheme.colorScheme.error
     Column(Modifier.padding(start = 20.dp, top = 18.dp, end = 20.dp)) {
         DashedRule()

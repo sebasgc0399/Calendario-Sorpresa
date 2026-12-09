@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.account
 
+import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.ui.theme.paletteById
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -55,7 +56,7 @@ class AccountTextTest {
     fun `a builder sees notices, colors and the album, in the board's order`() {
         assertEquals(
             listOf(AccountEntry.NOTICES, AccountEntry.COLORS, AccountEntry.ALBUM),
-            accountEntries(builds = true, albumMonth = YearMonth.of(2026, 12), albumOpens = false),
+            accountEntries(builds = true, paired = false, albumMonth = YearMonth.of(2026, 12), albumOpens = false),
         )
     }
 
@@ -63,7 +64,7 @@ class AccountTextTest {
     fun `colors show only for the calendar the person builds`() {
         assertEquals(
             listOf(AccountEntry.NOTICES, AccountEntry.ALBUM),
-            accountEntries(builds = false, albumMonth = YearMonth.of(2026, 12), albumOpens = true),
+            accountEntries(builds = false, paired = false, albumMonth = YearMonth.of(2026, 12), albumOpens = true),
         )
     }
 
@@ -71,9 +72,44 @@ class AccountTextTest {
     fun `the album shows once a month is known or kept`() {
         assertEquals(
             listOf(AccountEntry.NOTICES, AccountEntry.ALBUM),
-            accountEntries(builds = false, albumMonth = null, albumOpens = true),
+            accountEntries(builds = false, paired = false, albumMonth = null, albumOpens = true),
         )
         // Before pairing there is no calendar: only this phone's notices (and signing out).
-        assertEquals(listOf(AccountEntry.NOTICES), accountEntries(builds = false, albumMonth = null, albumOpens = false))
+        assertEquals(
+            listOf(AccountEntry.NOTICES),
+            accountEntries(builds = false, paired = false, albumMonth = null, albumOpens = false),
+        )
+    }
+
+    @Test
+    fun `once paired, «Cuenta y monto» sits between the colors and the album, as on the board`() {
+        assertEquals(
+            listOf(AccountEntry.NOTICES, AccountEntry.COLORS, AccountEntry.LEDGER, AccountEntry.ALBUM),
+            accountEntries(builds = true, paired = true, albumMonth = YearMonth.of(2026, 12), albumOpens = false),
+        )
+        assertEquals(
+            listOf(AccountEntry.NOTICES, AccountEntry.LEDGER),
+            accountEntries(builds = false, paired = true, albumMonth = null, albumOpens = false),
+        )
+        assertEquals("Cuenta y monto", LEDGER_ENTRY)
+    }
+
+    private fun ledger(members: List<String>, xCounts: Map<String, Long>) = Ledger(
+        coupleId = "c1",
+        memberUids = members,
+        payAccounts = emptyMap(),
+        debtAmount = 50_000,
+        xCounts = xCounts,
+        debts = emptyMap(),
+    )
+
+    @Test
+    fun `the ledger entry counts the person's X, then the partner's`() {
+        val couple = ledger(listOf("ana", "luis"), mapOf("luis" to 1))
+        assertEquals("X: tú 0 · tu pareja 1", ledgerSummary(couple, "ana"))
+        assertEquals("X: tú 1 · tu pareja 0", ledgerSummary(couple, "luis"))
+        // Without a partner there is no ledger to show.
+        assertNull(ledgerSummary(ledger(listOf("ana"), emptyMap()), "ana"))
+        assertNull(ledgerSummary(null, "ana"))
     }
 }

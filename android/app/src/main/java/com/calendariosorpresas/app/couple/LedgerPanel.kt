@@ -19,13 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -33,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -337,11 +333,11 @@ fun CreditCard(uid: String, ledger: Ledger, modifier: Modifier = Modifier) {
 }
 
 /**
- * The X of the couple, below the grid: both X counts and «Cuenta y monto»
- * (each one's account; the shared amount, read-only, since only the developer
- * sets it, from the console), and, while [credit], the creditor's card
- * ([CreditCard]) above them. The debtor's card is [DebtCard], above the
- * countdown. A count waits for the new X of its
+ * The X of the couple, below the grid: both X counts, and, while [credit], the
+ * creditor's card ([CreditCard]) above them. The debtor's card is [DebtCard],
+ * above the countdown. Each one's account and the amount are on the account
+ * sheet's «Cuenta y monto» (boards Cuenta-Hoja and Cuenta-Monto), as the
+ * calendar boards show no button for them. A count waits for the new X of its
  * owner still [landing] on the page, and then fades to its value (x-lapiz §3).
  * [beside]: a card that sits to the left of «Las X», each half the width and
  * as tall as the other, «Las X» with one line per member (board Cal-Armo: the
@@ -359,7 +355,6 @@ fun LedgerPanel(
     credit: Boolean = true,
 ) {
     val partnerUid = ledger.partnerOf(uid) ?: return
-    var editing by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (credit) CreditCard(uid = uid, ledger = ledger)
@@ -390,12 +385,7 @@ fun LedgerPanel(
                     )
                 }
             }
-            TextButton(onClick = { editing = true }, modifier = Modifier.align(Alignment.End)) { Text("Cuenta y monto") }
         }
-    }
-
-    if (editing) {
-        LedgerSettingsDialog(uid = uid, ledger = ledger, onDone = { editing = false })
     }
 }
 
@@ -575,67 +565,3 @@ private val DebtAmount = TextStyle(
     lineHeight = 48.sp,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )
-
-/**
- * Where the user gets paid. The couple's amount shows read-only: the developer sets it from the
- * Firebase console (answer 43), and the rules refuse a client write that changes it.
- */
-@Composable
-private fun LedgerSettingsDialog(uid: String, ledger: Ledger, onDone: () -> Unit) {
-    val savedAccount = ledger.payAccounts[uid].orEmpty()
-    var account by rememberSaveable { mutableStateOf(savedAccount) }
-    var saving by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
-    fun save() {
-        val step = settingsStep(typed = account, saved = savedAccount)
-        problem = (step as? SettingsStep.Problem)?.message
-        if (step !is SettingsStep.Write) {
-            if (step == SettingsStep.Close) onDone()
-            return
-        }
-        saving = true
-        scope.launch {
-            try {
-                saveLedgerSettings(ledger.coupleId, uid, step.account)
-                onDone()
-            } catch (e: FirebaseFirestoreException) {
-                Log.w(TAG, "Could not save the ledger settings", e)
-                problem = SAVE_FAILED
-            } finally {
-                saving = false
-            }
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDone() },
-        title = { Text("Cuenta y monto") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LEDGER_RULES.forEach { Text(it) }
-                Text(ledger.debtAmount?.let { "Monto: ${formatPesos(it)}." } ?: NO_AMOUNT)
-                OutlinedTextField(
-                    value = account,
-                    onValueChange = { account = it.take(MAX_ACCOUNT_LENGTH) },
-                    label = { Text("Tu cuenta para recibir el pago") },
-                    supportingText = { Text("Nequi o número de cuenta") },
-                    singleLine = true,
-                    enabled = !saving,
-                )
-                problem?.let { message ->
-                    Text(
-                        text = message,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { save() }, enabled = !saving) { Text(if (saving) "Guardando…" else "Guardar") }
-        },
-        dismissButton = { TextButton(onClick = onDone, enabled = !saving) { Text("Cancelar") } },
-    )
-}

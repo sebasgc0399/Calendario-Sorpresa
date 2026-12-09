@@ -50,8 +50,9 @@ import java.time.YearMonth
  * The sheet's list (board Cuenta-Hoja): its title and the way to close it, who
  * is signed in and with whom, the [entries], and signing out apart, under a
  * dashed rule. [colors] is the built calendar's palette when [entries] has the
- * colors; [onAlbum] is null while no month is kept, and the album's entry then
- * only says which month goes there.
+ * colors; [ledger] is what the ledger's entry says, when it shows; [onAlbum]
+ * is null while no month is kept, and the album's entry then only says which
+ * month goes there.
  */
 @Composable
 internal fun AccountHome(
@@ -60,10 +61,12 @@ internal fun AccountHome(
     entries: List<AccountEntry>,
     soundOn: Boolean,
     colors: Palette?,
+    ledger: String?,
     albumMonth: YearMonth?,
     onClose: () -> Unit,
     onNotices: () -> Unit,
     onColors: () -> Unit,
+    onLedger: () -> Unit,
     onAlbum: (() -> Unit)?,
     onSignOut: () -> Unit,
 ) {
@@ -104,6 +107,14 @@ internal fun AccountHome(
                             summary = colorsSummary(palette),
                             onClick = onColors,
                         ) { PaletteSwatch(palette) }
+                    }
+                    AccountEntry.LEDGER -> ledger?.let { summary ->
+                        AccountRow(
+                            icon = R.drawable.account_money,
+                            title = LEDGER_ENTRY,
+                            summary = summary,
+                            onClick = onLedger,
+                        )
                     }
                     AccountEntry.ALBUM -> AccountRow(
                         icon = R.drawable.account_album,
