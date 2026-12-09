@@ -48,8 +48,13 @@ class DayHeaderTest {
     @Test
     fun theBuilderSeesTheTypeOrADayStillToFill() {
         assertEquals(TypeLine.Known(SurpriseType.VOUCHER), dayTypeLine(isBuilder = true, knownType = SurpriseType.VOUCHER))
-        // Board Armar-Ruleta: the dashed box and «Por llenar».
-        assertEquals(TypeLine.ToFill, dayTypeLine(isBuilder = true, knownType = null))
+        // Board Armar-Ruleta, once the day is read: the dashed box and «Por llenar».
+        assertEquals(
+            TypeLine.ToFill,
+            dayTypeLine(isBuilder = true, knownType = null, builderRead = BuilderHeader(type = null, fillable = true)),
+        )
+        // Before the read, a type the grid didn't know is not claimed: no line.
+        assertEquals(TypeLine.None, dayTypeLine(isBuilder = true, knownType = null))
         // A day left empty for good can no longer be filled: no line.
         assertEquals(TypeLine.None, dayTypeLine(isBuilder = true, knownType = null, isEmptyDay = true))
         assertEquals(
@@ -100,7 +105,35 @@ class DayHeaderTest {
         )
         assertEquals("ESPECIAL", specialTag(isSpecial = true))
         assertNull(specialTag(isSpecial = false))
-        assertEquals(TypeLine.ToFill, dayTypeLine(isBuilder = true, knownType = null))
+        assertEquals(
+            TypeLine.ToFill,
+            dayTypeLine(isBuilder = true, knownType = null, builderRead = BuilderHeader(type = null, fillable = true)),
+        )
+    }
+
+    @Test
+    fun theBuildersDayClaimsNoTypeBeforeItsRead() {
+        // A configuration change reopens a filled day (L57's F2): while its read
+        // is on the way and the grid didn't know its type, the header shows the
+        // neutral look, not «Por llenar», and TalkBack doesn't say it either.
+        val waiting = dayTypeLine(isBuilder = true, knownType = null, builderRead = null)
+        assertEquals(TypeLine.None, waiting)
+        assertEquals("Jueves 24 de diciembre. Día especial", dayHeaderDescription(24, december(24), waiting, isSpecial = true))
+        // The type the grid knew still shows before the read.
+        assertEquals(TypeLine.Known(SurpriseType.PHOTO), dayTypeLine(isBuilder = true, knownType = SurpriseType.PHOTO, builderRead = null))
+        // Once read: today's rules.
+        assertEquals(
+            TypeLine.ToFill,
+            dayTypeLine(isBuilder = true, knownType = null, builderRead = BuilderHeader(type = null, fillable = true)),
+        )
+        assertEquals(
+            TypeLine.Known(SurpriseType.PHOTO),
+            dayTypeLine(isBuilder = true, knownType = null, builderRead = BuilderHeader(SurpriseType.PHOTO, fillable = true)),
+        )
+        assertEquals(
+            TypeLine.None,
+            dayTypeLine(isBuilder = true, knownType = null, builderRead = BuilderHeader(type = null, fillable = false)),
+        )
     }
 
     @Test

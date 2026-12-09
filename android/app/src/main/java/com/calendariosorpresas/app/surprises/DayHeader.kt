@@ -69,7 +69,11 @@ internal sealed interface TypeLine {
     /** The builder's day with no type yet: a dashed box and «Por llenar» (board Armar-Ruleta). */
     data object ToFill : TypeLine
 
-    /** No line: a recipient's day with no type known, or a day left empty for good (board Abrir-Estados). */
+    /**
+     * No line: a recipient's day with no type known, a day left empty for good
+     * (board Abrir-Estados), or the builder's day before its read when the grid
+     * didn't know its type (the neutral look, as the grid's).
+     */
     data object None : TypeLine
 }
 
@@ -82,14 +86,19 @@ internal data class BuilderHeader(val type: SurpriseType?, val fillable: Boolean
 /**
  * The header's type line for the role ([isBuilder]) and the day's state.
  * [knownType] is the type known before the day is read (the grid's fill, or
- * the sheet's surprise); [isEmptyDay], the server left the day empty.
+ * the sheet's surprise). [isEmptyDay], the server left the day empty, no
+ * longer changes the line: a day not yet read shows no «Por llenar» anyway,
+ * and a read one says itself whether it can still be filled.
  *
  * The recipient sees the [openedType] (the surprise just read) or else the
  * [knownType], and no line without one. The builder sees the type its day
  * read and saved ([builderRead]), which only a confirmed save fills (L22);
- * before the read, the [knownType]; with no type, «Por llenar», unless the day
- * can no longer be filled.
+ * with no type, «Por llenar», unless the day can no longer be filled. Before
+ * the read (loading, a failed read, or a configuration change that reopened
+ * the day), the builder sees the [knownType], and no line without one: a day
+ * whose type isn't read yet doesn't claim «Por llenar».
  */
+@Suppress("UNUSED_PARAMETER") // isEmptyDay: kept for the callers; see above.
 internal fun dayTypeLine(
     isBuilder: Boolean,
     knownType: SurpriseType?,
@@ -98,11 +107,10 @@ internal fun dayTypeLine(
     openedType: SurpriseType? = null,
 ): TypeLine {
     if (!isBuilder) return (openedType ?: knownType)?.let { TypeLine.Known(it) } ?: TypeLine.None
-    val type = if (builderRead != null) builderRead.type else knownType
-    val fillable = builderRead?.fillable ?: !isEmptyDay
+    if (builderRead == null) return knownType?.let { TypeLine.Known(it) } ?: TypeLine.None
     return when {
-        type != null -> TypeLine.Known(type)
-        fillable -> TypeLine.ToFill
+        builderRead.type != null -> TypeLine.Known(builderRead.type)
+        builderRead.fillable -> TypeLine.ToFill
         else -> TypeLine.None
     }
 }
