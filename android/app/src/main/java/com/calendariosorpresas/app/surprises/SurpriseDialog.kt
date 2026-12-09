@@ -190,7 +190,7 @@ internal fun DayScreen(
                         if (isBuilder) {
                             BuilderDay(calendarId, dayId, dayNumber, unlockAt, isSpecialDay, header = slot) { builderRead = it }
                         } else {
-                            RecipientDay(calendarId, dayId, unlockAt) { openedType = it }
+                            RecipientDay(calendarId, dayId, unlockAt, isSpecialDay) { openedType = it }
                         }
                     }
                 }

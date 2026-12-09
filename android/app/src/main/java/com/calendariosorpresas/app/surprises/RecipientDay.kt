@@ -1,23 +1,57 @@
 package com.calendariosorpresas.app.surprises
 
 import android.util.Log
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.calendariosorpresas.app.ui.almanac.LockGlyph
+import com.calendariosorpresas.app.ui.almanac.PencilAsset
+import com.calendariosorpresas.app.ui.almanac.PencilMark
+import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private sealed interface RecipientState {
     data object Loading : RecipientState
@@ -25,9 +59,9 @@ private sealed interface RecipientState {
 
     /**
      * Nothing to read: not open yet, or open with nothing stored or nothing filled;
-     * [isEmpty] once the server marked it empty.
+     * [mark], the server's, once it marked the day empty.
      */
-    data class Locked(val isEmpty: Boolean) : RecipientState
+    data class Locked(val mark: EmptyMark?) : RecipientState
 
     /** The type is drawn but the builder has not filled it yet, and the server has not marked the day empty. */
     data object Waiting : RecipientState
@@ -38,24 +72,33 @@ private sealed interface RecipientState {
  * What the recipient sees in a day: the surprise, once the server lets it be
  * read. Opening a filled surprise writes the "seen" mark, which opens the
  * day's conversation. [onType] hears the opened surprise's type, for the day's
- * header.
+ * header. With nothing to show, the day reads as one of board Abrir-Estados'
+ * states; a failed read offers «Reintentar».
  */
 @Composable
-internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant, onType: (SurpriseType) -> Unit = {}) {
+internal fun RecipientDay(
+    calendarId: String,
+    dayId: String,
+    unlockAt: Instant,
+    isSpecialDay: Boolean = false,
+    onType: (SurpriseType) -> Unit = {},
+) {
     var state by remember(calendarId, dayId) { mutableStateOf<RecipientState>(RecipientState.Loading) }
     var open by remember(calendarId, dayId) { mutableStateOf<DayOpen?>(null) }
-    LaunchedEffect(calendarId, dayId) {
+    // Each «Reintentar» reads the day again.
+    var attempt by remember(calendarId, dayId) { mutableIntStateOf(0) }
+    LaunchedEffect(calendarId, dayId, attempt) {
+        state = RecipientState.Loading
         state = try {
             when (val result = fetchSurprise(calendarId, dayId)) {
                 // Drawn but never filled: once the server marked it empty, it says so.
                 is SurpriseResult.Ready -> when {
                     result.surprise.isFilled -> RecipientState.Ready(result.surprise)
-                    isDayEmpty(calendarId, dayId) -> RecipientState.Locked(isEmpty = true)
-                    else -> RecipientState.Waiting
+                    else -> readEmptyMark(calendarId, dayId)?.let { RecipientState.Locked(it) } ?: RecipientState.Waiting
                 }
                 // The rules deny a day with nothing stored, so it reads as locked;
-                // a day the server judged at its midnight has emptyAt.
-                SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked(isDayEmpty(calendarId, dayId))
+                // a day the server judged at its midnight has emptyAt, and grace in a grace month.
+                SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked(readEmptyMark(calendarId, dayId))
             }
         } catch (e: FirebaseFirestoreException) {
             Log.w("RecipientDay", "Could not read surprise $dayId", e)
@@ -75,18 +118,36 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant, 
     LaunchedEffect(openedType) { openedType?.let(currentOnType) }
 
     when (val current = state) {
-        RecipientState.Loading -> Text("Abriendo…")
-        RecipientState.Error -> Text("No se pudo abrir la sorpresa. Inténtalo de nuevo.")
-        is RecipientState.Locked -> Text(closedDayText(unlockAt, Instant.now(), current.isEmpty))
-        RecipientState.Waiting -> Text("Tu sorpresa aún se está preparando. Vuelve más tarde.")
-        is RecipientState.Ready -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SurpriseContent(current.surprise, canSave = true, showsType = false)
+        RecipientState.Loading -> StateLine(StateTile.OPENING, "Abriendo…", muted = true)
+        RecipientState.Error -> StateLine(StateTile.FAILED, "No se pudo abrir la sorpresa. Inténtalo de nuevo.") {
+            TextButton(onClick = { attempt++ }) { Text("Reintentar", style = MaterialTheme.typography.labelLarge) }
+        }
+        is RecipientState.Locked -> {
+            val now = Instant.now()
+            val mark = current.mark
+            if (mark != null) {
+                EmptyDay(unlockAt, mark, closedDayText(unlockAt, now, isEmpty = true))
+            } else {
+                StateLine(closedDayTile(unlockAt, now), closedDayText(unlockAt, now, isEmpty = false))
+            }
+        }
+        RecipientState.Waiting -> StateLine(StateTile.PREPARING, "Tu sorpresa aún se está preparando. Vuelve más tarde.")
+        is RecipientState.Ready -> Column {
+            SurpriseContent(
+                current.surprise,
+                canSave = true,
+                showsType = false,
+                dayNumber = dayId.toIntOrNull(),
+                unlockAt = unlockAt,
+                isSpecialDay = isSpecialDay,
+            )
             if (open != null) {
                 if (current.surprise.type == SurpriseType.CHALLENGE) {
-                    HorizontalDivider()
+                    Spacer(Modifier.height(26.dp))
                     ProofUpload(calendarId, dayId, unlockAt, current.surprise.dueAt)
                 }
-                HorizontalDivider()
+                // Board Abrir-Mensaje: a dashed rule over the day's conversation.
+                DashedRule(Modifier.padding(top = 26.dp, bottom = 18.dp))
                 DayConversation(calendarId, dayId, unlockAt, isRecipient = true)
             }
         }
@@ -105,6 +166,251 @@ internal fun closedDayText(unlockAt: Instant, now: Instant, isEmpty: Boolean): S
     else -> "Aquí todavía no hay sorpresa. Vuelve más tarde."
 }
 
+/** The small tile beside each of the day's state lines (board Abrir-Estados). */
+internal enum class StateTile {
+    /** A sheet whose corner turns: «Abriendo…». */
+    OPENING,
+
+    /** A dashed outline: the type is drawn, but the surprise is not filled yet. */
+    PREPARING,
+
+    /** A blank sheet: the day is open, with nothing in it yet. */
+    NOT_HERE_YET,
+
+    /** The closed day's grey tile with its lock. */
+    LOCKED,
+
+    /** A sheet with «!»: the day could not be read. */
+    FAILED,
+}
+
+/**
+ * A closed day's tile, by the same clock rule as [closedDayText]'s words: the
+ * lock before [unlockAt], a blank sheet from it on.
+ */
+internal fun closedDayTile(unlockAt: Instant, now: Instant): StateTile =
+    if (unlockAt.isAfter(now)) StateTile.LOCKED else StateTile.NOT_HERE_YET
+
+/** One state of the day (board Abrir-Estados): its [tile], its [text], and an [action] at the end. */
+@Composable
+private fun StateLine(tile: StateTile, text: String, muted: Boolean = false, action: @Composable () -> Unit = {}) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        StateTileMark(tile)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (muted) LocalPalette.current.muted else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        action()
+    }
+}
+
+/** A sheet with its bottom-right corner turned up (board Abrir-Estados, «Abriendo…»). */
+private val TurnedCorner: Shape = GenericShape { size, _ ->
+    moveTo(0f, 0f)
+    lineTo(size.width, 0f)
+    lineTo(size.width, size.height * 0.62f)
+    lineTo(size.width * 0.62f, size.height)
+    lineTo(0f, size.height)
+    close()
+}
+
+/** The 38 × 44 dp tile of a state line, hidden from TalkBack: the line's text says it all. */
+@Composable
+private fun StateTileMark(tile: StateTile) {
+    val palette = LocalPalette.current
+    val tones = palette.almanac
+    val paper = tones.notebook
+    val tileModifier = Modifier
+        .size(38.dp, 44.dp)
+        .clearAndSetSemantics {}
+    fun Modifier.sheet(shape: Shape) = shadow(2.dp, shape, clip = false, ambientColor = tones.shadow, spotColor = tones.shadow)
+        .background(paper, shape)
+    when (tile) {
+        StateTile.OPENING -> Canvas(tileModifier.sheet(TurnedCorner)) {
+            // The turned corner's back, a page's tone.
+            val fold = Path().apply {
+                moveTo(size.width, size.height - 17.dp.toPx())
+                lineTo(size.width - 15.dp.toPx(), size.height)
+                lineTo(size.width - 15.dp.toPx(), size.height - 17.dp.toPx())
+                close()
+            }
+            drawPath(fold, tones.pageNear)
+        }
+        StateTile.PREPARING -> Canvas(tileModifier) {
+            val width = 1.5.dp.toPx()
+            drawRect(paper.copy(alpha = 0.6f))
+            drawRect(
+                color = palette.muted.copy(alpha = 0.7f),
+                topLeft = Offset(width / 2, width / 2),
+                size = Size(size.width - width, size.height - width),
+                style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+            )
+        }
+        StateTile.NOT_HERE_YET -> Box(tileModifier.sheet(RectangleShape))
+        StateTile.LOCKED -> Box(contentAlignment = Alignment.Center, modifier = tileModifier.background(palette.locked)) {
+            Icon(LockGlyph, contentDescription = null, tint = palette.muted, modifier = Modifier.size(18.dp))
+        }
+        StateTile.FAILED -> Box(contentAlignment = Alignment.Center, modifier = tileModifier.sheet(RectangleShape)) {
+            // A fixed size: the tile does not grow with the font.
+            val size = with(LocalDensity.current) { 22.dp.toSp() }
+            Text(
+                text = "!",
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = size, lineHeight = size),
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+/**
+ * The line under «Este día quedó vacío.» ([closedDayText]), from the server's
+ * [mark] only: none before it (never «costó una X», never the grace line). A
+ * grace month's day names the grace month, with no owner, for both (doc L49,
+ * Q4; the user's words, S7). Any other day tells the recipient whose X it was
+ * (board Abrir-Estados), and the builder that it was theirs, as the album does
+ * (no board shows the builder's; the judge's Q1, doc L63).
+ */
+internal fun emptyDayNote(mark: EmptyMark?, isBuilder: Boolean): String? = when {
+    mark == null -> null
+    mark.grace -> "Era el mes de gracia: no costó X."
+    isBuilder -> "Te costó una X."
+    else -> "A tu pareja le costó una X."
+}
+
+/** Whether the empty day's sheet carries the pencil ✕ (board Abrir-Estados): only a day that cost an X (L9). */
+internal fun emptySheetCrossed(mark: EmptyMark?): Boolean = mark != null && !mark.grace
+
+/**
+ * The date of a day from its [unlockAt], a local midnight: twelve hours later
+ * is the same date in UTC for any zone within ±12 h, as in [monthEndOf].
+ */
+internal fun dayDateOf(unlockAt: Instant): LocalDate = unlockAt.plus(Duration.ofHours(12)).atZone(ZoneOffset.UTC).toLocalDate()
+
+private val spanish = Locale.forLanguageTag("es")
+
+/** The empty day's sheet: its month and its weekday in capitals («DICIEMBRE», «LUNES»). */
+internal fun sheetCaps(date: LocalDate): Pair<String, String> =
+    DateTimeFormatter.ofPattern("MMMM", spanish).format(date).uppercase(spanish) to
+        DateTimeFormatter.ofPattern("EEEE", spanish).format(date).uppercase(spanish)
+
+/**
+ * The day left empty (board Abrir-Estados): its torn-off sheet, crossed with
+ * the pencil only once the server's [mark] says it cost an X, its [headline],
+ * centred, and the line under it ([emptyDayNote]), for the recipient or the
+ * builder ([isBuilder]; the judge's Q2, doc L63: the same look from both sides).
+ */
+@Composable
+internal fun EmptyDay(unlockAt: Instant, mark: EmptyMark?, headline: String, isBuilder: Boolean = false) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp),
+    ) {
+        EmptySheet(dayDateOf(unlockAt), crossed = emptySheetCrossed(mark))
+        Text(
+            text = headline,
+            style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 26.4.sp),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 26.dp),
+        )
+        emptyDayNote(mark, isBuilder)?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+                color = LocalPalette.current.muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+/** The sheet's torn top edge (board Abrir-Estados): x as a share of the width, y in dp. */
+private val tornTop = listOf(
+    0f to 7f, 0.05f to 1f, 0.10f to 6f, 0.15f to 0f, 0.21f to 6f, 0.27f to 1f, 0.33f to 7f, 0.39f to 0f, 0.45f to 6f,
+    0.51f to 1f, 0.57f to 7f, 0.63f to 0f, 0.69f to 6f, 0.75f to 1f, 0.81f to 7f, 0.87f to 0f, 0.93f to 6f, 1f to 1f,
+)
+
+private val TornSheet: Shape = GenericShape { size, _ ->
+    // GenericShape gives no density; the sheet is 204 dp wide, so its width does.
+    val dp = size.width / 204f
+    tornTop.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(0f, y * dp) else lineTo(x * size.width, y * dp) }
+    lineTo(size.width, size.height)
+    lineTo(0f, size.height)
+    close()
+}
+
+/**
+ * The empty day's sheet, 204 × 226 dp and tilted 2°, hidden from TalkBack
+ * (the headline says it): the month, the day's number faded, the weekday, and
+ * the pencil ✕ across it when [crossed]. Fixed sizes, like the paper's.
+ */
+@Composable
+private fun EmptySheet(date: LocalDate, crossed: Boolean) {
+    val palette = LocalPalette.current
+    val tones = palette.almanac
+    val density = LocalDensity.current
+    val (month, weekday) = sheetCaps(date)
+    val capsSize = with(density) { 11.dp.toSp() }
+    val numberSize = with(density) { 132.dp.toSp() }
+    val caps = MaterialTheme.typography.labelSmall.copy(fontSize = capsSize, lineHeight = capsSize, letterSpacing = 2.4.sp)
+    Box(
+        modifier = Modifier
+            .size(204.dp, 226.dp)
+            .clearAndSetSemantics {}
+            .graphicsLayer { rotationZ = -2f }
+            .shadow(10.dp, TornSheet, clip = false, ambientColor = tones.shadow, spotColor = tones.shadow)
+            .background(tones.notebook, TornSheet),
+    ) {
+        Text(
+            text = month,
+            style = caps,
+            color = palette.muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 26.dp),
+        )
+        Text(
+            text = "${date.dayOfMonth}",
+            style = MaterialTheme.typography.displayLarge.copy(fontSize = numberSize, lineHeight = numberSize),
+            color = palette.muted.copy(alpha = 0.45f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 50.dp),
+        )
+        Text(
+            text = weekday,
+            style = caps,
+            color = palette.muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = 22.dp),
+        )
+        if (crossed) {
+            PencilMark(
+                asset = PencilAsset.GRID_X,
+                color = MaterialTheme.colorScheme.primary,
+                alpha = 0.9f,
+                modifier = Modifier
+                    .padding(start = 26.dp, end = 26.dp, top = 46.dp)
+                    .fillMaxWidth()
+                    .height(150.dp),
+            )
+        }
+    }
+}
+
 /**
  * The type line at the top of a filled surprise, as the album shows it; none
  * without [showsType] (the full-screen day, whose header names the type).
@@ -113,14 +419,30 @@ internal fun contentTypeLabel(type: SurpriseType?, showsType: Boolean): String? 
 
 /**
  * A filled surprise as it reads once opened: the recipient's view, and the
- * builder's after it was seen. With [canSave] (the recipient), each photo and
- * a video can be saved to the phone's gallery. [showsType]: its own type line
+ * builder's after it was seen, laid out per type as on boards Abrir-Mensaje,
+ * Abrir-Fotos, Abrir-Video, Abrir-Audio, Abrir-Reto, Abrir-Vale and
+ * Armar-Visto. With [canSave] (the recipient), each photo and a video can be
+ * saved to the phone's gallery. [showsType]: its own type line
  * ([contentTypeLabel]), which the album keeps and the day view leaves to its
- * header.
+ * header. Its text takes the colour it is given, so the album's dialog keeps
+ * it muted.
+ *
+ * A voucher's ticket ([VoucherTicket]) reads for [isRecipient] (by default,
+ * whoever [canSave]), carries the day's [dayNumber] on its stub, and tells
+ * the recipient who redeems it while the day's month ([unlockAt]) allows. An
+ * audio's cassette carries its ★ on an [isSpecialDay].
  */
 @Composable
-internal fun SurpriseContent(surprise: Surprise, canSave: Boolean = false, showsType: Boolean = true) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+internal fun SurpriseContent(
+    surprise: Surprise,
+    canSave: Boolean = false,
+    showsType: Boolean = true,
+    isRecipient: Boolean = canSave,
+    dayNumber: Int? = null,
+    unlockAt: Instant? = null,
+    isSpecialDay: Boolean = false,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         contentTypeLabel(surprise.type, showsType)?.let {
             Text(
                 text = it,
@@ -128,28 +450,101 @@ internal fun SurpriseContent(surprise: Surprise, canSave: Boolean = false, shows
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        when (surprise.type) {
+            SurpriseType.PHOTO -> PhotoContent(surprise, canSave)
+            SurpriseType.VIDEO, SurpriseType.AUDIO -> MediaContent(surprise, canSave, isSpecialDay)
+            SurpriseType.VOUCHER -> VoucherTicket(surprise, isRecipient, dayNumber, unlockAt)
+            SurpriseType.CHALLENGE -> ChallengeCard(surprise)
+            SurpriseType.MESSAGE, null -> MessageContent(surprise)
+        }
+    }
+}
+
+/** A message (board Abrir-Mensaje): its title in Alfa Slab One, 24 sp, and its body in Roboto, 17 sp. */
+@Composable
+private fun MessageContent(surprise: Surprise) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (surprise.title.isNotBlank()) {
             Text(
                 text = surprise.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.8.sp),
             )
         }
-        if (surprise.type == SurpriseType.PHOTO) {
-            PhotoAlbum(surprise.photos, description = "Una foto de la sorpresa") { path ->
-                if (canSave) SaveToGalleryButton(path, photoContentType(path))
-            }
-        } else {
-            surprise.media?.let { media ->
-                RemoteMedia(media, description = "El archivo de la sorpresa")
-                // "Descargarlas" (53) is about photos and videos, not audio.
-                if (canSave && media.contentType.startsWith("video/")) SaveToGalleryButton(media.path, media.contentType)
-            }
+        if (surprise.body.isNotBlank()) {
+            Text(
+                text = surprise.body,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.2.sp),
+            )
+        }
+    }
+}
+
+/** An audio's title goes on its cassette's label (board Abrir-Audio); a video's and a photo's stay in their words. */
+internal fun playerTitle(type: SurpriseType?, title: String): String = if (type == SurpriseType.AUDIO) title else ""
+
+/** The title line of a photo's, a video's or an audio's words: none for an audio, whose title is on the cassette, nor for a blank title. */
+internal fun wordsTitle(type: SurpriseType?, title: String): String? = title.takeIf { it.isNotBlank() && type != SurpriseType.AUDIO }
+
+/**
+ * The words that come with a photo, a video or an audio (boards Abrir-Fotos,
+ * Abrir-Video, Abrir-Audio): a 20 sp title ([wordsTitle]) and a 15 sp body.
+ */
+@Composable
+private fun MediaWords(surprise: Surprise, modifier: Modifier = Modifier) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
+        wordsTitle(surprise.type, surprise.title)?.let { title ->
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 24.sp),
+            )
         }
         if (surprise.body.isNotBlank()) {
-            Text(text = surprise.body, modifier = Modifier.padding(top = 4.dp))
+            Text(
+                text = surprise.body,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.5.sp),
+            )
         }
-        if (surprise.type == SurpriseType.VOUCHER) VoucherState(surprise.redeemedAt, surprise.expiresAt)
-        if (surprise.type == SurpriseType.CHALLENGE) surprise.dueAt?.let { ChallengeDeadline(it) }
+    }
+}
+
+/**
+ * The photos (board Abrir-Fotos): the album, and under the photo on screen its
+ * words beside «Guardar» ([canSave]).
+ */
+@Composable
+private fun PhotoContent(surprise: Surprise, canSave: Boolean) {
+    PhotoAlbum(surprise.photos, description = "Una foto de la sorpresa") { path ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            MediaWords(surprise, Modifier.weight(1f))
+            if (canSave) SaveToGalleryButton(path, photoContentType(path))
+        }
+    }
+}
+
+/**
+ * A video or an audio (boards Abrir-Video, Abrir-Audio): the player (an
+ * audio's title on its cassette, with the ★ on an [isSpecialDay]), its words
+ * under it, and for a video the gallery button last ([canSave]).
+ */
+@Composable
+private fun MediaContent(surprise: Surprise, canSave: Boolean, isSpecialDay: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        surprise.media?.let {
+            RemoteMedia(
+                it,
+                description = "El archivo de la sorpresa",
+                title = playerTitle(surprise.type, surprise.title),
+                special = isSpecialDay,
+            )
+        }
+        MediaWords(surprise)
+        surprise.media?.let { media ->
+            // "Descargarlas" (53) is about photos and videos, not audio.
+            if (canSave && media.contentType.startsWith("video/")) SaveToGalleryButton(media.path, media.contentType)
+        }
     }
 }

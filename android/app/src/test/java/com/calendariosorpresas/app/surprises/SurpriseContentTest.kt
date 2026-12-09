@@ -20,4 +20,22 @@ class SurpriseContentTest {
     fun theDayViewLeavesTheTypeToItsHeader() {
         assertNull(contentTypeLabel(SurpriseType.VOUCHER, showsType = false))
     }
+
+    @Test
+    fun anAudiosTitleGoesOnTheCassetteLabel() {
+        assertEquals("Nuestra canción", playerTitle(SurpriseType.AUDIO, "Nuestra canción"))
+        assertNull(wordsTitle(SurpriseType.AUDIO, "Nuestra canción"))
+    }
+
+    @Test
+    fun aVideosAndAPhotosTitleStayInTheirWords() {
+        assertEquals("", playerTitle(SurpriseType.VIDEO, "La playa"))
+        assertEquals("La playa", wordsTitle(SurpriseType.VIDEO, "La playa"))
+        assertEquals("La playa", wordsTitle(SurpriseType.PHOTO, "La playa"))
+    }
+
+    @Test
+    fun aBlankTitleShowsNoLine() {
+        assertNull(wordsTitle(SurpriseType.VIDEO, "  "))
+    }
 }
