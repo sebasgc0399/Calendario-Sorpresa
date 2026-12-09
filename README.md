@@ -265,8 +265,8 @@ must read every day, while the surprise content stays locked.
   what it held (the surprise with its photos, the voucher's state, the
   challenge's proof, the day's conversation, closed by then), read-only: the
   album writes no seen mark. A day with `emptyAt`
-  shows an ✕ (in the calendar's grid too) and, opened, "Quedó vacío" with the X
-  it cost. The rules apply as everywhere: a debtor's days never opened stay
+  shows an ✕ (in the calendar's grid too) and, opened, "Este día quedó vacío"
+  (front B's words for that day) with the X it cost. The rules apply as everywhere: a debtor's days never opened stay
   closed.
 
 - `occasion`: `christmas`, `valentines`, `anniversary` or `birthday`

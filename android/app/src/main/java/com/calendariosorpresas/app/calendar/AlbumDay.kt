@@ -46,8 +46,9 @@ private sealed interface AlbumDayState {
  */
 @Composable
 internal fun AlbumDay(calendarId: String, day: CalendarDay, isBuilder: Boolean, owesDebt: Boolean) {
+    // Front B's dialog says "Este día quedó vacío" on the same day; the album adds the X it cost.
     if (day.emptyAt != null) {
-        Text(if (isBuilder) "Quedó vacío: te costó una X." else "Quedó vacío: a tu pareja le costó una X.")
+        Text(if (isBuilder) "Este día quedó vacío: te costó una X." else "Este día quedó vacío: a tu pareja le costó una X.")
         return
     }
     val state by produceState<AlbumDayState>(AlbumDayState.Loading, calendarId, day.id) {
@@ -67,14 +68,15 @@ internal fun AlbumDay(calendarId: String, day: CalendarDay, isBuilder: Boolean, 
             } else {
                 Text("Se sorteó, pero quedó sin llenar.")
             }
-            // The builder reads every day; nothing stored means nothing was built.
-            SurpriseResult.Empty -> Text("Quedó vacío.")
+            // The builder reads every day; nothing stored means nothing was built. No X is
+            // named: without emptyAt the midnight job did not charge this day.
+            SurpriseResult.Empty -> Text("Este día quedó vacío.")
             // The rules deny the recipient a day with nothing stored, and a debtor a day never opened.
             SurpriseResult.Locked -> Text(
                 if (!isBuilder && owesDebt && current.open == null) {
                     "Bloqueado por la deuda: se abre cuando tu pareja toque «Ya me pagó»."
                 } else {
-                    "Quedó vacío."
+                    "Este día quedó vacío."
                 },
             )
         }
