@@ -37,7 +37,8 @@ data class Calendar(
 /**
  * One day of the month grid. [id] is the two-digit day number, "01" to "31".
  * [emptyAt]: set when the day was left empty for good, at the cost of an X to
- * its builder (answer 29); null for every other day.
+ * its builder (answer 29); null for every other day. [grace]: it was left
+ * empty in a grace month, so it cost no X (see [StoredDay.grace]).
  */
 data class CalendarDay(
     val id: String,
@@ -45,7 +46,11 @@ data class CalendarDay(
     val date: LocalDate,
     val unlockAt: Instant,
     val emptyAt: Instant? = null,
-)
+    val grace: Boolean = false,
+) {
+    /** The day cost its builder an X: left empty for good outside a grace month. */
+    val costAnX: Boolean get() = emptyAt != null && !grace
+}
 
 data class LoadedCalendar(
     val calendar: Calendar,
@@ -104,9 +109,22 @@ suspend fun loadStoredDays(calendar: Calendar, source: Source = Source.DEFAULT):
         .mapNotNull { day ->
             val number = day.getLong("number")?.toInt() ?: return@mapNotNull null
             val unlockAt = day.getTimestamp("unlockAt")?.toInstant() ?: return@mapNotNull null
-            number to StoredDay(id = day.id, unlockAt = unlockAt, emptyAt = day.getTimestamp("emptyAt")?.toInstant())
+            number to storedDay(
+                id = day.id,
+                unlockAt = unlockAt,
+                emptyAt = day.getTimestamp("emptyAt")?.toInstant(),
+                grace = day.get("grace"),
+            )
         }
         .toMap()
+
+/**
+ * A day document's fields as the grid reads them. [grace] is the raw `grace`
+ * field: only `true` marks a grace month's day; absent, it reads as false. It is
+ * compared, not read as a Boolean, so a stray value cannot throw and fail the month.
+ */
+internal fun storedDay(id: String, unlockAt: Instant, emptyAt: Instant?, grace: Any?): StoredDay =
+    StoredDay(id = id, unlockAt = unlockAt, emptyAt = emptyAt, grace = grace == true)
 
 /**
  * Loads the whole month of [calendar]: every day from 1 to 28-31, including the

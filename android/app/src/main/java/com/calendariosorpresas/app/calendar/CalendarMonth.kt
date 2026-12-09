@@ -8,8 +8,15 @@ import java.time.ZoneId
 /**
  * What the grid reads from a day document. [emptyAt]: when the midnight job
  * found the day without a surprise and left it empty for good (answer 29).
+ * [grace]: the midnight job left it empty in a grace month, so it cost no X
+ * (front A's S25); only the server writes it, and an absent field reads as false.
  */
-data class StoredDay(val id: String, val unlockAt: Instant, val emptyAt: Instant? = null)
+data class StoredDay(
+    val id: String,
+    val unlockAt: Instant,
+    val emptyAt: Instant? = null,
+    val grace: Boolean = false,
+)
 
 /** The month a calendar covers: the month of its target date, in its zone. */
 fun Calendar.month(): YearMonth = YearMonth.from(targetDate.atZone(timeZone))
@@ -48,6 +55,7 @@ fun monthDays(calendar: Calendar, stored: Map<Int, StoredDay>): List<CalendarDay
             date = date,
             unlockAt = day?.unlockAt ?: opens,
             emptyAt = day?.emptyAt,
+            grace = day?.grace ?: false,
         )
     }
 

@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 
 /**
@@ -60,6 +61,33 @@ class AlbumTest {
     fun theAlbumIsEmptyWhileNoMonthHasEnded() {
         val calendars = UserCalendars(building = listOf(calendar("dec", 2026, 12)), opening = emptyList())
         assertEquals(emptyList<AlbumEntry>(), albumEntries(calendars, at(2026, 12, 31, hour = 23)))
+    }
+
+    @Test
+    fun theAlbumsMonthsGroupItsEntriesInTheirOrder() {
+        val calendars = UserCalendars(
+            building = listOf(calendar("built-nov", 2026, 11, 3), calendar("built-dec", 2026, 12, 4)),
+            opening = listOf(calendar("opened-nov", 2026, 11, 3)),
+        )
+        val months = albumMonths(albumEntries(calendars, at(2027, 1, 10)))
+        assertEquals(
+            listOf(
+                YearMonth.of(2026, 12) to listOf("built-dec"),
+                YearMonth.of(2026, 11) to listOf("opened-nov", "built-nov"),
+            ),
+            months.map { (month, entries) -> month to entries.map { it.calendar.id } },
+        )
+    }
+
+    @Test
+    fun aDayIsSpokenByItsDateAndAnEmptyOneSaysSo() {
+        val day = CalendarDay(id = "07", number = 7, date = LocalDate.of(2026, 12, 7), unlockAt = at(2026, 12, 7))
+        assertEquals("7 de diciembre", albumDayDescription(day, special = null, locked = false))
+        assertEquals(
+            "7 de diciembre: quedó vacío",
+            albumDayDescription(day.copy(emptyAt = at(2026, 12, 8)), special = null, locked = false),
+        )
+        assertEquals("7 de diciembre, Navidad, cerrado", albumDayDescription(day, special = "Navidad", locked = true))
     }
 
     @Test
