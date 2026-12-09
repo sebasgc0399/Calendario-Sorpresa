@@ -26,4 +26,10 @@ export function firebaseConfig() {
   }
 }
 
+// The test builder builds this one for the test recipient.
 export const TEST_CALENDAR_ID = 'christmas-2026-test'
+// Only days 1 to TEST_LAST_SURPRISE_DAY of TEST_CALENDAR_ID hold a surprise;
+// the later days stay empty on purpose, for the builder to fill.
+export const TEST_LAST_SURPRISE_DAY = 24
+// The same month with the roles swapped: the test recipient builds it for the test builder.
+export const TEST_SWAPPED_CALENDAR_ID = 'christmas-2026-test-swapped'
