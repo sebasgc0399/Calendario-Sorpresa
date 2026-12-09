@@ -3,6 +3,12 @@ package com.calendariosorpresas.app.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
@@ -22,13 +28,49 @@ val Locked = Color(0xFFEAD9D3)
  */
 val LocalPalette = staticCompositionLocalOf { DefaultPalette }
 
+/** Where a [CalendarioTheme] tells the [AppFrameTheme] around it which palette it shows. */
+@Stable
+private class FramePalette {
+    var palette: Palette by mutableStateOf(DefaultPalette)
+}
+
+private val LocalFramePalette = staticCompositionLocalOf<FramePalette?> { null }
+
 /**
- * The app theme. [paletteId] is the `palette` the builder saved on the
- * calendar; null or an unknown id keeps the classic look.
+ * The app's outer theme, around every screen. Its colors follow the palette
+ * of the [CalendarioTheme] shown inside it (the classic one while there is
+ * none), so the strips behind the status and navigation bars match the
+ * calendar; [content] gets that palette to set the bars' icons.
+ */
+@Composable
+fun AppFrameTheme(content: @Composable (Palette) -> Unit) {
+    val frame = remember { FramePalette() }
+    val palette = frame.palette
+    CompositionLocalProvider(LocalFramePalette provides frame) {
+        PaletteTheme(palette) { content(palette) }
+    }
+}
+
+/**
+ * The theme of one calendar. [paletteId] is the `palette` the builder saved on
+ * the calendar; null or an unknown id keeps the classic look. Inside an
+ * [AppFrameTheme], the frame takes the same palette while this is shown.
  */
 @Composable
 fun CalendarioTheme(paletteId: String? = null, content: @Composable () -> Unit) {
     val palette = paletteById(paletteId)
+    val frame = LocalFramePalette.current
+    if (frame != null) {
+        DisposableEffect(frame, palette) {
+            frame.palette = palette
+            onDispose { frame.palette = DefaultPalette }
+        }
+    }
+    PaletteTheme(palette, content)
+}
+
+@Composable
+private fun PaletteTheme(palette: Palette, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalPalette provides palette) {
         MaterialTheme(colorScheme = palette.colorScheme, content = content)
     }
