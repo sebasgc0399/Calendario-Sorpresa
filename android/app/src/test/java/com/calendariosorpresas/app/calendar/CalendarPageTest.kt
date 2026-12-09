@@ -1,5 +1,7 @@
 package com.calendariosorpresas.app.calendar
 
+import com.calendariosorpresas.app.couple.Debt
+import com.calendariosorpresas.app.couple.Ledger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -30,11 +32,35 @@ class CalendarPageTest {
     @Test
     fun `while the person owes, only the countdown's sheet goes`() {
         val hint = "Tú lo armas: ves todos los días"
-        assertEquals(InfoContent(sheet, null), calendarInfo(sheet, isBuilder = false, owesDebt = false))
-        assertEquals(InfoContent(null, null), calendarInfo(sheet, isBuilder = false, owesDebt = true))
-        assertEquals(InfoContent(sheet, hint), calendarInfo(sheet, isBuilder = true, owesDebt = false))
-        assertEquals(InfoContent(null, hint), calendarInfo(sheet, isBuilder = true, owesDebt = true))
-        assertEquals(InfoContent(null, null), calendarInfo(null, isBuilder = false, owesDebt = false))
+        assertEquals(InfoContent(sheet, null), calendarInfo(sheet, isBuilder = false, coupleOwes = false))
+        assertEquals(InfoContent(null, null), calendarInfo(sheet, isBuilder = false, coupleOwes = true))
+        assertEquals(InfoContent(sheet, hint), calendarInfo(sheet, isBuilder = true, coupleOwes = false))
+        assertEquals(InfoContent(null, hint), calendarInfo(sheet, isBuilder = true, coupleOwes = true))
+        assertEquals(InfoContent(null, null), calendarInfo(null, isBuilder = false, coupleOwes = false))
+    }
+
+    private fun ledger(debtors: Set<String>, members: List<String> = listOf("ana", "beto")) = Ledger(
+        coupleId = "couple",
+        memberUids = members,
+        payAccounts = emptyMap(),
+        debtAmount = null,
+        xCounts = emptyMap(),
+        debts = debtors.associateWith { Debt(amount = null, since = null) },
+    )
+
+    @Test
+    fun `the countdown goes while either member owes - the creditor's view too (L58, judge #3)`() {
+        assertTrue(coupleOwes(ledger(debtors = setOf("ana")), "ana"))
+        assertTrue(coupleOwes(ledger(debtors = setOf("beto")), "ana"))
+        assertFalse(coupleOwes(ledger(debtors = emptySet()), "ana"))
+        assertFalse(coupleOwes(null, "ana"))
+        // Before pairing there is no partner whose debt could count.
+        assertFalse(coupleOwes(ledger(debtors = setOf("beto"), members = listOf("ana")), "ana"))
+        // The creditor's sheet goes as the debtor's does; the builder's line stays.
+        val hint = "Tú lo armas: ves todos los días"
+        val creditor = coupleOwes(ledger(debtors = setOf("beto")), "ana")
+        assertEquals(InfoContent(null, null), calendarInfo(sheet, isBuilder = false, coupleOwes = creditor))
+        assertEquals(InfoContent(null, hint), calendarInfo(sheet, isBuilder = true, coupleOwes = creditor))
     }
 
     @Test

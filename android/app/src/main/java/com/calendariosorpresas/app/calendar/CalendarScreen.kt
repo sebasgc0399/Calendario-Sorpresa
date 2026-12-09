@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -37,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,9 +81,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.calendariosorpresas.app.auth.SignOutButton
+import com.calendariosorpresas.app.account.AccountAction
+import com.calendariosorpresas.app.account.BuiltCalendar
 import com.calendariosorpresas.app.couple.CoupleSetup
+import com.calendariosorpresas.app.couple.CreditCard
 import com.calendariosorpresas.app.couple.DebtCard
+import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.LedgerPanel
 import com.calendariosorpresas.app.couple.buildBlockedNotice
 import com.calendariosorpresas.app.couple.debtCardMarks
@@ -97,8 +98,6 @@ import com.calendariosorpresas.app.surprises.SurpriseType
 import com.calendariosorpresas.app.surprises.glyph
 import com.calendariosorpresas.app.surprises.hasPassed
 import com.calendariosorpresas.app.surprises.isClosedForFilling
-import com.calendariosorpresas.app.ui.NoticeSoundAction
-import com.calendariosorpresas.app.ui.PaletteAction
 import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
 import com.calendariosorpresas.app.ui.almanac.DailyRitual
 import com.calendariosorpresas.app.ui.almanac.DebtCardKeeper
@@ -296,6 +295,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val ledgerWatch = rememberLedgerWatch(user.uid, reloads)
     val ledger = ledgerWatch.ledger
     val owesDebt = ledger?.owes(user.uid) == true
+    // No countdown while either member owes, so no sheet tears while it is hidden.
+    val countdownHidden = coupleOwes(ledger, user.uid)
     val owingCalendarId = current?.calendar?.id?.takeIf { owesDebt }
     val openingCalendarId = current?.calendar?.id?.takeIf { role == Role.RECIPIENT }
     var fillReads by remember { mutableIntStateOf(0) }
@@ -401,7 +402,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         unlockingToday(shownCalendar, isBuilderShown, now) { gridBlocked(owesDebt, seenDayIds, it) }
     }
     val circleMark = unlocking?.let { PendingMark("ritual/${it.date}", it.date, draw = PencilDraw.CIRCLE, stored = false) }
-    val tears = current != null && calendarInfo(countdownSheet(current.calendar, now), isBuilderShown, owesDebt).sheet != null
+    val tears = current != null && calendarInfo(countdownSheet(current.calendar, now), isBuilderShown, countdownHidden).sheet != null
     val planned = buildList {
         current?.let { shownCalendar -> gridXMarks(shownCalendar).forEach { add(it to marks.ink(it)) } }
         debtSlots?.filterNotNull()?.forEach { add(it to marks.ink(it)) }
@@ -489,10 +490,19 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                     .then(if (showsCalendar) Modifier.verticalScroll(page) else Modifier)
                     .padding(horizontal = 20.dp),
             ) {
-                Header(
-                    title = current?.calendar?.title ?: DEFAULT_TITLE,
-                    onAlbum = if (album.isNotEmpty()) ({ albumOpen = true }) else null,
-                )
+                Header(title = current?.calendar?.title ?: DEFAULT_TITLE) {
+                    AccountAction(
+                        user = user,
+                        ledger = ledger,
+                        built = shown[Role.BUILDER]?.calendar?.let {
+                            BuiltCalendar(it.id, it.title, chosenPalettes[it.id] ?: it.palette)
+                        },
+                        onPaletteChange = { id, palette -> chosenPalettes = chosenPalettes + (id to palette) },
+                        // The album's entry names the shown month while it runs; once kept, it opens.
+                        albumMonth = current?.calendar?.takeUnless { it.isMonthOver(now) }?.month(),
+                        onAlbum = if (album.isNotEmpty()) ({ albumOpen = true }) else null,
+                    )
+                }
                 if ((state as? ScreenState.Ready)?.provisional == true) UpdatingHint()
                 when (state) {
                     ScreenState.Loading -> Status("Cargando…")
@@ -522,22 +532,12 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                         }
                         ledger?.let {
                             DebtCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 22.dp), markInk = debtInk)
+                            // The creditor's card sits where the debtor's does (boards Cuenta-Cobro and
+                            // Cuenta-YaPago), mounted while the ledger is, so a failed «Ya me pagó» stays said.
+                            CreditCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 22.dp))
                         }
-                        CalendarInfo(current.calendar, isBuilder, owesDebt, now, ritual, lastCount)
-                        MonthLine(
-                            calendar = current.calendar,
-                            action = if (isBuilder) {
-                                {
-                                    PaletteAction(
-                                        calendarId = current.calendar.id,
-                                        paletteId = paletteId,
-                                        onPaletteChange = { chosenPalettes = chosenPalettes + (current.calendar.id to it) },
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                        )
+                        CalendarInfo(current.calendar, isBuilder, countdownHidden, now, ritual, lastCount)
+                        MonthLine(calendar = current.calendar)
                         val seen = seenDayIds
                         CalendarGrid(
                             loaded = current,
@@ -600,6 +600,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                 landing = { owner -> xWaiting(planned, owner, if (owner == user.uid) unplacedDebtX else 0) },
                                 // Board Cal-Armo: «Por llenar» to the left of «Las X» (L45).
                                 beside = if (isBuilder) { half -> ToFillCard(toFillCard, half) } else null,
+                                // The creditor's card is above the countdown, under the debtor's.
+                                credit = false,
                             )
                         }
                         Spacer(Modifier.height(24.dp))
@@ -709,11 +711,18 @@ internal fun gridBlocked(owesDebt: Boolean, seen: Set<String>?, day: CalendarDay
 internal data class InfoContent(val sheet: CountdownSheet?, val hint: String?)
 
 /**
- * The countdown's place: the [sheet], except while the person owes (L21: board
- * Cal-Deuda shows none), and for the builder their line (board Cal-Armo).
+ * The countdown's place: the [sheet], except while a member of the couple owes ([coupleOwes]), and
+ * for the builder their line (board Cal-Armo).
  */
-internal fun calendarInfo(sheet: CountdownSheet?, isBuilder: Boolean, owesDebt: Boolean): InfoContent =
-    InfoContent(sheet = sheet.takeUnless { owesDebt }, hint = BUILDER_HINT.takeIf { isBuilder })
+internal fun calendarInfo(sheet: CountdownSheet?, isBuilder: Boolean, coupleOwes: Boolean): InfoContent =
+    InfoContent(sheet = sheet.takeUnless { coupleOwes }, hint = BUILDER_HINT.takeIf { isBuilder })
+
+/**
+ * Whether a debt hides the countdown: [uid] owes on [ledger] (L21: board Cal-Deuda shows none), or
+ * their partner does (L58, the judge's #3: boards Cuenta-Cobro and Cuenta-YaPago show none either).
+ */
+internal fun coupleOwes(ledger: Ledger?, uid: String): Boolean =
+    ledger != null && (ledger.owes(uid) || ledger.partnerOf(uid)?.let(ledger::owes) == true)
 
 /** Today's week in [month]'s grid, counted from 1 (weeks start on Monday); null in another month. */
 internal fun todayRow(month: YearMonth, today: LocalDate): Int? =
@@ -1199,32 +1208,26 @@ internal fun dayNumberSp(cellWidthDp: Float, fontScale: Float): Float =
     minOf(DAY_NUMBER_SP, cellWidthDp * CELL_FILL / WIDEST_DAY_EM / fontScale)
 
 /**
- * The title, the album's entry once a month has ended ([onAlbum]), this phone's
- * midnight notice ("Avisos", answer 55: each one decides on their own phone, so
- * it shows in both roles), and signing out. The board's single account button
- * comes later (T8); until then the three sit quietly above the title.
+ * The title, with the [account] button on its row at the right edge, top-aligned (T8, board
+ * Cuenta-Hoja: the single entry for the album, the notices, the colors and signing out). A long
+ * title wraps beside it.
  */
 @Composable
-private fun Header(title: String, onAlbum: (() -> Unit)?) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                // The last button's text ends on the page's edge, not its padding.
-                .offset(x = 12.dp),
-        ) {
-            onAlbum?.let { TextButton(onClick = it) { Text("Álbum") } }
-            NoticeSoundAction()
-            SignOutButton()
-        }
+private fun Header(title: String, account: @Composable () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Text(
             text = title,
             style = MaterialTheme.typography.headlineLarge,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
         )
+        account()
     }
 }
 
@@ -1377,19 +1380,20 @@ private fun Modifier.tabUnderline(): Modifier = layout { measurable, constraints
 
 /**
  * The countdown on its sheet, with the builder's line on it (board Cal-Armo);
- * no sheet while owing. At today's [ritual] the sheet with the [lastCount] the
- * person saw lies on top and tears off (decision 2: one sheet whatever the gap).
+ * no sheet while either member owes ([coupleOwes]). At today's [ritual] the sheet
+ * with the [lastCount] the person saw lies on top and tears off (decision 2: one
+ * sheet whatever the gap).
  */
 @Composable
 private fun CalendarInfo(
     calendar: Calendar,
     isBuilder: Boolean,
-    owesDebt: Boolean,
+    coupleOwes: Boolean,
     now: Instant,
     ritual: DailyRitual,
     lastCount: Long?,
 ) {
-    val (sheet, hint) = calendarInfo(countdownSheet(calendar, now), isBuilder, owesDebt)
+    val (sheet, hint) = calendarInfo(countdownSheet(calendar, now), isBuilder, coupleOwes)
     if (sheet != null) {
         val old = if (ritual.sheetGone) null else countdownSheetAt(calendar, tornCount(lastCount, daysLeft(calendar, now)))
         val tear = ritual.tear
@@ -1475,43 +1479,35 @@ private fun SheetFace(sheet: CountdownSheet, hint: String?) {
 }
 
 /**
- * The month over the grid: «Diciembre» and «2026» (boards Main and Cal-Armo),
- * with the builder's [action] at the end. A screen reader hears it as a heading.
+ * The month over the grid: «Diciembre» and «2026» (boards Main and Cal-Armo).
+ * A screen reader hears it as a heading. The builder's colors are on the
+ * account sheet (board Cuenta-Colores).
  */
 @Composable
-private fun MonthLine(calendar: Calendar, action: (@Composable () -> Unit)?) {
+private fun MonthLine(calendar: Calendar) {
     val month = calendar.month()
-    // At a large font size the action moves under the month instead of squeezing it.
-    FlowRow(
+    Row(
         horizontalArrangement = Arrangement.SpaceBetween,
-        itemVerticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = if (action == null) 26.dp else 18.dp),
+            .padding(top = 26.dp)
+            .clearAndSetSemantics {
+                contentDescription = monthFormat.format(month).replaceFirstChar { it.titlecase(spanish) }
+                heading()
+            },
     ) {
-        Row(
-            horizontalArrangement = if (action == null) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .then(if (action == null) Modifier.fillMaxWidth() else Modifier)
-                .clearAndSetSemantics {
-                    contentDescription = monthFormat.format(month).replaceFirstChar { it.titlecase(spanish) }
-                    heading()
-                },
-        ) {
-            Text(
-                text = monthNameFormat.format(month).replaceFirstChar { it.titlecase(spanish) },
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.alignByBaseline(),
-            )
-            Text(
-                text = "${month.year}",
-                style = MaterialTheme.typography.labelLarge,
-                color = LocalPalette.current.muted,
-                softWrap = false,
-                modifier = Modifier.alignByBaseline(),
-            )
-        }
-        action?.invoke()
+        Text(
+            text = monthNameFormat.format(month).replaceFirstChar { it.titlecase(spanish) },
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.alignByBaseline(),
+        )
+        Text(
+            text = "${month.year}",
+            style = MaterialTheme.typography.labelLarge,
+            color = LocalPalette.current.muted,
+            softWrap = false,
+            modifier = Modifier.alignByBaseline(),
+        )
     }
 }
 
