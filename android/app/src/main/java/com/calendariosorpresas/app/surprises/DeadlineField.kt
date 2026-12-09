@@ -35,9 +35,10 @@ private fun LocalDate.toPickerMillis(): Long = atStartOfDay(ZoneOffset.UTC).toIn
 
 /**
  * The builder picks the last day of a voucher or a challenge, from [firstDay]
- * (the day's own date) on. [onPicked] gets the moment it ends in the phone's
- * zone. [prompt] shows while there is no date; [chosen] gets the date written
- * out.
+ * (the day's own date) to the last day of its month: the month closes everything
+ * (answer 61), so a later date would never count. [onPicked] gets the moment it
+ * ends in the phone's zone. [prompt] shows while there is no date; [chosen] gets
+ * the date written out.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,12 +60,13 @@ internal fun DeadlineField(
     if (picking) {
         val zone = ZoneId.systemDefault()
         val firstMillis = firstDay.toPickerMillis()
+        val lastMillis = firstDay.withDayOfMonth(firstDay.lengthOfMonth()).toPickerMillis()
         val state = rememberDatePickerState(
             initialSelectedDateMillis = deadline?.let { lastDayOf(it, zone).toPickerMillis() },
             selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis >= firstMillis
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis in firstMillis..lastMillis
 
-                override fun isSelectableYear(year: Int): Boolean = year >= firstDay.year
+                override fun isSelectableYear(year: Int): Boolean = year == firstDay.year
             },
         )
         DatePickerDialog(

@@ -45,6 +45,18 @@ service firebase.storage {
       return request.time >= surprise.unlockAt;
     }
 
+    // The end of a day's month (answer 61), the same instant as firestore.rules'
+    // monthEndOf: the local midnight after the month's last day, from the day's
+    // unlockAt, counted in UTC from twelve hours later (zones within ±12 h).
+    function monthEndOf(unlockAt) {
+      let noon = unlockAt + duration.value(12, 'h');
+      let nextMonth = noon.month() == 12
+        ? timestamp.date(noon.year() + 1, 1, 1)
+        : timestamp.date(noon.year(), noon.month() + 1, 1);
+      let lastDay = (nextMonth - duration.value(1, 'd')).day();
+      return unlockAt + duration.value(lastDay - noon.day() + 1, 'd');
+    }
+
     function megabytes(count) {
       return count * 1024 * 1024;
     }
@@ -95,13 +107,17 @@ service firebase.storage {
         && !(path in surprise.get('photos', []));
     }
 
-    // The recipient sends a photo or a video from the challenge's unlockAt.
+    // The recipient sends a photo or a video from the challenge's unlockAt until
+    // its deadline, when it has one (answer 51: proof after it is no longer
+    // accepted), and never once its month has ended (answer 61).
     function canSendProof(calendarId, dayId) {
       let calendar = calendarOf(calendarId);
       let surprise = surpriseOf(calendarId, dayId);
       return isRecipientOf(calendar)
         && isUnlocked(surprise)
         && surprise.type == 'challenge'
+        && (!('dueAt' in surprise) || request.time < surprise.dueAt)
+        && request.time < monthEndOf(surprise.unlockAt)
         && (isPhoto(10) || isVideo(200));
     }
 
@@ -115,7 +131,8 @@ service firebase.storage {
       allow delete: if canDeleteSurpriseFile(calendarId, dayId, fileName);
     }
 
-    // One proof per challenge day; the recipient may replace it. Nobody deletes it.
+    // One proof per challenge day; the recipient may replace it while it can still
+    // be sent (canSendProof). Nobody deletes it.
     match /calendars/{calendarId}/proofs/{dayId}/proof {
       allow get: if canGet(calendarId, dayId);
       allow create, update: if canSendProof(calendarId, dayId);

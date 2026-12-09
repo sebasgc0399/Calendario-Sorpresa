@@ -135,7 +135,9 @@ zone of the machine that runs it, counting down to the 24th:
   the phone's clock or one with another field; cannot change or delete a sent
   message.
   - The builder cannot write in a seen day after that day, nor in a day before
-  its date.
+  its date. In that past day the recipient cannot send a first reply of a valid
+  length either (answer 59: a day opened late can no longer be answered; SKIP
+  when that day already has one).
 - The surprise type: on a day the recipient has not seen, the builder can write
   the stored type again but cannot change it. On a seen day, the builder cannot
   change the title (the freeze).
@@ -153,7 +155,9 @@ zone of the machine that runs it, counting down to the 24th:
   expired, once, then is denied a second time; from December 31 the builder
   cannot redeem day 30's, already expired (a voucher that expires within a day
   is kept unredeemed for that probe). The seed cannot write a voucher again once
-  its day has passed, so a redeemed one only gets the denial.
+  its day has passed, so a redeemed one only gets the denial. Once the test
+  month has ended, an unredeemed voucher not expired is denied too (answer 61:
+  the month closes everything).
 - Pairing: a member reads their couple but cannot add a third member; the
   invitee finds the invitations to their email with the app's query; an
   invitation cannot claim another email as its sender; nobody else reads or
@@ -201,6 +205,10 @@ photo of day 1, but cannot download the photo of day 24 nor get a download link
 to it before its date, and the builder downloads it. The builder cannot delete
 that photo (its surprise lists it), but adds a spare photo to the day and
 deletes it. After December 24 no test photo is locked, and that part prints SKIP.
+Then the proof of the test challenge (day 23, due by December 30), as the
+recipient: sent before its deadline, refused from December 31 (answer 51) and
+refused once the test month has ended (answer 61); SKIP before December 23. An
+allowed probe replaces the proof with a one-byte PNG.
 
 The seen mark, conversation and type checks leave their writes on the test calendar,
 as described above, and the debt checks leave the recipient's payment account on
@@ -341,16 +349,23 @@ must read every day, while the surprise content stays locked.
   check all three). The phone turns each photo into a JPEG of at most 2048 px.
   The builder adds photos and takes them out until the day opens.
 - `redeemedAt` (vouchers): the server time when the builder marked it redeemed,
-  after a confirmation, and only once the recipient has seen it and before it
-  expires. It is set once and never removed; both see it.
+  after a confirmation, and only once the recipient has seen it, before it
+  expires and before its day's month ends (answer 61: the month closes
+  everything). It is set once and never removed; both see it.
 - `expiresAt` (vouchers) and `dueAt` (challenges): the moment the voucher
   stops being redeemable and the challenge's deadline, set by the builder when
   building it ("depende del creador", "El plazo lo pone el creador"). The app
-  asks for a date and stores the start of the next day in the phone's zone, so
-  the date picked is the last valid one; the rules want it later than the day's
-  `unlockAt`. There is no warning before a voucher expires; an expired one
-  shows as "Vencido". A proof sent after the deadline is still accepted and
-  shows as late.
+  asks for a date, from the day's own date to its month's last day, and stores
+  the start of the next day in the phone's zone, so the date picked is the last
+  valid one; the rules want it later than the day's `unlockAt`. There is no
+  warning before a voucher expires; an expired one shows as "Vencido". A proof
+  is no longer accepted after the deadline (answer 51) nor once the day's month
+  has ended (answer 61); one sent late before that rule still shows as late.
+  The month's end is the local midnight after its last day, computed from the
+  day's `unlockAt` (`monthEndOf`, the same in both rule files and the app); it
+  is exact for zones from UTC-11 to UTC+12, off by up to an hour on a daylight
+  saving change later in the month, and wrong beyond that range (UTC+13 and
+  up, UTC-12).
 - Once the recipient has seen a surprise (`opens/{dayId}` exists), the builder
   can only redeem it: the rules refuse any other change, and the app shows the
   surprise as sent instead of the editor. The same holds from the day's
@@ -406,7 +421,7 @@ Files in Storage (`storage.rules`), behind the same lock as the surprise:
 | Path                                          | What                                   | Who writes                        | Who reads                                 |
 | --------------------------------------------- | -------------------------------------- | --------------------------------- | ----------------------------------------- |
 | `calendars/{id}/surprises/{dayId}/{fileName}` | the photo, video or audio of a surprise | builder creates; must match the type; never overwritten | builder always; recipient from `unlockAt` |
-| `calendars/{id}/proofs/{dayId}/proof`         | the photo or video proving a challenge | recipient, from `unlockAt`; may replace it | builder always; recipient from `unlockAt` |
+| `calendars/{id}/proofs/{dayId}/proof`         | the photo or video proving a challenge | recipient, from `unlockAt` until the deadline and the month's end; may replace it until then | builder always; recipient from `unlockAt` |
 
 Limits: photos up to 10 MB (JPEG, PNG or WebP), videos up to 200 MB (MP4),
 audio up to 50 MB. Files are read one by one (`get`); nobody lists a folder.
