@@ -190,7 +190,11 @@ The user chooses the stack: propose changes, never make them on your own.
     hand. A late notice reveals nothing early: the server clock keeps the lock.
   - The notices that start on the other phone, "seen" and reactions (to the
     builder), go through Firebase Cloud Messaging, sent by Cloud Functions
-    triggered by Firestore writes. No scheduled Cloud Functions.
+    triggered by Firestore writes. No scheduled Cloud Functions for notices.
+  - One exception, decided 2026-12-08 for answer 29 (the empty day and its X):
+    an hourly scheduled function marks the days left empty at midnight, adds
+    the builder's X and notifies the recipient. Only the server may count X
+    (a client could skip its own), so it cannot be a local notification.
 - AI, decided 2026-12-08 ("si vamos con esos 3 puntos"; "ruleta con sonnet
   esta bien"; cost is not a concern: "no importa el gasto"): Claude through the
   Anthropic API, called only from Cloud Functions. The API key lives in Secret

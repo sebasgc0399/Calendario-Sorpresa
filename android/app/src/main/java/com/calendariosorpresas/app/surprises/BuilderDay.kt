@@ -11,6 +11,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -48,6 +49,9 @@ private sealed interface BuilderState {
 
     /** No type yet: the roulette, or the picker on a special day. */
     data object Empty : BuilderState
+
+    /** The server marked the day empty (emptyAt) at its midnight: it can no longer be filled. */
+    data object EmptyForGood : BuilderState
     data class Typed(val surprise: Surprise, val seen: SeenState) : BuilderState
 }
 
@@ -81,7 +85,8 @@ internal fun BuilderDay(
                 } else {
                     BuilderState.Typed(result.surprise, fetchSeen(calendarId, dayId))
                 }
-                SurpriseResult.Empty -> BuilderState.Empty
+                // The server sets emptyAt only on a day with no surprise document.
+                SurpriseResult.Empty -> if (isDayEmpty(calendarId, dayId)) BuilderState.EmptyForGood else BuilderState.Empty
                 // The rules always let the builder read; a denial here is a failure.
                 SurpriseResult.Locked -> BuilderState.Error
             }
@@ -103,10 +108,11 @@ internal fun BuilderDay(
         BuilderState.Loading -> Text("Abriendo…")
         BuilderState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
         BuilderState.Empty -> if (isSpecialDay) TypePicker(save, onTyped) else Roulette(save, onTyped)
+        BuilderState.EmptyForGood -> Text("Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.")
         is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // When the mark cannot be read, the editor stays: the rules still refuse a change after seen.
             if ((current.seen as? SeenState.Loaded)?.open == null) {
-                SurpriseEditor(calendarId, dayId, current.surprise)
+                SurpriseEditor(calendarId, dayId, unlockAt, current.surprise)
             } else {
                 SeenSurprise(
                     calendarId = calendarId,
@@ -119,6 +125,10 @@ internal fun BuilderDay(
             }
             HorizontalDivider()
             SeenStatus(current.seen)
+            if ((current.seen as? SeenState.Loaded)?.open != null) {
+                HorizontalDivider()
+                DayConversation(calendarId, dayId, unlockAt, isRecipient = false)
+            }
         }
     }
 }
@@ -145,12 +155,14 @@ private fun SeenSurprise(
             style = MaterialTheme.typography.bodySmall,
         )
         SurpriseContent(surprise)
-        if (surprise.type == SurpriseType.VOUCHER && surprise.redeemedAt == null) {
+        // The phone's clock only hides the button: the rules refuse an expired voucher on the server clock.
+        val expired = hasPassed(surprise.expiresAt, Instant.now())
+        if (surprise.type == SurpriseType.VOUCHER && surprise.redeemedAt == null && !expired) {
             RedeemVoucherButton(calendarId, dayId, onRedeemed)
         }
         if (surprise.type == SurpriseType.CHALLENGE) {
             HorizontalDivider()
-            ProofView(calendarId, dayId)
+            ProofView(calendarId, dayId, surprise.dueAt)
         }
     }
 }
@@ -211,17 +223,22 @@ private fun TypePicker(
 }
 
 /**
- * The builder fills the surprise: the file of a photo, video or audio, and the
- * text, which is optional beside a file.
+ * The builder fills the surprise: the photos, or the file of a video or an
+ * audio, and the text, which is optional beside a file. A voucher needs its
+ * expiry date and a challenge its deadline ("depende del creador").
  */
 @Composable
-private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise) {
+private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant, surprise: Surprise) {
     val type = surprise.type ?: return
     val scope = rememberCoroutineScope()
     var title by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.title) }
     var body by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.body) }
     var media by remember(calendarId, dayId) { mutableStateOf(surprise.media) }
+    var photos by remember(calendarId, dayId) { mutableStateOf(surprise.photos) }
+    // Epoch milliseconds, so it survives a rotation.
+    var deadline by rememberSaveable(calendarId, dayId) { mutableStateOf((surprise.expiresAt ?: surprise.dueAt)?.toEpochMilli()) }
     var status by remember { mutableStateOf(SaveStatus.Idle) }
+    val deadlineField = type.deadlineField
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -230,8 +247,17 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        type.mediaKind?.let { kind ->
-            SurpriseMediaEditor(calendarId, dayId, kind, media, onUploaded = { media = it })
+        when (val kind = type.mediaKind) {
+            MediaKind.PHOTO -> PhotoAlbumEditor(calendarId, dayId, photos, onChanged = { photos = it })
+            null -> Unit
+            else -> SurpriseMediaEditor(calendarId, dayId, kind, media, onUploaded = { media = it })
+        }
+        // A written message can be filled in one tap; the builder still saves it.
+        if (type == SurpriseType.MESSAGE) {
+            QuickMessageChips(enabled = status != SaveStatus.Saving) { quick ->
+                body = quick
+                status = SaveStatus.Idle
+            }
         }
         OutlinedTextField(
             value = title,
@@ -262,6 +288,20 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
             minLines = 4,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (deadlineField != null) {
+            val isVoucher = type == SurpriseType.VOUCHER
+            DeadlineField(
+                prompt = if (isVoucher) "¿Hasta cuándo vale? Elige su fecha de vencimiento." else "¿Hasta cuándo tiene para cumplirlo?",
+                chosen = { date -> if (isVoucher) "Vale hasta el $date." else "Plazo: hasta el $date." },
+                deadline = deadline?.let(Instant::ofEpochMilli),
+                firstDay = unlockAt.atZone(ZoneId.systemDefault()).toLocalDate(),
+                enabled = status != SaveStatus.Saving,
+                onPicked = {
+                    deadline = it.toEpochMilli()
+                    status = SaveStatus.Idle
+                },
+            )
+        }
         when (status) {
             SaveStatus.Saved -> Text(
                 text = "Guardado.",
@@ -275,12 +315,15 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
             SaveStatus.Idle, SaveStatus.Saving -> Unit
         }
         Button(
-            enabled = (type.hasMedia || body.isNotBlank()) && status != SaveStatus.Saving,
+            enabled = (type.hasMedia || body.isNotBlank()) &&
+                (deadlineField == null || deadline != null) &&
+                status != SaveStatus.Saving,
             onClick = {
                 status = SaveStatus.Saving
+                val dated = deadlineField?.let { field -> deadline?.let { field to Instant.ofEpochMilli(it) } }
                 scope.launch {
                     status = try {
-                        saveSurpriseText(calendarId, dayId, title.trim(), body.trim())
+                        saveSurpriseText(calendarId, dayId, title.trim(), body.trim(), dated)
                         SaveStatus.Saved
                     } catch (e: FirebaseFirestoreException) {
                         Log.w("SurpriseEditor", "Could not save surprise $dayId", e)
@@ -293,8 +336,81 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
 }
 
 /**
- * The file of a photo, video or audio surprise: the one stored, and the
- * buttons to put another in its place (one file per day).
+ * The photos of a photo surprise: the album so far, the button to take the
+ * photo on screen out, and the buttons to add more, up to
+ * [MediaLimits.PHOTOS_MAX]. Several picked at once go up one by one; a failure
+ * stops the rest and keeps the ones already added.
+ */
+@Composable
+private fun PhotoAlbumEditor(
+    calendarId: String,
+    dayId: String,
+    photos: List<String>,
+    onChanged: (List<String>) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var work by remember(calendarId, dayId) { mutableStateOf<MediaWork>(MediaWork.Idle) }
+    // Which photo of a batch is going up: (number, total).
+    var batch by remember(calendarId, dayId) { mutableStateOf<Pair<Int, Int>?>(null) }
+    val room = MediaLimits.PHOTOS_MAX - photos.size
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            when {
+                photos.isEmpty() -> "Sube de 1 a ${MediaLimits.PHOTOS_MAX} fotos: de tu galería o tomadas ahora."
+                room > 0 -> "Llevas ${photos.size} de ${MediaLimits.PHOTOS_MAX} fotos. Puedes agregar más o quitar alguna."
+                else -> "Ya tienes las ${MediaLimits.PHOTOS_MAX} fotos. Quita alguna para poner otra."
+            },
+        )
+        PhotoAlbum(photos, description = "Una foto de tu sorpresa") { path ->
+            OutlinedButton(
+                enabled = !work.isBusy,
+                onClick = {
+                    scope.launch {
+                        work = try {
+                            onChanged(removeSurprisePhoto(calendarId, dayId, photos, path))
+                            MediaWork.Idle
+                        } catch (e: FirebaseFirestoreException) {
+                            Log.w("PhotoAlbumEditor", "Could not take a photo out of $dayId", e)
+                            MediaWork.Failed("No se pudo quitar la foto. Inténtalo de nuevo.")
+                        }
+                    }
+                },
+            ) { Text("Quitar esta foto") }
+        }
+        batch?.let { (number, total) -> if (total > 1) Text("Foto $number de $total") }
+        MediaWorkStatus(work, doneText = "Fotos guardadas.")
+        if (room > 0) {
+            MediaSources(kinds = setOf(MediaKind.PHOTO), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX, maxPhotos = room) { uris ->
+                scope.launch {
+                    var current = photos
+                    val picked = uris.take(room)
+                    for ((index, uri) in picked.withIndex()) {
+                        batch = index + 1 to picked.size
+                        prepareAndUpload(
+                            context,
+                            // The rules refuse a file over its size limit or a 16th photo.
+                            storageDenied = "No se aceptó la foto. Prueba con otra.",
+                            report = { work = it },
+                            prepare = { onProgress -> prepareSurpriseMedia(context, MediaKind.PHOTO, uri, onProgress) },
+                            upload = { file, onProgress ->
+                                current = uploadSurprisePhoto(calendarId, dayId, file, current, onProgress)
+                                onChanged(current)
+                            },
+                        )
+                        if (work is MediaWork.Failed) break
+                    }
+                    batch = null
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The file of a video or audio surprise: the one stored, and the buttons to
+ * put another in its place (one file per day).
  */
 @Composable
 private fun SurpriseMediaEditor(
@@ -310,9 +426,10 @@ private fun SurpriseMediaEditor(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(mediaHint(kind, hasFile = current != null))
-        current?.let { RemoteMedia(it, description = "La foto de tu sorpresa") }
+        current?.let { RemoteMedia(it, description = "El archivo de tu sorpresa") }
         MediaWorkStatus(work, doneText = "Archivo guardado.")
-        MediaSources(kinds = setOf(kind), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX) { uri ->
+        MediaSources(kinds = setOf(kind), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX) { uris ->
+            val uri = uris.first()
             scope.launch {
                 prepareAndUpload(
                     context,
@@ -330,8 +447,8 @@ private fun SurpriseMediaEditor(
 }
 
 private fun mediaHint(kind: MediaKind, hasFile: Boolean): String = when (kind) {
-    MediaKind.PHOTO ->
-        if (hasFile) "Esta es la foto de la sorpresa. Puedes cambiarla por otra." else "Sube una foto: de tu galería o tomada ahora."
+    // Photos have their own editor (PhotoAlbumEditor).
+    MediaKind.PHOTO -> ""
     MediaKind.VIDEO -> {
         val length = "de ${MediaLimits.VIDEO_MIN.toMinutes()} a ${MediaLimits.VIDEO_MAX.minutesLabel()}"
         if (hasFile) {
@@ -350,12 +467,12 @@ private fun mediaHint(kind: MediaKind, hasFile: Boolean): String = when (kind) {
     }
 }
 
-/** Whether the recipient has seen the day, and the reaction. */
+/** Whether the recipient has seen the day. */
 @Composable
 private fun SeenStatus(seen: SeenState) {
     when (val current = seen) {
         SeenState.Error -> Text("No se pudo saber si ya lo vio.")
-        is SeenState.Loaded -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        is SeenState.Loaded -> {
             val open = current.open
             Text(
                 when {
@@ -364,14 +481,6 @@ private fun SeenStatus(seen: SeenState) {
                     else -> "Lo vio el ${seenFormat.format(open.seenAt.atZone(ZoneId.systemDefault()))}."
                 },
             )
-            when (val reaction = open?.reaction) {
-                is Reaction.Emoji -> Text("Su reacción: ${reaction.value}")
-                is Reaction.Text -> {
-                    Text("Su respuesta:", style = MaterialTheme.typography.labelLarge)
-                    Text(reaction.value)
-                }
-                null -> Unit
-            }
         }
     }
 }

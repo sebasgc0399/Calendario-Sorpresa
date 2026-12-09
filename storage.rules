@@ -7,10 +7,11 @@ rules_version = '2';
 // The same lock as firestore.rules: the recipient reads a day's files only from
 // the surprise's unlockAt, measured with the server clock (request.time).
 //
-// What keeps a seen surprise's file in place: the surprise document names its
-// current file in media.path, and firestore.rules freezes that field once the
-// recipient has seen the day. Here, a surprise file can only be created, never
-// overwritten, and the file media.path names cannot be deleted. The builder can
+// What keeps a seen surprise's files in place: the surprise document names its
+// current files, in media.path (a video or an audio) or in the photos list (up
+// to 15 photos), and firestore.rules freezes both once the recipient has seen
+// the day. Here, a surprise file can only be created, never overwritten, and a
+// file the surprise names cannot be deleted. The builder can
 // still delete the whole surprise document (firestore.rules allows it; the app
 // never does, and the seed deletes and rewrites its test surprises): that is the
 // builder's own content.
@@ -81,12 +82,15 @@ service firebase.storage {
       return isBuilderOf(calendar) && matchesType(surpriseOf(calendarId, dayId).type);
     }
 
-    // The builder removes a file the surprise no longer names (a replaced one).
+    // The builder removes a file the surprise no longer names (a replaced video
+    // or audio, a photo taken out of the album).
     function canDeleteSurpriseFile(calendarId, dayId, fileName) {
       let calendar = calendarOf(calendarId);
-      let current = surpriseOf(calendarId, dayId).get('media', {}).get('path', '');
+      let surprise = surpriseOf(calendarId, dayId);
+      let path = 'calendars/' + calendarId + '/surprises/' + dayId + '/' + fileName;
       return isBuilderOf(calendar)
-        && current != 'calendars/' + calendarId + '/surprises/' + dayId + '/' + fileName;
+        && surprise.get('media', {}).get('path', '') != path
+        && !(path in surprise.get('photos', []));
     }
 
     // The recipient sends a photo or a video from the challenge's unlockAt.

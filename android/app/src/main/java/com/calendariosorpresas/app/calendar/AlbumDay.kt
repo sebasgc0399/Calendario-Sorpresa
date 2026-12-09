@@ -4,15 +4,14 @@ import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.surprises.DayConversation
 import com.calendariosorpresas.app.surprises.DayOpen
 import com.calendariosorpresas.app.surprises.ProofView
-import com.calendariosorpresas.app.surprises.Reaction
 import com.calendariosorpresas.app.surprises.Surprise
 import com.calendariosorpresas.app.surprises.SurpriseContent
 import com.calendariosorpresas.app.surprises.SurpriseResult
@@ -30,14 +29,16 @@ private sealed interface AlbumDayState {
 }
 
 /**
- * One day of the album, as it was: the surprise with its voucher state, the
- * challenge's proof and the reaction; or, for a day that holds nothing, why.
- * Read-only: it writes no seen mark and offers no reaction or redemption.
+ * One day of the album, as it was: the surprise (its photos, a voucher's state
+ * and expiry, a challenge's deadline), the challenge's proof and the day's
+ * conversation; or, for a day that holds nothing, why. Read-only: it writes no
+ * seen mark and offers no redemption or proof upload, and the conversation of a
+ * past day is already closed. The recipient can save the photos and a video to
+ * the phone, as on the day itself.
  *
  * The album's only per-day rendering, built on front B's surprise display
- * ([SurpriseContent], [ProofView]). When a day holds more (a conversation
- * instead of one reaction, several photos, a voucher's expiry, a challenge's
- * deadline), this is the one place to extend.
+ * ([SurpriseContent], [ProofView], [DayConversation]). When a day holds more,
+ * this is the one place to extend.
  *
  * A day the midnight job left empty ([CalendarDay.emptyAt]) shows as empty with
  * the X it cost its builder, without reading anything. [owesDebt]: the user has
@@ -62,7 +63,7 @@ internal fun AlbumDay(calendarId: String, day: CalendarDay, isBuilder: Boolean, 
         AlbumDayState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
         is AlbumDayState.Loaded -> when (val result = current.surprise) {
             is SurpriseResult.Ready -> if (result.surprise.isFilled) {
-                FilledDay(calendarId, day.id, result.surprise, current.open, isBuilder)
+                FilledDay(calendarId, day, result.surprise, isBuilder)
             } else {
                 Text("Se sorteó, pero quedó sin llenar.")
             }
@@ -89,23 +90,16 @@ private suspend fun readOpen(calendarId: String, dayId: String): DayOpen? =
         null
     }
 
+/** The surprise, a challenge's proof and the day's conversation (closed by now). */
 @Composable
-private fun FilledDay(calendarId: String, dayId: String, surprise: Surprise, open: DayOpen?, isBuilder: Boolean) {
+private fun FilledDay(calendarId: String, day: CalendarDay, surprise: Surprise, isBuilder: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SurpriseContent(surprise)
+        SurpriseContent(surprise, canSave = !isBuilder)
         if (surprise.type == SurpriseType.CHALLENGE) {
             HorizontalDivider()
-            ProofView(calendarId, dayId)
+            ProofView(calendarId, day.id, surprise.dueAt)
         }
-        open?.reaction?.let { reaction ->
-            HorizontalDivider()
-            when (reaction) {
-                is Reaction.Emoji -> Text(if (isBuilder) "Su reacción: ${reaction.value}" else "Tu reacción: ${reaction.value}")
-                is Reaction.Text -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(if (isBuilder) "Su respuesta:" else "Tu respuesta:", style = MaterialTheme.typography.labelLarge)
-                    Text(reaction.value)
-                }
-            }
-        }
+        HorizontalDivider()
+        DayConversation(calendarId, day.id, day.unlockAt, isRecipient = !isBuilder)
     }
 }
