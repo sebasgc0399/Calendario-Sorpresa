@@ -34,24 +34,61 @@ class BuilderEditorTest {
 
     @Test
     fun anEmptyMessageSaysWhyItCannotBeSaved() {
-        assertEquals("Sin mensaje no se puede guardar.", saveHint(SurpriseType.MESSAGE, body = " ", dayNumber = 13, stored = false))
-        assertEquals("Sin mensaje no se puede guardar.", saveHint(SurpriseType.MESSAGE, body = "", dayNumber = 13, stored = true))
+        assertEquals("Sin mensaje no se puede guardar.", saveHint(SurpriseType.MESSAGE, body = " ", hasDeadline = false, dayNumber = 13, stored = false))
+        assertEquals("Sin mensaje no se puede guardar.", saveHint(SurpriseType.MESSAGE, body = "", hasDeadline = false, dayNumber = 13, stored = true))
+    }
+
+    @Test
+    fun aVoucherOrAChallengeSaysWhatItLacksTheTextFirstThenTheDate() {
+        // The user's wording («Sí, hazlo con esas frases»), one line, in the form's order.
+        val voucherText = "Sin decir para qué es el vale no se puede guardar."
+        assertEquals(voucherText, saveHint(SurpriseType.VOUCHER, body = " ", hasDeadline = false, dayNumber = 13, stored = false))
+        assertEquals(voucherText, saveHint(SurpriseType.VOUCHER, body = "", hasDeadline = true, dayNumber = 13, stored = true))
+        assertEquals(
+            "Sin fecha de vencimiento no se puede guardar.",
+            saveHint(SurpriseType.VOUCHER, body = "Una cena", hasDeadline = false, dayNumber = 13, stored = false),
+        )
+        val challengeText = "Sin decir cuál es el reto no se puede guardar."
+        assertEquals(challengeText, saveHint(SurpriseType.CHALLENGE, body = "", hasDeadline = false, dayNumber = 13, stored = false))
+        assertEquals(challengeText, saveHint(SurpriseType.CHALLENGE, body = "", hasDeadline = true, dayNumber = 13, stored = true))
+        assertEquals(
+            "Sin plazo no se puede guardar.",
+            saveHint(SurpriseType.CHALLENGE, body = "Correr 5 km", hasDeadline = false, dayNumber = 13, stored = true),
+        )
+    }
+
+    @Test
+    fun whenGuardarIsOffForWhatIsWrittenTheLineSaysWhy() {
+        for (type in listOf(SurpriseType.MESSAGE, SurpriseType.VOUCHER, SurpriseType.CHALLENGE)) {
+            for (body in listOf("", "Algo")) {
+                for (hasDeadline in listOf(false, true)) {
+                    val hint = saveHint(type, body, hasDeadline, dayNumber = 13, stored = true)
+                    val saysWhy = hint?.endsWith("no se puede guardar.") == true
+                    assertEquals("$type, «$body», $hasDeadline", !canSaveSurprise(type, body, hasDeadline), saysWhy)
+                }
+            }
+        }
     }
 
     @Test
     fun aDayThatStillHoldsNothingSaysItWillBeLeftEmpty() {
         // The board's «…y te suma una X.» is left out: a grace month costs none (the user: «Sí, déjala así»).
         val empty = "Si el 13 llega sin sorpresa, el día queda vacío."
-        assertEquals(empty, saveHint(SurpriseType.MESSAGE, body = "Hola", dayNumber = 13, stored = false))
-        assertEquals(empty, saveHint(SurpriseType.PHOTO, body = "", dayNumber = 13, stored = false))
-        assertEquals(empty, saveHint(SurpriseType.VOUCHER, body = "Una cena", dayNumber = 13, stored = false))
-        assertEquals("Si el 1 llega sin sorpresa, el día queda vacío.", saveHint(SurpriseType.AUDIO, body = "", dayNumber = 1, stored = false))
+        assertEquals(empty, saveHint(SurpriseType.MESSAGE, body = "Hola", hasDeadline = false, dayNumber = 13, stored = false))
+        assertEquals(empty, saveHint(SurpriseType.PHOTO, body = "", hasDeadline = false, dayNumber = 13, stored = false))
+        assertEquals(empty, saveHint(SurpriseType.VOUCHER, body = "Una cena", hasDeadline = true, dayNumber = 13, stored = false))
+        assertEquals(empty, saveHint(SurpriseType.CHALLENGE, body = "Correr 5 km", hasDeadline = true, dayNumber = 13, stored = false))
+        assertEquals(
+            "Si el 1 llega sin sorpresa, el día queda vacío.",
+            saveHint(SurpriseType.AUDIO, body = "", hasDeadline = false, dayNumber = 1, stored = false),
+        )
     }
 
     @Test
     fun aDayAlreadyFilledSaysNothingUnderGuardar() {
-        assertNull(saveHint(SurpriseType.MESSAGE, body = "Hola", dayNumber = 13, stored = true))
-        assertNull(saveHint(SurpriseType.PHOTO, body = "", dayNumber = 13, stored = true))
+        assertNull(saveHint(SurpriseType.MESSAGE, body = "Hola", hasDeadline = false, dayNumber = 13, stored = true))
+        assertNull(saveHint(SurpriseType.PHOTO, body = "", hasDeadline = false, dayNumber = 13, stored = true))
+        assertNull(saveHint(SurpriseType.VOUCHER, body = "Una cena", hasDeadline = true, dayNumber = 13, stored = true))
     }
 
     @Test
