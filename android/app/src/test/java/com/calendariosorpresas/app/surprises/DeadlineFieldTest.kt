@@ -52,4 +52,10 @@ class DeadlineFieldTest {
         assertNull(initialDeadlineDay(deadlineFor(LocalDate.of(2027, 1, 31), bogota), dec11, bogota))
         assertNull(initialDeadlineDay(null, dec11, bogota))
     }
+
+    @Test
+    fun aDayOfThePickerIsSpokenWithItsWeekday() {
+        assertEquals("domingo 20 de diciembre", deadlineDayName(LocalDate.of(2026, 12, 20)))
+        assertEquals("viernes 11 de diciembre", deadlineDayName(dec11))
+    }
 }

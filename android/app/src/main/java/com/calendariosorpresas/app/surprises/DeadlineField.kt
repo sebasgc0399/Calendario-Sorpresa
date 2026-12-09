@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +37,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -58,6 +61,14 @@ private val spanish = Locale.forLanguageTag("es")
 internal val deadlineFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("d 'de' MMMM", spanish)
 
 private val monthFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", spanish)
+
+private val dayNameFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", spanish)
+
+/**
+ * A picker day as a screen reader says it, with its weekday («domingo 20 de
+ * diciembre»), since the weekday row above the grid is hidden from it.
+ */
+internal fun deadlineDayName(day: LocalDate): String = dayNameFormat.format(day)
 
 /** The last valid day of [deadline], as the app writes it: "10 de diciembre". */
 internal fun deadlineLabel(deadline: Instant): String = deadlineFormat.format(lastDayOf(deadline, ZoneId.systemDefault()))
@@ -168,70 +179,79 @@ private fun DeadlinePicker(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(scheme.background, TornTop)
+                .semantics { paneTitle = title }
                 .padding(start = 20.dp, top = 26.dp, end = 20.dp, bottom = 20.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp, lineHeight = 24.sp),
-                color = scheme.onSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 14.dp)
-                    .height(44.dp),
+            // As in Material's date picker dialog: in a short window (landscape, split
+            // screen, a large font) the month scrolls, so «Listo» never leaves the screen.
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
             ) {
                 Text(
-                    text = monthFormat.format(firstDay).uppercase(spanish),
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, letterSpacing = 2.2.sp),
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp, lineHeight = 24.sp),
                     color = scheme.onSurface,
+                    modifier = Modifier.semantics { heading() },
                 )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .clearAndSetSemantics {}
-                    .drawBehind {
-                        val rule = 1.dp.toPx()
-                        drawRect(palette.muted.copy(alpha = 0.25f), Offset(0f, size.height - rule), Size(size.width, rule))
-                    }
-                    .padding(bottom = 8.dp),
-            ) {
-                weekdayInitials.forEachIndexed { i, initial ->
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp)
+                        .height(44.dp),
+                ) {
                     Text(
-                        text = initial,
-                        style = AlmanacType.weekday,
-                        color = if (i == 6) scheme.primary else palette.muted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f),
+                        text = monthFormat.format(firstDay).uppercase(spanish),
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, letterSpacing = 2.2.sp),
+                        color = scheme.onSurface,
                     )
                 }
-            }
-            Column(Modifier.padding(top = 4.dp).selectableGroup()) {
-                deadlineMonthCells(firstDay).chunked(7).forEach { week ->
-                    Row(Modifier.fillMaxWidth()) {
-                        repeat(7) { i ->
-                            Box(Modifier.weight(1f).height(44.dp), contentAlignment = Alignment.Center) {
-                                week.getOrNull(i)?.let { day ->
-                                    DeadlineDay(day, offered = day in days, selected = day == selected) { selected = day }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .clearAndSetSemantics {}
+                        .drawBehind {
+                            val rule = 1.dp.toPx()
+                            drawRect(palette.muted.copy(alpha = 0.25f), Offset(0f, size.height - rule), Size(size.width, rule))
+                        }
+                        .padding(bottom = 8.dp),
+                ) {
+                    weekdayInitials.forEachIndexed { i, initial ->
+                        Text(
+                            text = initial,
+                            style = AlmanacType.weekday,
+                            color = if (i == 6) scheme.primary else palette.muted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Column(Modifier.padding(top = 4.dp).selectableGroup()) {
+                    deadlineMonthCells(firstDay).chunked(7).forEach { week ->
+                        Row(Modifier.fillMaxWidth()) {
+                            repeat(7) { i ->
+                                Box(Modifier.weight(1f).height(44.dp), contentAlignment = Alignment.Center) {
+                                    week.getOrNull(i)?.let { day ->
+                                        DeadlineDay(day, offered = day in days, selected = day == selected) { selected = day }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            selected?.let { day ->
-                Text(
-                    text = chosen(deadlineFormat.format(day)),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.onSurface,
-                    modifier = Modifier
-                        .padding(top = 10.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
+                selected?.let { day ->
+                    Text(
+                        text = chosen(deadlineFormat.format(day)),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurface,
+                        modifier = Modifier
+                            .padding(top = 10.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -265,7 +285,7 @@ private fun DeadlineDay(day: LocalDate, offered: Boolean, selected: Boolean, onC
         modifier = Modifier
             .fillMaxSize()
             .selectable(selected = selected, enabled = offered, role = Role.RadioButton, onClick = onClick)
-            .semantics { contentDescription = deadlineFormat.format(day) },
+            .semantics { contentDescription = deadlineDayName(day) },
     ) {
         if (selected) PencilMark(PencilAsset.TODAY_CIRCLE, scheme.primary, Modifier.size(width = 44.dp, height = 40.dp))
         Text(
