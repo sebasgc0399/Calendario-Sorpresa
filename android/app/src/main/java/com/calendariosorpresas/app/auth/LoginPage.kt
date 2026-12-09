@@ -16,9 +16,28 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** The top and bottom padding [AlmanacSheet] puts around its content. */
 private val SheetPadding = 8.dp + 14.dp
+
+private val spanish = Locale.forLanguageTag("es")
+
+private val monthFormat = DateTimeFormatter.ofPattern("MMMM", spanish)
+
+private val weekdayFormat = DateTimeFormatter.ofPattern("EEEE", spanish)
+
+/** What a tear-off page prints: its month and weekday in capitals, as the boards do. */
+internal data class PageDate(val month: String, val number: String, val weekday: String)
+
+/** The login page for [date] (the user: «la fecha de hoy»): "DICIEMBRE", "24", "JUEVES". */
+internal fun pageDate(date: LocalDate): PageDate = PageDate(
+    month = monthFormat.format(date).uppercase(spanish),
+    number = date.dayOfMonth.toString(),
+    weekday = weekdayFormat.format(date).uppercase(spanish),
+)
 
 /**
  * [this] style at [size], whatever the phone's font size: the pages are

@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -24,10 +25,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -35,6 +35,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.DatePage
 import com.calendariosorpresas.app.auth.drawn
+import com.calendariosorpresas.app.ui.almanac.PencilAsset
+import com.calendariosorpresas.app.ui.almanac.PencilPen
+import com.calendariosorpresas.app.ui.almanac.rememberPencilPaths
 import java.time.MonthDay
 
 /**
@@ -172,20 +175,17 @@ internal fun BirthdayChoice(
     }
 }
 
-/** The board's pencil ring, 92 by 78 around the number (its path in hundredths of that box). */
-private fun Modifier.pencilCircle(color: Color) = drawBehind {
-    val width = 92.dp.toPx()
-    val height = 78.dp.toPx()
-    val left = (size.width - width) / 2
-    val top = (size.height - height) / 2
-    fun x(at: Float) = left + width * at / 100f
-    fun y(at: Float) = top + height * at / 100f
-    val ring = Path().apply {
-        moveTo(x(50f), y(8f))
-        cubicTo(x(78f), y(7f), x(93f), y(26f), x(92f), y(50f))
-        cubicTo(x(91f), y(77f), x(71f), y(93f), x(47f), y(92f))
-        cubicTo(x(22f), y(91f), x(7f), y(72f), x(8f), y(48f))
-        cubicTo(x(9f), y(26f), x(27f), y(9f), x(56f), y(11f))
+/**
+ * The board's pencil ring, 92 by 78 around the number: the kit's circle, the
+ * same mark as today's circle in the grid, drawn whole (no motion spec here).
+ */
+@Composable
+private fun Modifier.pencilCircle(color: Color): Modifier {
+    val paths = rememberPencilPaths(PencilAsset.TODAY_CIRCLE)
+    val pen = remember { PencilPen() }
+    return drawBehind {
+        val dx = (size.width - 92.dp.toPx()) / 2
+        val dy = (size.height - 78.dp.toPx()) / 2
+        inset(dx, dy, dx, dy) { pen.draw(this, paths, color, alpha = 0.92f) { 1f } }
     }
-    drawPath(ring, color.copy(alpha = 0.92f), style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
 }

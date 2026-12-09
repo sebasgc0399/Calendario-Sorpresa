@@ -286,7 +286,10 @@ private fun WaitingForPartner(
     Text(
         text = WAITING_NEXT,
         style = MaterialTheme.typography.bodyLarge,
-        modifier = Modifier.padding(top = 10.dp),
+        // The board marks this line role="status": TalkBack reads it when the invitation goes out.
+        modifier = Modifier
+            .padding(top = 10.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
     )
     TextButton(
         enabled = !busy,

@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.ui.theme.LocalPalette
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 /** The Google button's pill, 52 high (board Entrar-Login). */
@@ -107,9 +108,10 @@ fun LoginScreen(modifier: Modifier = Modifier) {
     }
 }
 
-/** The page of a day, tilted, with its corner lifting. A drawing only. */
+/** Today's page, tilted, with its corner lifting. A drawing only. */
 @Composable
 private fun TornOffPage() {
+    val today = remember { pageDate(LocalDate.now()) }
     Box(
         modifier = Modifier
             .width(236.dp)
@@ -117,9 +119,9 @@ private fun TornOffPage() {
             .clearAndSetSemantics {},
     ) {
         DatePage(
-            month = "DICIEMBRE",
-            number = "24",
-            weekday = "JUEVES",
+            month = today.month,
+            number = today.number,
+            weekday = today.weekday,
             sheetHeight = 222.dp,
             numberSize = 120.dp,
             numberColor = MaterialTheme.colorScheme.primary,
