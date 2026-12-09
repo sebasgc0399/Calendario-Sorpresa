@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.annotation.OptIn
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,13 +36,16 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -65,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -279,19 +284,37 @@ internal fun MediaSources(
             OutlinedButton(enabled = enabled, onClick = { capture("mp4", captureVideo) }) { Text("Grabar un vídeo") }
         }
         if (MediaKind.AUDIO in kinds) {
-            AudioRecorderPanel(enabled = enabled, onRecorded = { onPicked(listOf(it)) })
-            OutlinedButton(enabled = enabled, onClick = { pickAudio.launch("audio/*") }) {
-                Text("Elegir un archivo de audio")
+            // Only the builder's audio day asks for audio (board Armar-Especial).
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AudioRecorderPanel(enabled = enabled, onRecorded = { onPicked(listOf(it)) })
+                AudioSourceButton("Elegir un archivo de audio", enabled = enabled, onClick = { pickAudio.launch("audio/*") }) {
+                    Icon(painterResource(R.drawable.armar_audio_file), contentDescription = null, modifier = Modifier.size(18.dp))
+                }
             }
         }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
 
+/** The recorder's clock, «Grabando: 3:12 de 15:00». */
+internal fun recordingLabel(elapsed: Duration, max: Duration): String = "Grabando: ${clockLabel(elapsed)} de ${clockLabel(max)}"
+
+/** How far [elapsed] is toward [max], from 0 to 1, for the recorder's bar and its minimum's mark. */
+internal fun recordingFraction(elapsed: Duration, max: Duration): Float =
+    if (max.isZero || max.isNegative) 0f else (elapsed.toMillis().toFloat() / max.toMillis()).coerceIn(0f, 1f)
+
+/** «Debe durar al menos 5 minutos.», until the recording reaches [min]. */
+internal fun recordingMinimumHint(elapsed: Duration, min: Duration): String? =
+    if (elapsed < min) "Debe durar al menos ${min.minutesLabel()}." else null
+
+private val RecorderShape = RoundedCornerShape(6.dp)
+
 /**
  * Records an audio in the app, up to [MediaLimits.AUDIO_MAX]; the recorder
  * stops by itself there. A recording shorter than the minimum is refused when
- * it is prepared, with the length it had.
+ * it is prepared, with the length it had. While it records, the board's
+ * panel (Armar-Especial): the red light and the clock, the bar with the
+ * minimum's mark, the minimum while it is not reached, and «Detener».
  */
 @Composable
 private fun AudioRecorderPanel(enabled: Boolean, onRecorded: (Uri) -> Unit) {
@@ -331,30 +354,123 @@ private fun AudioRecorderPanel(enabled: Boolean, onRecorded: (Uri) -> Unit) {
         if (granted) begin() else problem = "Para grabar, la app necesita usar el micrófono."
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (startedAt == null) {
-            OutlinedButton(
+            AudioSourceButton(
+                "Grabar audio",
                 enabled = enabled,
                 onClick = {
                     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                         PackageManager.PERMISSION_GRANTED
                     if (granted) begin() else askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
                 },
-            ) { Text("Grabar audio") }
+            ) {
+                // The recording light, as on the panel it opens.
+                Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            }
         } else {
+            RecordingPanel(elapsed, onStop = { finish() })
+        }
+        problem?.let { EditorStatus(it, failed = true) }
+    }
+}
+
+/** The board's recording panel (Armar-Especial), on the notebook's paper inside a primary border. */
+@Composable
+private fun RecordingPanel(elapsed: Duration, onStop: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(palette.almanac.notebook, RecorderShape)
+            .border(1.dp, scheme.primary.copy(alpha = 0.35f), RecorderShape)
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // The red light with its soft halo; drawing only.
+            Canvas(Modifier.size(10.dp)) {
+                drawCircle(scheme.primary.copy(alpha = 0.15f), radius = 9.dp.toPx())
+                drawCircle(scheme.primary)
+            }
             Text(
-                "Grabando: ${clockLabel(elapsed)} de ${clockLabel(MediaLimits.AUDIO_MAX)}",
+                recordingLabel(elapsed, MediaLimits.AUDIO_MAX),
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 15.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = scheme.onSurface,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
-            if (elapsed < MediaLimits.AUDIO_MIN) {
-                Text(
-                    "Debe durar al menos ${MediaLimits.AUDIO_MIN.minutesLabel()}.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            OutlinedButton(onClick = { finish() }) { Text("Detener") }
         }
-        problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        RecordingBar(
+            fraction = recordingFraction(elapsed, MediaLimits.AUDIO_MAX),
+            minimum = recordingFraction(MediaLimits.AUDIO_MIN, MediaLimits.AUDIO_MAX),
+            // The bar sits 12 under the clock; its minimum's mark reaches 4 above and below it.
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        recordingMinimumHint(elapsed, MediaLimits.AUDIO_MIN)?.let { hint ->
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                color = palette.muted,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        OutlinedButton(
+            onClick = onStop,
+            shape = RecorderShape,
+            border = BorderStroke(1.dp, palette.muted.copy(alpha = 0.55f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurface),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            modifier = Modifier.padding(top = 10.dp).heightIn(min = 40.dp),
+        ) {
+            // The stop square.
+            Box(Modifier.size(10.dp).background(scheme.onSurface, RoundedCornerShape(1.dp)))
+            Spacer(Modifier.width(8.dp))
+            Text("Detener", style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/**
+ * The recording's bar: 6 high, primary as far as it has recorded on a faint
+ * track, with an ink mark at the [minimum]. Drawing only: the clock says it.
+ */
+@Composable
+private fun RecordingBar(fraction: Float, minimum: Float, modifier: Modifier = Modifier) {
+    val primary = MaterialTheme.colorScheme.primary
+    val ink = MaterialTheme.colorScheme.onSurface
+    val track = LocalPalette.current.muted.copy(alpha = 0.2f)
+    Canvas(modifier.fillMaxWidth().height(14.dp)) {
+        val bar = 6.dp.toPx()
+        val top = (size.height - bar) / 2
+        val corner = CornerRadius(bar / 2)
+        drawRoundRect(track, Offset(0f, top), Size(size.width, bar), corner)
+        if (fraction > 0f) drawRoundRect(primary, Offset(0f, top), Size(size.width * fraction, bar), corner)
+        val mark = 2.dp.toPx()
+        drawRect(ink, Offset((size.width * minimum - mark / 2).coerceIn(0f, size.width - mark), 0f), Size(mark, size.height))
+    }
+}
+
+/** The audio day's full-width outlined buttons (board Armar-Especial): [icon] before [text], 44 high. */
+@Composable
+private fun AudioSourceButton(text: String, enabled: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    val muted = LocalPalette.current.muted
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RecorderShape,
+        border = BorderStroke(1.dp, muted.copy(alpha = if (enabled) 0.55f else 0.25f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+    ) {
+        Box(Modifier.alpha(if (enabled) 1f else 0.38f)) { icon() }
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge)
     }
 }
 
