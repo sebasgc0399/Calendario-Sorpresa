@@ -4,14 +4,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.calendariosorpresas.app.auth.LoginScreen
+import com.calendariosorpresas.app.auth.rememberCurrentUser
+import com.calendariosorpresas.app.calendar.CalendarScreen
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 
 class MainActivity : ComponentActivity() {
@@ -20,16 +19,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             CalendarioTheme {
+                val user = rememberCurrentUser()
                 Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
-                    Box(
-                        modifier = Modifier.fillMaxSize().padding(padding),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Calendario de Sorpresas",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                    val content = Modifier.padding(padding)
+                    if (user == null) {
+                        LoginScreen(content)
+                    } else {
+                        CalendarScreen(user, content)
                     }
                 }
             }
