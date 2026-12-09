@@ -59,6 +59,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -327,11 +328,17 @@ private fun MonthSheet(calendar: Calendar) {
                 .height(58.dp)
                 .background(palette.locked),
         ) {
+            // A drawing on a 60 dp sheet: a fixed 8 dp size, whatever the phone's
+            // font size, and spacing that fits SEPTIEMBRE (about 57 dp at 0.12 em;
+            // 0.2 em made it 63.7 dp and clipped it, the T9 verifier's B1).
             Text(
                 text = monthOnlyFormat.format(calendar.month()).uppercase(spanish),
-                style = AlmanacType.bandLabel.copy(letterSpacing = 0.2.em),
+                style = with(LocalDensity.current) {
+                    AlmanacType.bandLabel.copy(fontSize = 8.dp.toSp(), lineHeight = 8.dp.toSp(), letterSpacing = 0.12.em)
+                },
                 color = palette.muted,
                 maxLines = 1,
+                softWrap = false,
             )
             Text(
                 text = "${calendar.targetDate.atZone(calendar.timeZone).dayOfMonth}",
