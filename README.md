@@ -188,7 +188,10 @@ zone of the machine that runs it, counting down to the 24th:
   later within the hour, nor already marked empty; saves the calendar's colors,
   but cannot move its `targetDate`, change its `timeZone` or remove its scratch
   mark; the recipient, its other member, cannot delete it. Last of the run, the
-  builder can neither mark the test calendar scratch nor delete it.
+  builder can neither delete the test calendar nor mark it scratch. A mark that
+  gets through (rules not applied yet) is removed at once; if the test calendar
+  already carries one, both checks are skipped and a FAIL line says to remove
+  its `scratch` field in the Firebase console, since its delete would be real.
   Run `npm run seed` right before: the midnight job adds X to the test accounts
   for the test days left empty, a debtor can neither fill nor open a day, and
   the seed settles their debts.

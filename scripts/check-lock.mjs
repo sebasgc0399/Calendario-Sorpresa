@@ -883,13 +883,31 @@ if (lockedPhoto) {
   skipped.push('the Storage lock before a date: no test photo day is still locked')
 }
 
-// As the test builder, last: a calendar that is not scratch can be neither marked
-// scratch nor deleted. Last, because the checks above read the test calendar; if
-// a denial ever let these through, `npm run seed` writes the calendar back
-// without the mark (its days and surprises stay).
+// As the test builder, last: a calendar that is not scratch can be neither deleted
+// nor marked scratch. Last, because the checks above read the test calendar.
+// These two checks never leave the test calendar marked: under rules that let
+// the mark through (the old ones, or new ones not applied yet), a delete would
+// then be real, and the freeze would keep `npm run seed` from removing the mark.
+// So the delete goes first, a mark that gets through is removed at once, and a
+// test calendar that already carries one skips both checks.
 if (auth.currentUser?.uid !== builderUid) await signInAs(auth, 'TEST_BUILDER')
-await expectWrite('the builder cannot mark a calendar that is not scratch as scratch', () => updateDoc(doc(db, calendarPath), { scratch: true }), 'denied')
-await expectWrite('the builder cannot delete a calendar that is not scratch', () => deleteDoc(doc(db, calendarPath)), 'denied')
+const testCalendar = doc(db, calendarPath)
+const isMarked = async () => (await getDoc(testCalendar)).get('scratch') === true
+const markLeft = `the test calendar is marked scratch: remove its scratch field in the Firebase console (calendars/${TEST_CALENDAR_ID}) before the next check:lock, or its delete check deletes it`
+if (await isMarked()) {
+  results.push({ label: markLeft, ok: false })
+} else {
+  await expectWrite('the builder cannot delete a calendar that is not scratch', () => deleteDoc(testCalendar), 'denied')
+  await expectWrite('the builder cannot mark a calendar that is not scratch as scratch', () => updateDoc(testCalendar, { scratch: true }), 'denied')
+  if (await isMarked()) {
+    try {
+      await updateDoc(testCalendar, { scratch: deleteField() })
+    } catch (error) {
+      if (error.code !== 'permission-denied') throw error
+    }
+    if (await isMarked()) results.push({ label: markLeft, ok: false })
+  }
+}
 
 for (const { label, ok } of results) console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`)
 for (const label of skipped) console.log(`SKIP  ${label}`)
