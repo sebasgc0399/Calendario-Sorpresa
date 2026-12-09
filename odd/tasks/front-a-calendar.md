@@ -20,7 +20,7 @@ Later, not in T1-T2: requirement 11, "Queda como álbum de recuerdos" (25), and 
 
 | ID | Specs | Route | Status | Commit / evidence |
 |---|---|---|---|---|
-| T1 | S1, S2, S3, S5, S7 | delegated (writer A; three parallel fronts) | open | |
+| T1 | S1, S2, S3, S5, S7 | delegated (writer A; three parallel fronts) | done | `0b551f6` feat(calendar), `bf0ecae` feat(seed); `:app:assembleDebug` BUILD SUCCESSFUL, `node --check` OK on the 3 scripts; seed and `check:lock` not run (need the user's OK); see L3 |
 | T2 | S4, S6 | delegated (writer A) | open | |
 | T3 | S1 (album, X count) | pending | waiting for the partner's answer on the X amount | |
 
@@ -31,3 +31,22 @@ Later, not in T1-T2: requirement 11, "Queda como álbum de recuerdos" (25), and 
 
 - **L1** (2026-12-08) User request, verbatim: "Siguiente: los tres frentes en paralelo, como dice el acuerdo de trabajo de CLAUDE.md: - A, calendario. B, sorpresas, con los puntos 1 y 3 de IA. C, aspecto y avisos, con el punto 2 de IA. - Un worktree y una rama por frente, y un subagente por frente. Integra en main cuando cada frente funcione y pon al día a los demás. [...] Reglas: pregúntame solo las decisiones que son mías, de a una y con tu propuesta. Las técnicas las tomas tú y me las cuentas en una línea. Tests, los mínimos: lo que hay que probar es el candado. Desplegar, sembrar o correr check:lock necesita mi OK."
 - **L2** (2026-12-08) Plan approved by the user ("Si"). Parent decisions: pairing by the partner's Google email (the other joins on sign-in, no codes); midnight computed in the time zone stored on the calendar at creation; front B owns `SurpriseDialog` and front C owns the sign-out button and the palettes, so this front keeps each of them as a single call site in `CalendarScreen.kt`.
+- **L3** (2026-12-08) T1 done by writer A. Decisions, one line each:
+  - `CalendarRepository.kt`: `loadUserCalendars` keeps `whereArrayContains("memberUids", uid)` and splits by `builderUid` into `building`/`opening`; `loadShownCalendars` picks one calendar per role and loads both months in parallel; errors still surface as `FirebaseFirestoreException`.
+  - `Calendar` gains `targetDate` (a calendar without it is skipped with a log line: no month to draw), `timeZone: ZoneId` (stored IANA id; missing or unknown falls back to the phone's zone) and `palette: String?` (read only, front C).
+  - Per role, the calendar shown is the earliest whose month has not ended in its zone, else the latest; browsing older ones is the album (T3).
+  - `CalendarMonth.kt`: `monthDays` builds every day of the month of `targetDate` in the calendar's zone; a day without a day document gets local midnight of its date there as a cosmetic `unlockAt`; day ids via `dayId(n)` ("01".."31").
+  - Grid: `LazyVerticalGrid(GridCells.Fixed(7))` with the weekday header (L M X J V S D, full names for screen readers), leading blanks and the days as items of the same grid, so alignment is exact.
+  - Switch: Material3 `SingleChoiceSegmentedButtonRow` (API checked with Context7), shown only when the user has both roles; "El que abro" is the default.
+  - Countdown (`Occasions.kt`): whole calendar days between today and `targetDate` in the calendar's zone: "Faltan N días para X", "Falta 1 día para X", "¡Hoy es X!", nothing after the date; unknown occasion reads "el gran día".
+  - Occasion ids: `christmas`, `valentines`, `anniversary`, `birthday`; the six special days are keyed by month and day, so the December calendar marks both the 4th and the 24th.
+  - Special-day tiles: a star, a 2 dp border in `colorScheme.tertiary`, and the occasion name in the content description ("Día 24, Navidad, cerrado").
+  - A per-minute clock (`produceState`) replaces the once-per-visit `now`, so the countdown and the cosmetic lock follow midnight with the screen open.
+  - Colors: the tiles use `colorScheme.surfaceVariant`/`onSurfaceVariant` instead of the `Locked`/`Muted` constants, so front C's palette reaches them; no new hardcoded colors.
+  - Seams: one `SurpriseDialog` call site, fed from `OpenDay(calendarId, day, isBuilder)`, so `day.unlockAt` and `isBuilder` are at hand; the sign-out stays one `TextButton("Salir")` in `Header`.
+  - Seed: both calendars cover December 2026 with 31 day docs and store the seeding machine's zone (`Intl` resolved zone, the same one `new Date(y, m, d)` uses); `TEST_CALENDAR_ID` has surprises on days 1-24 and empty days 25-31; `TEST_SWAPPED_CALENDAR_ID` (`christmas-2026-test-swapped`) is built by the test recipient for the test builder, with surprises on days 1, 4, 8, 15 and 24; each calendar is written signed in as its builder.
+  - `check-lock.mjs`: picks its open and locked days only among days 1 to `TEST_LAST_SURPRISE_DAY` (24); otherwise, from Dec 25 on, it could pick an empty day and pass because the surprise document is missing, not because of the lock.
+  - No unit test: the only Kotlin unlock logic is the cosmetic midnight of a day without a document (one `java.time` call); the app has no test dependency, and adding JUnit means editing `android/app/build.gradle.kts`, outside this task's surface.
+  - Checks: `./gradlew :app:assembleDebug` BUILD SUCCESSFUL (only the known `PasswordVisualTransformation` deprecation warning); `node --check` OK on `seed.mjs`, `cloud.mjs`, `check-lock.mjs`. Not run (need the user's OK): `npm run seed`, `npm run check:lock`, the app on a phone.
+  - Seams left for front B: a recipient tapping an open day without a surprise gets "Todavía no..." (the rules deny a missing document), and the builder tapping an empty day gets the dialog's error; front B's filling flow replaces both.
+  - Next: with the user's OK, `npm run seed` then `npm run check:lock`; open product questions are in the writer's report (Christmas date 24 vs 25 for the countdown; a countdown to the 4 December anniversary inside the December calendar).
