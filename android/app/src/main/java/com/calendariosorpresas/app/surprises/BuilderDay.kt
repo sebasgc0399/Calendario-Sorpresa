@@ -1,15 +1,22 @@
 package com.calendariosorpresas.app.surprises
 
 import android.util.Log
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -17,7 +24,9 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,12 +34,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -111,36 +129,128 @@ internal fun BuilderDay(
     val onTyped: (SurpriseType) -> Unit = { type ->
         state = BuilderState.Typed(Surprise(type, "", ""), SeenState.Loaded(null))
     }
+    val headerSlot = remember(calendarId, dayId) { DayHeaderSlot() }
+    // The roulette's saved type, once its winner has flown into the header (R5d).
+    var flownIn by remember(calendarId, dayId) { mutableStateOf<SurpriseType?>(null) }
 
     when (val current = state) {
         BuilderState.Loading -> Text("Abriendo…")
         BuilderState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
-        BuilderState.Empty -> if (isSpecialDay) TypePicker(save, onTyped) else Roulette(save, onTyped)
         BuilderState.EmptyForGood -> Text("Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.")
-        is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val seen = current.seen.isSeen
-            // When the mark cannot be read before midnight, the editor stays: the rules still refuse a change after seen.
-            if (showsEditor(seen, current.closed)) {
-                SurpriseEditor(calendarId, dayId, unlockAt, current.surprise)
+        BuilderState.Empty, is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // The header fills only with a saved type.
+            DayFillLine((current as? BuilderState.Typed)?.surprise?.type ?: flownIn, headerSlot)
+            when {
+                current is BuilderState.Typed -> TypedDay(calendarId, dayId, unlockAt, current) { state = it }
+                isSpecialDay -> TypePicker(save, onTyped)
+                else -> Roulette(save, headerSlot, onFilled = { flownIn = it }, onLanded = onTyped)
+            }
+        }
+    }
+}
+
+/** A day with its type: the editor, or the final surprise, with its seen mark and conversation. */
+@Composable
+private fun TypedDay(
+    calendarId: String,
+    dayId: String,
+    unlockAt: Instant,
+    current: BuilderState.Typed,
+    onState: (BuilderState) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val seen = current.seen.isSeen
+        // When the mark cannot be read before midnight, the editor stays: the rules still refuse a change after seen.
+        if (showsEditor(seen, current.closed)) {
+            SurpriseEditor(calendarId, dayId, unlockAt, current.surprise)
+        } else {
+            SeenSurprise(
+                calendarId = calendarId,
+                dayId = dayId,
+                unlockAt = unlockAt,
+                surprise = current.surprise,
+                seen = seen,
+                onRedeemed = { at ->
+                    onState(current.copy(surprise = current.surprise.copy(redeemedAt = at)))
+                },
+            )
+        }
+        HorizontalDivider()
+        SeenStatus(current.seen)
+        // The conversation opens with the seen mark (firestore.rules), so only a seen day has one.
+        if (seen) {
+            HorizontalDivider()
+            DayConversation(calendarId, dayId, unlockAt, isRecipient = false)
+        }
+    }
+}
+
+/** The type's name as the day screen writes it in its header (boards Abrir-*, Armar-Visto). */
+internal val SurpriseType.dayName: String
+    get() = when (this) {
+        SurpriseType.MESSAGE -> "Un mensaje"
+        SurpriseType.PHOTO -> "Fotos"
+        SurpriseType.VIDEO -> "Un vídeo"
+        SurpriseType.VOUCHER -> "Un vale"
+        SurpriseType.AUDIO -> "Un audio"
+        SurpriseType.CHALLENGE -> "Un reto"
+    }
+
+/** The header glyph's size (board Abrir-Mensaje): the roulette's winner shrinks to it as it flies in. */
+internal val HeaderGlyphSize = 18.dp
+
+/** Material 3's standard (emphasized) curve. */
+private val Standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** The day header's type slot: the roulette's winner flies into it (R5d). */
+@Stable
+internal class DayHeaderSlot {
+    /** Where the slot is laid out; a flight reads it when it starts. */
+    var coordinates: LayoutCoordinates? = null
+
+    /** The dashed box's alpha: it fades out over the flight's last 60 ms. */
+    var dashedAlpha by mutableFloatStateOf(1f)
+}
+
+/**
+ * The day header's fill line (boards Armar-Ruleta and Armar-Visto): a dashed
+ * box and «Por llenar» until the day has a saved [type], then the type's glyph
+ * and its name as the day screen writes it, crossfading from muted to ink in
+ * 150 ms. The roulette's winner flies into the box ([slot]).
+ */
+@Composable
+private fun DayFillLine(type: SurpriseType?, slot: DayHeaderSlot) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val ink = MaterialTheme.colorScheme.onSurface
+    val style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 18.sp)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(HeaderGlyphSize)
+                .onGloballyPositioned { slot.coordinates = it },
+        ) {
+            if (type == null) {
+                Canvas(Modifier.size(14.dp).graphicsLayer { alpha = slot.dashedAlpha }) {
+                    val width = 1.5.dp.toPx()
+                    drawRect(
+                        color = muted,
+                        topLeft = Offset(width / 2, width / 2),
+                        size = Size(size.width - width, size.height - width),
+                        style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))),
+                    )
+                }
             } else {
-                SeenSurprise(
-                    calendarId = calendarId,
-                    dayId = dayId,
-                    unlockAt = unlockAt,
-                    surprise = current.surprise,
-                    seen = seen,
-                    onRedeemed = { at ->
-                        state = current.copy(surprise = current.surprise.copy(redeemedAt = at))
-                    },
+                Icon(
+                    painter = painterResource(type.glyph),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(HeaderGlyphSize),
                 )
             }
-            HorizontalDivider()
-            SeenStatus(current.seen)
-            // The conversation opens with the seen mark (firestore.rules), so only a seen day has one.
-            if (seen) {
-                HorizontalDivider()
-                DayConversation(calendarId, dayId, unlockAt, isRecipient = false)
-            }
+        }
+        Crossfade(targetState = type, animationSpec = tween(150, easing = Standard), label = "dayFill") { shown ->
+            Text(text = shown?.dayName ?: "Por llenar", style = style, color = if (shown == null) muted else ink)
         }
     }
 }
