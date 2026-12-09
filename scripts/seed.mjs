@@ -147,10 +147,12 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
     createdAt: serverTimestamp(),
   })
 
-  // Once a day has unlocked, the rules freeze its unlockAt, keep the server's
-  // emptyAt, and refuse it a new surprise ("ese día queda vacío para siempre",
-  // answer 29). So a day already past stays as stored, with the surprise it got
-  // on an earlier run, if any; only the days still ahead are written again.
+  // The rules freeze a stored day (its unlockAt is the deadline the midnight job
+  // judges), keep the server's emptyAt, and refuse a day already past a new
+  // surprise ("ese día queda vacío para siempre", answer 29). So only a missing
+  // day is written, at its own midnight; a day already past keeps the surprise
+  // it got on an earlier run, if any. The calendar's targetDate and timeZone are
+  // frozen too: run the seed from a machine in the zone of its first run.
   const now = Date.now()
   const storedDays = new Map(
     (await getDocs(collection(db, 'calendars', id, 'days'))).docs.map((stored) => [stored.id, stored.data()]),
@@ -162,8 +164,8 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
     const stored = storedDays.get(dayId)
     const past = [stored?.unlockAt, unlockAt(day)].some((at) => at && at.toMillis() <= now)
     // The day goes first: a surprise can be created only on a stored day still ahead.
-    if (!stored || !past) {
-      await setDoc(doc(db, 'calendars', id, 'days', dayId), { number: day, unlockAt: unlockAt(day) }, { merge: true })
+    if (!stored) {
+      await setDoc(doc(db, 'calendars', id, 'days', dayId), { number: day, unlockAt: unlockAt(day) })
     }
     if (!surpriseDays.includes(day)) continue
     const surprise = doc(db, 'calendars', id, 'surprises', dayId)

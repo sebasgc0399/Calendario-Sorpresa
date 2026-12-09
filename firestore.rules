@@ -180,31 +180,69 @@ service cloud.firestore {
 
       // The builder edits the calendar but can never change who belongs to it,
       // nor its couple. A calendar written before couples existed has no coupleId
-      // yet; the seed adds it when it writes that calendar again.
+      // yet; the seed adds it when it writes that calendar again. Its dates are
+      // frozen too: the midnight job finds the days through targetDate, and a
+      // new day's opening is checked against it (days, below).
       allow update: if signedIn()
         && resource.data.builderUid == request.auth.uid
         && request.resource.data.builderUid == resource.data.builderUid
         && request.resource.data.recipientUid == resource.data.recipientUid
         && request.resource.data.memberUids == resource.data.memberUids
-        && (!('coupleId' in resource.data) || request.resource.data.coupleId == resource.data.coupleId);
+        && (!('coupleId' in resource.data) || request.resource.data.coupleId == resource.data.coupleId)
+        && request.resource.data.targetDate == resource.data.targetDate
+        && (!('timeZone' in resource.data) || request.resource.data.get('timeZone', null) == resource.data.timeZone);
 
       allow delete: if signedIn() && resource.data.builderUid == request.auth.uid;
 
       // emptyAt (answer 29): only the server sets it, when the day's unlockAt
       // passed with no surprise (functions/emptyDays.js); the day stays empty for
-      // good. Once a day has unlocked, its builder can neither move nor delete
-      // it, so that judgement stands.
+      // good. unlockAt is the deadline the job and mayFillDay judge, so its
+      // builder cannot choose it: a new day opens at its own midnight, and a
+      // stored day can be neither changed nor deleted (the app never moves or
+      // deletes a day).
       match /days/{dayId} {
         function changedKeys() {
           return request.resource.data.diff(resource.data).affectedKeys();
         }
 
+        // Day N opens at local midnight of its date in the calendar's zone. The
+        // rules know no time zones, so they read the zone's offset from the
+        // calendar's targetDate, itself local midnight of its date T: before noon
+        // UTC the zone is on or behind UTC and T is targetDate's UTC date; from
+        // noon on it is ahead and T is the next date. Day N then opens N - T days
+        // after targetDate, give or take an hour for a daylight saving change
+        // within the month. From the earliest moment the day may open, a day
+        // written late (a missing day the app repairs) must open in the past, so
+        // mayFillDay refuses it a surprise.
+        function opensAtItsMidnight(day) {
+          let target = calendarData(calendarId).targetDate;
+          let utcDate = timestamp.date(target.year(), target.month(), target.day());
+          let localDate = target < utcDate + duration.value(12, 'h') ? utcDate : utcDate + duration.value(1, 'd');
+          let shift = day.number - localDate.day();
+          let expected = shift >= 0 ? target + duration.value(shift, 'd') : target - duration.value(-shift, 'd');
+          let earliest = expected - duration.value(1, 'h');
+          return day.unlockAt >= earliest
+            && day.unlockAt <= expected + duration.value(1, 'h')
+            && (request.time < earliest || day.unlockAt <= request.time);
+        }
+
+        // The id is the two-digit day number, "01" to "31".
+        function namesItsDay(day) {
+          return day.number is int
+            && day.number >= 1
+            && day.number <= 31
+            && dayId == (day.number < 10 ? '0' + string(day.number) : string(day.number));
+        }
+
         allow read: if isMember(calendarId);
-        allow create: if isBuilder(calendarId) && !('emptyAt' in request.resource.data);
-        allow update: if isBuilder(calendarId)
-          && !changedKeys().hasAny(['emptyAt'])
-          && (request.time < resource.data.unlockAt || !changedKeys().hasAny(['unlockAt']));
-        allow delete: if isBuilder(calendarId) && request.time < resource.data.unlockAt;
+        allow create: if isBuilder(calendarId)
+          && request.resource.data.keys().hasOnly(['number', 'unlockAt'])
+          && namesItsDay(request.resource.data)
+          && request.resource.data.unlockAt is timestamp
+          && opensAtItsMidnight(request.resource.data);
+        // A rewrite with the same values (the seed, or a repair racing another
+        // phone) changes nothing and passes; any change is refused.
+        allow update: if isBuilder(calendarId) && changedKeys().size() == 0;
       }
 
       // The lock: the recipient reads a surprise only from its unlockAt, measured

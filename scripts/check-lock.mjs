@@ -2,18 +2,21 @@
 // the date lock, the "seen" mark and the reactions, the surprise type, pairing,
 // that clients cannot write the X or the debts, that a builder can create a
 // calendar only for their partner, that only its owner reads and writes
-// users/{uid}, and that a day is filled before its midnight or never. Run
+// users/{uid}, that a day is filled before its midnight or never, and that its
+// builder cannot choose that midnight. Run
 // `npm run seed` right before: it settles the test accounts' debts, which the
 // midnight job adds for the empty test days. Exits with 1 if any check fails.
-// The recipient's payment account stays on the test couple.
+// The recipient's payment account stays on the test couple, a new one each run.
 // The lock, mark, reaction and type writes stay on the test calendar: each run
 // marks one more unlocked day seen (until every unlocked day has a mark),
 // rewrites the reaction of the first unlocked day and always ends it with the
 // same 200-character text, and rewrites the type of a surprise not yet seen with
 // the type it already has. The pairing and creation checks write a few documents
 // and delete them at the end. The push ID checks write back the IDs they read
-// from the recipient's users/{uid}. The empty-day checks write back the day they
-// delete and delete the surprise they write. The Storage section at the end only reads:
+// from the recipient's users/{uid}. The empty-day checks delete the surprise they
+// write. The new-day checks write a scratch calendar, deleted at the end, and
+// leave one day document under it, out of sight (the rules deny deleting a
+// day). The Storage section at the end only reads:
 // the test photos the seed put in Storage follow the same lock.
 import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
@@ -195,18 +198,24 @@ await expectWrite(
 // days stay readable) and "only the creditor clears" are read in
 // firestore.rules (owesDebt, mayOpenDay, clearsPartnerDebt). The builder probes
 // below, made without a debt, are the allowed side of the building block.
+// An update that changes nothing touches no field, so the rules let it through
+// whatever it names: each probe reads the couple first and writes values that
+// differ from the stored ones.
 const coupleRef = doc(db, couplePath)
-const partnerUid = (await getDoc(coupleRef)).data().memberUids.find((uid) => uid !== recipientUid)
+const couple = (await getDoc(coupleRef)).data()
+const partnerUid = couple.memberUids.find((uid) => uid !== recipientUid)
+const storedX = (uid) => couple.xCounts?.[uid] ?? 0
 // The control: a couple update the rules allow, so the denials below do not
-// come from a couple that refuses every write. It leaves this account there.
+// come from a couple that refuses every write. A fresh account each run, so it
+// is a real change; it leaves this account there.
 await expectWrite(
   'the recipient saves their own payment account',
-  () => updateDoc(coupleRef, { [`payAccounts.${recipientUid}`]: 'Nequi 3000000000 (prueba)' }),
+  () => updateDoc(coupleRef, { [`payAccounts.${recipientUid}`]: `Nequi 3000000000 (prueba ${Date.now()})` }),
   'allowed',
 )
 await expectWrite(
   'the recipient cannot write their own X',
-  () => updateDoc(coupleRef, { [`xCounts.${recipientUid}`]: 0 }),
+  () => updateDoc(coupleRef, { [`xCounts.${recipientUid}`]: storedX(recipientUid) > 0 ? 0 : 1 }),
   'denied',
 )
 await expectWrite(
@@ -214,12 +223,19 @@ await expectWrite(
   () => updateDoc(coupleRef, { [`debts.${partnerUid}`]: { amount: 1, since: serverTimestamp() } }),
   'denied',
 )
-// "Ya me pagó" needs an open debt of the partner: with none, it is denied.
-await expectWrite(
-  'the recipient cannot clear a debt their partner does not have',
-  () => updateDoc(coupleRef, { [`debts.${partnerUid}`]: deleteField(), [`xCounts.${partnerUid}`]: 0 }),
-  'denied',
-)
+// "Ya me pagó" needs an open debt of the partner: with none, it is denied. With
+// a debt it would be allowed, and with no X either it would change nothing.
+if (partnerUid in (couple.debts ?? {})) {
+  skipped.push('clearing a debt the partner does not have: the partner has an open debt')
+} else if (storedX(partnerUid) === 0) {
+  skipped.push('clearing a debt the partner does not have: the partner has no X, so the write would change nothing')
+} else {
+  await expectWrite(
+    'the recipient cannot clear a debt their partner does not have',
+    () => updateDoc(coupleRef, { [`debts.${partnerUid}`]: deleteField(), [`xCounts.${partnerUid}`]: 0 }),
+    'denied',
+  )
+}
 
 // Push IDs: only the owner reads and writes users/{uid}. The denied writes go
 // first and the allowed one last: if a denial ever let a write through, the last
@@ -365,16 +381,15 @@ try {
 }
 
 // Empty days (answer 29, requirement 10): only the server marks a day empty
-// (emptyAt), a day gets its surprise before its midnight or never, and once a
-// day has unlocked its builder can neither move nor delete it. As the test
-// builder on the test calendar, then as the test recipient on the calendar they
-// build. A surprise or a day a check writes is deleted or written back at the end.
+// (emptyAt), a day gets its surprise before its midnight or never, and its
+// builder can neither move nor delete a stored day, before or after its
+// midnight. As the test builder on the test calendar, then as the test recipient
+// on the calendar they build. A surprise a check writes is deleted at the end,
+// and a day a check should not have deleted is written back.
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000
 const dayRefOf = (calendarId, day) => doc(db, 'calendars', calendarId, 'days', day.id)
 const surpriseOf = (calendarId, day) => doc(db, 'calendars', calendarId, 'surprises', day.id)
 const testSurprise = (day) => ({ unlockAt: day.data().unlockAt, type: 'message', title: 'check:lock', body: 'Prueba de check:lock.' })
-// No month has a day 32, so this id never shows in a grid.
-const extraDay = doc(db, calendarPath, 'days', '32')
 const futureDay = days.docs.find((day) => day.data().unlockAt.toMillis() > now)
 const swappedPath = `calendars/${TEST_SWAPPED_CALENDAR_ID}`
 let restoreDay = null
@@ -402,23 +417,18 @@ try {
       () => updateDoc(dayRefOf(TEST_CALENDAR_ID, futureDay), { emptyAt: serverTimestamp() }),
       'denied',
     )
-    restoreDay = { ref: dayRefOf(TEST_CALENDAR_ID, futureDay), data: { number, unlockAt } }
+    // Before its midnight too, the builder cannot push the deadline the job judges.
     await expectWrite(
-      `the builder deletes day ${number} before its date and writes it again`,
-      async () => {
-        await deleteDoc(restoreDay.ref)
-        await setDoc(restoreDay.ref, restoreDay.data)
-      },
-      'allowed',
+      `the builder cannot move day ${number}, still ahead, to a later date`,
+      () => updateDoc(dayRefOf(TEST_CALENDAR_ID, futureDay), { unlockAt: Timestamp.fromMillis(now + YEAR_MS) }),
+      'denied',
     )
+    // Should the delete go through, the finally below writes the day back.
+    restoreDay = { ref: dayRefOf(TEST_CALENDAR_ID, futureDay), data: { number, unlockAt } }
+    await expectWrite(`the builder cannot delete day ${number}, still ahead`, () => deleteDoc(restoreDay.ref), 'denied')
   } else {
-    skipped.push('marking a day empty, and deleting a day before its date: no day of the test calendar is still ahead')
+    skipped.push('marking, moving and deleting a day before its date: no day of the test calendar is still ahead')
   }
-  await expectWrite(
-    'the builder cannot write a new day already marked empty',
-    () => setDoc(extraDay, { number: 32, unlockAt: Timestamp.fromMillis(now + YEAR_MS), emptyAt: serverTimestamp() }),
-    'denied',
-  )
   const emptyDay = days.docs.find((day) => day.data().emptyAt)
   if (emptyDay) {
     await expectWrite(
@@ -467,7 +477,80 @@ try {
   if (lateSurprise) await deleteIfAllowed(lateSurprise)
   await signInAs(auth, 'TEST_BUILDER')
   if (restoreDay) await setDoc(restoreDay.ref, restoreDay.data, { merge: true })
-  await deleteIfAllowed(extraDay)
+}
+
+// A new day opens at its own midnight (firestore.rules, opensAtItsMidnight), so
+// a day written late, or with a later date, cannot give its builder more time;
+// and the calendar's dates, which the midnight job reads, are frozen. As the test
+// builder, on a scratch calendar whose date T began 30 minutes ago, deleted at
+// the end. Its day documents stay behind, out of sight: the rules deny deleting
+// a day, and without its calendar nobody can read it.
+const HOUR_MS = 60 * 60 * 1000
+const DAY_MS = 24 * HOUR_MS
+// The rules' reading of a targetDate, local midnight of its date T: before noon
+// UTC, T is its UTC date; from noon on, the next one.
+function localDayOf(millis) {
+  const at = new Date(millis)
+  const utcDate = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate())
+  return new Date(millis - utcDate < 12 * HOUR_MS ? utcDate : utcDate + DAY_MS).getUTCDate()
+}
+const scratch = doc(collection(db, 'calendars'))
+try {
+  await signInAs(auth, 'TEST_BUILDER')
+  const target = Date.now() - HOUR_MS / 2
+  await expectWrite(
+    'the builder creates a calendar for their partner',
+    () => setDoc(scratch, {
+      occasion: 'christmas',
+      title: 'check:lock',
+      targetDate: Timestamp.fromMillis(target),
+      timeZone: 'America/Bogota',
+      builderUid,
+      recipientUid,
+      memberUids: [builderUid, recipientUid],
+      coupleId: TEST_COUPLE_ID,
+    }),
+    'allowed',
+  )
+  if (!results.at(-1).ok) throw new Error('the scratch calendar for the new-day checks could not be created')
+  const number = localDayOf(target)
+  const dayT = doc(db, 'calendars', scratch.id, 'days', String(number).padStart(2, '0'))
+  await expectWrite(
+    `the builder cannot write day ${number} to open a year after its date`,
+    () => setDoc(dayT, { number, unlockAt: Timestamp.fromMillis(target + YEAR_MS) }),
+    'denied',
+  )
+  // Within the hour the rules allow for a daylight saving change, but after the
+  // day's midnight: a day written late cannot open in the future.
+  await expectWrite(
+    `the builder cannot write day ${number}, after its midnight, to open later`,
+    () => setDoc(dayT, { number, unlockAt: Timestamp.fromMillis(target + 50 * 60 * 1000) }),
+    'denied',
+  )
+  await expectWrite(
+    `the builder cannot write a new day ${number} already marked empty`,
+    () => setDoc(dayT, { number, unlockAt: Timestamp.fromMillis(target), emptyAt: serverTimestamp() }),
+    'denied',
+  )
+  // The control: the same missing day at its own midnight, the way the app repairs it.
+  await expectWrite(
+    `the builder writes the missing day ${number} at its own midnight`,
+    () => setDoc(dayT, { number, unlockAt: Timestamp.fromMillis(target) }),
+    'allowed',
+  )
+  await expectWrite('the builder saves the colors of a calendar', () => updateDoc(scratch, { palette: 'check-lock' }), 'allowed')
+  await expectWrite(
+    "the builder cannot move a calendar's date",
+    () => updateDoc(scratch, { targetDate: Timestamp.fromMillis(target + YEAR_MS) }),
+    'denied',
+  )
+  await expectWrite("the builder cannot change a calendar's time zone", () => updateDoc(scratch, { timeZone: 'Europe/Madrid' }), 'denied')
+} catch (error) {
+  // The checks above already recorded the failed creation; the rest of the run goes on.
+  skipped.push(`the new-day and calendar-date checks: ${error.message}`)
+} finally {
+  if (auth.currentUser?.uid !== builderUid) await signInAs(auth, 'TEST_BUILDER')
+  await deleteIfAllowed(scratch)
 }
 
 // Storage: a day's files follow the same lock (storage.rules). The seed puts a
