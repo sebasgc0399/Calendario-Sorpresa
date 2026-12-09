@@ -76,7 +76,12 @@ npm run lint         # lints the scripts
 
 `npm run check:lock` signs in with the test accounts and checks that a signed-out
 user is denied, that the recipient reads an unlocked day but not a locked one,
-and that the builder reads every day.
+and that the builder reads every day. It also checks the "seen" mark: the
+recipient cannot mark a locked day seen but can mark an unlocked one, a text
+reaction of 99 or 201 characters is denied and one of 100 is allowed, and the
+builder cannot write the mark. Those writes stay on the test calendar's first
+unlocked day: the mark is created once, and the reaction is rewritten on every
+run.
 
 Right after the first deploy on a new Firestore database, the rules can take
 several minutes to apply everywhere: the seed may fail with `permission-denied`
@@ -89,6 +94,7 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids | both members                              |
 | `calendars/{id}/days/{dayId}`      | number, unlockAt                                                  | both members, always (the grid)           |
 | `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body                                       | builder always; recipient from `unlockAt` |
+| `calendars/{id}/opens/{dayId}`     | seenAt, reaction (`emoji` or `text`, with `at`)                   | both members                              |
 
 Days and surprises are separate because Firestore rules are not filters: the grid
 must read every day, while the surprise content stays locked.
@@ -100,6 +106,12 @@ must read every day, while the surprise content stays locked.
   adds the day to `days` if it is not there yet, so reopening the day never
   spins again. On special days the builder picks it by hand. `title` and
   `body` are the written part of a message, a voucher or a challenge.
+- `opens/{dayId}` is written only by the recipient, and only from the
+  surprise's `unlockAt`: `seenAt` (server time) once, when the recipient first
+  opens a filled surprise, then `reaction`, an `emoji` or a `text` of 100 to
+  200 characters, with `at` (server time). The reaction can be changed later;
+  `seenAt` cannot, and nothing deletes the document. Its create ("seen") and
+  its updates (reaction) are what notify the builder.
 
 ## Deploy
 

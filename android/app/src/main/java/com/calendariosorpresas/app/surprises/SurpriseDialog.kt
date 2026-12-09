@@ -12,7 +12,8 @@ import java.time.Instant
 
 /**
  * The window of one day. The builder spins the roulette (or picks the type on
- * a special day) and fills the surprise; the recipient opens it.
+ * a special day), fills the surprise and sees whether it was seen; the
+ * recipient opens it, which marks it seen, and reacts.
  *
  * [dayId] is the two-digit day number ("01".."31"); [unlockAt] is the day's
  * opening time, stored with a new surprise so the lock matches the grid.

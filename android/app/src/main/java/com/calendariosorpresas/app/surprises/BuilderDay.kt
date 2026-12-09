@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -31,9 +32,14 @@ import androidx.compose.ui.unit.dp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private const val TITLE_MAX = 80
 private const val BODY_MAX = 2000
+
+private val seenFormat = DateTimeFormatter.ofPattern("d 'de' MMMM 'a las' HH:mm", Locale.forLanguageTag("es"))
 
 private sealed interface BuilderState {
     data object Loading : BuilderState
@@ -46,7 +52,7 @@ private sealed interface BuilderState {
 
 private enum class SaveStatus { Idle, Saving, Saved, Failed }
 
-/** What the builder sees in a day: the draw and the editor. */
+/** What the builder sees in a day: the draw, the editor, and whether it was seen. */
 @Composable
 internal fun BuilderDay(
     calendarId: String,
@@ -80,7 +86,11 @@ internal fun BuilderDay(
         BuilderState.Loading -> Text("Abriendo…")
         BuilderState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
         BuilderState.Empty -> if (isSpecialDay) TypePicker(save, onTyped) else Roulette(save, onTyped)
-        is BuilderState.Typed -> SurpriseEditor(calendarId, dayId, current.surprise)
+        is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SurpriseEditor(calendarId, dayId, current.surprise)
+            HorizontalDivider()
+            SeenStatus(calendarId, dayId)
+        }
     }
 }
 
@@ -214,5 +224,47 @@ private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise
                 }
             },
         ) { Text("Guardar") }
+    }
+}
+
+private sealed interface SeenState {
+    data object Loading : SeenState
+    data object Error : SeenState
+    data class Loaded(val open: DayOpen?) : SeenState
+}
+
+/** Whether the recipient has seen the day, and the reaction. */
+@Composable
+private fun SeenStatus(calendarId: String, dayId: String) {
+    var state by remember(calendarId, dayId) { mutableStateOf<SeenState>(SeenState.Loading) }
+    LaunchedEffect(calendarId, dayId) {
+        state = try {
+            SeenState.Loaded(fetchOpen(calendarId, dayId))
+        } catch (e: FirebaseFirestoreException) {
+            Log.w("SeenStatus", "Could not read the seen mark of $dayId", e)
+            SeenState.Error
+        }
+    }
+    when (val current = state) {
+        SeenState.Loading -> Unit
+        SeenState.Error -> Text("No se pudo saber si ya lo vio.")
+        is SeenState.Loaded -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val open = current.open
+            Text(
+                when {
+                    open == null -> "Todavía no lo ha visto."
+                    open.seenAt == null -> "Ya lo vio."
+                    else -> "Lo vio el ${seenFormat.format(open.seenAt.atZone(ZoneId.systemDefault()))}."
+                },
+            )
+            when (val reaction = open?.reaction) {
+                is Reaction.Emoji -> Text("Su reacción: ${reaction.value}")
+                is Reaction.Text -> {
+                    Text("Su respuesta:", style = MaterialTheme.typography.labelLarge)
+                    Text(reaction.value)
+                }
+                null -> Unit
+            }
+        }
     }
 }
