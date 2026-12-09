@@ -79,9 +79,13 @@ import com.calendariosorpresas.app.ui.NoticeSoundAction
 import com.calendariosorpresas.app.ui.PaletteAction
 import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
 import com.calendariosorpresas.app.ui.almanac.LockGlyph
+import com.calendariosorpresas.app.ui.almanac.MarkIds
+import com.calendariosorpresas.app.ui.almanac.MarkSurface
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
+import com.calendariosorpresas.app.ui.almanac.PencilDraw
 import com.calendariosorpresas.app.ui.almanac.PencilEasing
 import com.calendariosorpresas.app.ui.almanac.PencilMark
+import com.calendariosorpresas.app.ui.almanac.PendingMark
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
@@ -404,6 +408,73 @@ internal fun calendarInfo(sheet: CountdownSheet?, isBuilder: Boolean, owesDebt: 
 /** Today's week in [month]'s grid, counted from 1 (weeks start on Monday); null in another month. */
 internal fun todayRow(month: YearMonth, today: LocalDate): Int? =
     if (YearMonth.from(today) != month) null else (leadingBlanks(month) + today.dayOfMonth - 1) / 7 + 1
+
+/**
+ * The grid's X the pencil draws on (x-lapiz): each empty day's, an X of the
+ * calendar's builder. T4b2 leaves out a grace month's days here, which cost no X.
+ */
+internal fun gridXMarks(loaded: LoadedCalendar): List<PendingMark> =
+    loaded.days.filter { it.emptyAt != null }.map { gridXMark(loaded.calendar, it) }
+
+private fun gridXMark(calendar: Calendar, day: CalendarDay) = PendingMark(
+    id = MarkIds.grid(calendar.id, day.date),
+    date = day.date,
+    surface = MarkSurface.GRID,
+    draw = PencilDraw.X,
+    owner = calendar.builderUid,
+)
+
+/**
+ * The debt card's [marks] X by place, left to right, oldest to newest: the
+ * [dates] found (oldest first) fill them from the right; a place without a
+ * date is null, a mark drawn still.
+ */
+internal fun debtCardSlots(dates: List<LocalDate>, marks: Int, owner: String): List<PendingMark?> =
+    List(marks) { place ->
+        dates.getOrNull(place + dates.size - marks)?.let { date ->
+            PendingMark(MarkIds.debt(date), date, MarkSurface.CARD, PencilDraw.X, owner)
+        }
+    }
+
+/** The debtor's [building] calendars that may hold the debt's X: those whose month started by [since], newest first. */
+internal fun debtMonths(building: List<Calendar>, since: Instant?): List<Calendar> =
+    building
+        .filter { since == null || !it.month().atDay(1).isAfter(since.atZone(it.timeZone).toLocalDate()) }
+        .sortedByDescending { it.targetDate }
+
+/**
+ * Whether the page's motion may start (t = 0): with a calendar on screen, once
+ * the ledger has answered and, while the person owes, their seen days and the
+ * debt card's dates are in; or once the page has [waited] for them.
+ */
+internal fun motionReady(
+    hasCalendar: Boolean,
+    ledgerAnswered: Boolean,
+    owesDebt: Boolean,
+    seenKnown: Boolean,
+    debtDatesKnown: Boolean,
+    waited: Boolean,
+): Boolean = hasCalendar && (waited || ledgerAnswered && (!owesDebt || seenKnown && debtDatesKnown))
+
+/**
+ * Today's day when the ritual unlocks it on [loaded]'s grid at [now]: it shows
+ * today's circle, so it was not left empty nor is it kept by the debt ([blocked]).
+ */
+internal fun unlockingToday(
+    loaded: LoadedCalendar,
+    isBuilder: Boolean,
+    now: Instant,
+    blocked: (CalendarDay) -> Boolean,
+): CalendarDay? {
+    val today = now.atZone(loaded.calendar.timeZone).toLocalDate()
+    return loaded.days.firstOrNull { it.date == today }?.takeIf { day ->
+        dayLook(day, isBuilder, now, today, special = false, blocked = blocked(day)).overlay == DayOverlay.TODAY_CIRCLE
+    }
+}
+
+/** How [day] looked the moment before it opened: the ritual's before-state. */
+internal fun lookBeforeOpening(day: CalendarDay, isBuilder: Boolean, special: Boolean): DayLook =
+    dayLook(day, isBuilder, day.unlockAt.minusMillis(1), day.date.minusDays(1), special)
 
 /** A day number's color in the grid. */
 internal enum class DayTone {

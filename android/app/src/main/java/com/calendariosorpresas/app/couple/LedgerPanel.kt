@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,10 +46,13 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.calendariosorpresas.app.ui.almanac.MarkInk
 import com.calendariosorpresas.app.ui.almanac.NotebookCard
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
 import com.calendariosorpresas.app.ui.almanac.PencilMark
 import com.calendariosorpresas.app.ui.almanac.XCard
+import com.calendariosorpresas.app.ui.almanac.countBefore
+import com.calendariosorpresas.app.ui.almanac.markInView
 import com.calendariosorpresas.app.ui.theme.AlfaSlabOne
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -90,19 +94,42 @@ fun buildBlockedNotice(ledger: Ledger, uid: String): String {
 }
 
 /**
+ * The ledger of the user's complete couple as it comes: [ledger] is null
+ * while it loads or when the user is not paired; [answered] tells the two
+ * apart, once Firestore has answered.
+ */
+@Stable
+class LedgerWatch {
+    var ledger by mutableStateOf<Ledger?>(null)
+        internal set
+    var answered by mutableStateOf(false)
+        internal set
+}
+
+/**
+ * The [LedgerWatch] of [uid]'s couple, kept up to date while shown. [reloadKey]
+ * looks for the couple again, for example after pairing.
+ */
+@Composable
+fun rememberLedgerWatch(uid: String, reloadKey: Any?): LedgerWatch {
+    val watch = remember(uid) { LedgerWatch() }
+    DisposableEffect(uid, reloadKey) {
+        val registration = listenToPairedLedger(uid) { found ->
+            watch.ledger = found
+            watch.answered = true
+        }
+        onDispose { registration.remove() }
+    }
+    return watch
+}
+
+/**
  * The ledger of the user's complete couple, kept up to date while shown; null
  * while it loads or when the user is not paired. [reloadKey] looks for the
  * couple again, for example after pairing.
  */
 @Composable
-fun rememberLedger(uid: String, reloadKey: Any?): Ledger? {
-    var ledger by remember(uid) { mutableStateOf<Ledger?>(null) }
-    DisposableEffect(uid, reloadKey) {
-        val registration = listenToPairedLedger(uid) { found -> ledger = found }
-        onDispose { registration.remove() }
-    }
-    return ledger
-}
+fun rememberLedger(uid: String, reloadKey: Any?): Ledger? = rememberLedgerWatch(uid, reloadKey).ledger
 
 /** The debt banner's last line (S7, approved by the couple): a grace month's empty days add no X. */
 internal const val DEBT_WHILE_OWING =
@@ -139,16 +166,23 @@ private val debtMarks = listOf(PencilAsset.DEBT_X1, PencilAsset.DEBT_X2, PencilA
 /**
  * The debtor's card, above the countdown (board Cal-Deuda): what they owe and
  * to whom, the X that opened the debt, where to pay, and what stays closed
- * until the partner taps «Ya me pagó». Nothing when [uid] owes nothing.
+ * until the partner taps «Ya me pagó». Nothing when [uid] owes nothing. Each
+ * X draws on with its [markInk] by place, left to right; null draws it whole.
  */
 @Composable
-fun DebtCard(uid: String, ledger: Ledger, modifier: Modifier = Modifier) {
+fun DebtCard(
+    uid: String,
+    ledger: Ledger,
+    modifier: Modifier = Modifier,
+    markInk: (place: Int) -> MarkInk? = { null },
+) {
     val partnerUid = ledger.partnerOf(uid) ?: return
     if (!ledger.owes(uid)) return
     DebtBanner(
         amount = ledger.amountOwedBy(uid),
         partnerAccount = ledger.payAccounts[partnerUid],
         marks = debtCardMarks(ledger.xCount(uid)),
+        markInk = markInk,
         modifier = modifier,
     )
 }
@@ -157,10 +191,16 @@ fun DebtCard(uid: String, ledger: Ledger, modifier: Modifier = Modifier) {
  * The X of the couple, below the grid: the creditor's "Ya me pagó", both X
  * counts, and the settings (each one's account; the shared amount, read-only,
  * since only the developer sets it, from the console). The debtor's card is
- * [DebtCard], above the countdown.
+ * [DebtCard], above the countdown. A count waits for the new X of its owner
+ * still [landing] on the page, and then fades to its value (x-lapiz §3).
  */
 @Composable
-fun LedgerPanel(uid: String, ledger: Ledger, modifier: Modifier = Modifier) {
+fun LedgerPanel(
+    uid: String,
+    ledger: Ledger,
+    modifier: Modifier = Modifier,
+    landing: (owner: String) -> Int = { 0 },
+) {
     val partnerUid = ledger.partnerOf(uid) ?: return
     var editing by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
@@ -183,7 +223,14 @@ fun LedgerPanel(uid: String, ledger: Ledger, modifier: Modifier = Modifier) {
             }
         }
         Column {
-            XCard(mine = ledger.xCount(uid), theirs = ledger.xCount(partnerUid))
+            val mine = ledger.xCount(uid)
+            val theirs = ledger.xCount(partnerUid)
+            XCard(
+                mine = mine,
+                theirs = theirs,
+                mineShown = countBefore(mine, landing(uid)),
+                theirsShown = countBefore(theirs, landing(partnerUid)),
+            )
             TextButton(onClick = { editing = true }, modifier = Modifier.align(Alignment.End)) { Text("Cuenta y monto") }
         }
         failure?.let { message ->
@@ -228,11 +275,18 @@ fun LedgerPanel(uid: String, ledger: Ledger, modifier: Modifier = Modifier) {
 
 /**
  * "Le debes $X a tu pareja" on a notebook page taped a little askew (board
- * Cal-Deuda): the amount large, the debt's pencil X beside it ([marks]), the
- * account to pay to, and what stays closed meanwhile.
+ * Cal-Deuda): the amount large, the debt's pencil X beside it ([marks], each
+ * drawn on with its [markInk]), the account to pay to, and what stays closed
+ * meanwhile.
  */
 @Composable
-private fun DebtBanner(amount: Long?, partnerAccount: String?, marks: Int, modifier: Modifier) {
+private fun DebtBanner(
+    amount: Long?,
+    partnerAccount: String?,
+    marks: Int,
+    markInk: (place: Int) -> MarkInk?,
+    modifier: Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
     val strong = AlmanacType.notebookLine.copy(fontWeight = FontWeight.Medium)
@@ -259,8 +313,14 @@ private fun DebtBanner(amount: Long?, partnerAccount: String?, marks: Int, modif
                 }
                 if (marks > 0) {
                     Box(modifier = Modifier.padding(top = 14.dp).size(width = 96.dp, height = 40.dp)) {
-                        debtMarks.take(marks).forEach { mark ->
-                            PencilMark(asset = mark, color = colors.primary, modifier = Modifier.matchParentSize())
+                        debtMarks.take(marks).forEachIndexed { place, mark ->
+                            val ink = markInk(place)
+                            PencilMark(
+                                asset = mark,
+                                color = colors.primary,
+                                progress = ink?.let { { stroke -> it.progress(stroke) } } ?: { 1f },
+                                modifier = Modifier.matchParentSize().markInView(ink),
+                            )
                         }
                     }
                 }
