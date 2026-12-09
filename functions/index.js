@@ -15,6 +15,9 @@ import * as logger from 'firebase-functions/logger'
 import { setGlobalOptions } from 'firebase-functions/v2'
 import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore'
 
+// The midnight judge of empty days (answer 29), every hour: see emptyDays.js.
+export { judgeEmptyDays } from './emptyDays.js'
+
 initializeApp()
 // Two people use the app: a few instances are plenty and bound the cost.
 setGlobalOptions({ maxInstances: 5 })

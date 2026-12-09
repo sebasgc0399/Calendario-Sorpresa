@@ -194,8 +194,11 @@ must read every day, while the surprise content stays locked.
   the account where they get paid (Nequi or an account number), and each member
   writes only their own; `debtAmount` is the amount in pesos, set by either
   member. `xCounts` maps each member's uid to their X as a builder, and `debts`
-  maps a member's uid to their open debt (`amount`, the `debtAmount` when it was
-  opened, and `since`). Only the server writes `xCounts` and `debts`, except
+  maps a member's uid to their open debt (`amount` and `since`). The debt opens
+  at the third X with the `debtAmount` of then (null if none was set); the X
+  keep adding while it is open, and every three more add the `debtAmount` of
+  then to it ("se van sumando"). A debt opened without an amount takes the
+  `debtAmount` for every three X once one is set. Only the server writes `xCounts` and `debts`, except
   "Ya me pagó": the creditor removes the partner's debt and sets their X to 0 in
   one write. While a member owes ("no puede armar ni abrir, hasta pagar"), the
   rules deny them the surprise of a day they have not seen yet (no
@@ -208,6 +211,15 @@ must read every day, while the surprise content stays locked.
   has passed on the server clock, or once the day has `emptyAt`; only the
   server sets `emptyAt`, and once a day has unlocked its builder can neither
   move its `unlockAt` nor delete it.
+  The Cloud Function `judgeEmptyDays` (`functions/emptyDays.js`) runs at minute
+  1 of every hour. It looks at the days that unlocked in the last 48 hours, in
+  the calendars whose month is near. A day with no surprise document, without
+  `emptyAt`, and stored before its midnight (so its builder could fill it) is
+  judged in one transaction: it gets `emptyAt`, its builder gets one more X,
+  and every third X opens or grows their debt. Then the recipient gets a push
+  notice ("El día N quedó vacío"), so they do not wait for that day's gift. A
+  day already marked is never judged again, so a second run changes nothing.
+  A calendar without `coupleId` gets `emptyAt` but no X.
 
 - `occasion`: `christmas`, `valentines`, `anniversary` or `birthday`
   (`calendar/Occasions.kt`). A calendar covers the whole month of its
@@ -269,4 +281,10 @@ relies on it to rewrite its test surprises.
 
 ```sh
 firebase deploy --only firestore:rules,storage
+(cd functions && npm ci && npm test)   # the midnight job's day and X-to-debt logic
+firebase deploy --only functions
 ```
+
+Deploy the rules before the midnight job: the job relies on them to refuse a
+surprise after its day's midnight. Once the job runs, the test accounts get X
+for the empty test days: run `npm run seed` before `npm run check:lock`.
