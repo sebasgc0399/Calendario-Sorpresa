@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,6 +65,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -365,6 +367,12 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             marks.play(effect, clock, later, clock.now() + PENCIL_READ_MS)
         }
     }
+    // While the album, the surprise dialog or another window over the page (the
+    // waiting surprise's sheet: each takes the window's focus) covers it, the
+    // new pencil marks hold and stay new (x-lapiz §1, L28). The queue runs on
+    // under the album, whose early return leaves the effect above in place.
+    val pageCovered = albumShown || openDay != null || !LocalWindowInfo.current.isWindowFocused
+    SideEffect { marks.covered = pageCovered }
     val touch = rememberCoroutineScope()
 
     if (albumShown) {

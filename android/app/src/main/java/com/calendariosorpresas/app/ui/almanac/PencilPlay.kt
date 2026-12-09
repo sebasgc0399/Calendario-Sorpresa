@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -33,9 +34,12 @@ class MotionClock private constructor(private val startNanos: Long, private val 
 
     /** Waits until [ms] after t = 0. */
     suspend fun until(ms: Long) {
-        val wait = scaledMillis(ms, scale) - realMs()
+        val wait = realMsUntil(ms)
         if (wait > 0) delay(wait)
     }
+
+    /** Real ms from now until [ms] after t = 0; 0 once it has passed. */
+    fun realMsUntil(ms: Long): Long = (scaledMillis(ms, scale) - realMs()).coerceAtLeast(0L)
 
     companion object {
         /** t = 0 is now, under the calling coroutine's animator duration scale. */
@@ -56,8 +60,11 @@ class MarkInk(val draw: PencilDraw, drawn: Boolean) {
 
     private val time = Animatable(if (drawn) 1f else 0f)
 
-    /** Whether the mark has been in view, or scrolled past (the off-screen trigger). */
+    /** Whether the mark is on screen (the off-screen trigger), followed until its first stroke. */
     internal var reached by mutableStateOf(false)
+
+    /** Whether its first stroke has begun: from then on it is seen, wherever it goes. */
+    internal var started = false
 
     /** Stroke [stroke]'s progress now. Read it while drawing, so the motion only redraws. */
     fun progress(stroke: Int): Float = draw.progress(time.value * draw.durationMs, stroke)
@@ -73,15 +80,18 @@ class MarkInk(val draw: PencilDraw, drawn: Boolean) {
     }
 }
 
-/** Tells [ink] when its mark comes into view, or is scrolled past; nothing for a still mark. */
+/**
+ * Tells [ink] whether its mark is on screen ([markOnScreen]), as it scrolls in
+ * and out, until its first stroke; nothing for a still mark.
+ */
 fun Modifier.markInView(ink: MarkInk?): Modifier =
     if (ink == null || ink.startedDrawn) {
         this
     } else {
         onGloballyPositioned { coordinates ->
-            if (!ink.reached) {
+            if (!ink.started) {
                 val center = coordinates.positionInRoot().y + coordinates.size.height / 2f
-                ink.reached = markReached(center, coordinates.findRootCoordinates().size.height.toFloat())
+                ink.reached = markOnScreen(center, coordinates.findRootCoordinates().size.height.toFloat())
             }
         }
     }
@@ -99,6 +109,13 @@ class MarkQueue(private val person: String, private val seen: PencilSeen, val an
     private val queued = HashSet<String>()
     private val newMarks = mutableStateListOf<PendingMark>()
     private val unlanded = mutableStateListOf<String>()
+
+    /**
+     * Whether something covers the page (the album, a dialog, the waiting
+     * window; x-lapiz §1): the new marks hold, and each one's read delay starts
+     * over once the page is back. A mark already drawing finishes.
+     */
+    var covered by mutableStateOf(false)
 
     /** [mark]'s ink: still once [person] has seen it, or with animations off; to draw otherwise. */
     fun ink(mark: PendingMark): MarkInk =
@@ -139,13 +156,22 @@ class MarkQueue(private val person: String, private val seen: PencilSeen, val an
     }
 
     /**
-     * Draws [mark] in its [slot], once it has been in view for the read delay.
-     * It is seen from its first stroke: leaving mid-draw keeps it seen, leaving
-     * before keeps it new, and a mark that never came into view stays new.
+     * Draws [mark] in its [slot], once it has been on screen, with the page
+     * uncovered, for the whole read delay: covered or off screen before then,
+     * it waits again and its read delay starts over. It is seen from its first
+     * stroke: leaving mid-draw keeps it seen, leaving before keeps it new, and
+     * a mark that never came into view stays new.
      */
     private suspend fun drawWhenInView(clock: MotionClock, mark: PendingMark, ink: MarkInk, slot: Long) {
-        snapshotFlow { ink.reached }.first { it }
-        clock.until(drawStart(slot, clock.now()))
+        while (true) {
+            snapshotFlow { ink.reached && !covered }.first { it }
+            val start = drawStart(slot, clock.now())
+            val interrupted = withTimeoutOrNull(clock.realMsUntil(start)) {
+                snapshotFlow { !ink.reached || covered }.first { it }
+            }
+            if (interrupted == null) break
+        }
+        ink.started = true
         if (mark.stored) seen.markSeen(person, mark.id)
         ink.drawOn()
     }

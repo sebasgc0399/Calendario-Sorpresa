@@ -67,10 +67,12 @@ class PencilQueueTest {
     }
 
     @Test
-    fun `a mark is in view once its middle is above the screen's bottom, or scrolled past`() {
-        assertTrue(markReached(centerY = 700f, viewportBottom = 800f))
-        assertTrue(markReached(centerY = -300f, viewportBottom = 800f))
-        assertFalse(markReached(centerY = 820f, viewportBottom = 800f))
+    fun `a mark is on screen while its middle is between the screen's top and bottom`() {
+        assertTrue(markOnScreen(centerY = 700f, viewportBottom = 800f))
+        assertTrue(markOnScreen(centerY = 0f, viewportBottom = 800f))
+        assertFalse(markOnScreen(centerY = 820f, viewportBottom = 800f))
+        // Flung past, above the screen, it is off screen again: it never draws up there (A2).
+        assertFalse(markOnScreen(centerY = -300f, viewportBottom = 800f))
     }
 
     @Test

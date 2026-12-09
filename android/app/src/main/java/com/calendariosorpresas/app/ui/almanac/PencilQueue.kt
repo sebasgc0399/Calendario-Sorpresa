@@ -72,10 +72,11 @@ fun queueSchedule(marks: Collection<PendingMark>, first: Long): List<Pair<Pendin
 fun drawStart(scheduled: Long, inViewAt: Long): Long = maxOf(scheduled, inViewAt + PENCIL_READ_MS)
 
 /**
- * Whether a mark counts as in view: its middle ([centerY]) above the
- * screen's bottom. A mark scrolled past, above the screen, counts too.
+ * Whether a mark is on screen: its middle ([centerY]) between the screen's top
+ * and its bottom. A mark flung past, above the screen, is off it again, so it
+ * never draws up there (L28: it draws once it is seen).
  */
-fun markReached(centerY: Float, viewportBottom: Float): Boolean = centerY < viewportBottom
+fun markOnScreen(centerY: Float, viewportBottom: Float): Boolean = centerY >= 0f && centerY < viewportBottom
 
 /**
  * The «Las X» count while [landing] new X of it are still to land: the count
