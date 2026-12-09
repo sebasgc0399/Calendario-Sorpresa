@@ -19,7 +19,7 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug`, `:app:testD
 
 | ID | Specs | Route | Status | Commit / evidence |
 |---|---|---|---|---|
-| T1 | S2, S5, S7, S8 | delegated (writer B; three parallel fronts) | done; rules deploy and `check:lock` pending the user's OK | `5e2183f` (rules + `check-lock.mjs`), `2b78445` (roulette and message), `eed48da` (seen mark and reactions); `assembleDebug` green at `2b78445` and `eed48da`; `node --check scripts/check-lock.mjs` OK (L3) |
+| T1 | S2, S5, S7, S8 | delegated (writer B; three parallel fronts) | done; rules deploy and `check:lock` pending the user's OK | `5e2183f` (rules + `check-lock.mjs`), `2b78445` (roulette and message), `eed48da` (seen mark and reactions); `assembleDebug` green at `2b78445` and `eed48da`; `node --check scripts/check-lock.mjs` OK (L3); verifier advisories: `2e3f872` (rules + `check-lock.mjs` + README), `6f68550` (app), `assembleDebug` green (L4) |
 | T2 | S2, S3, S4, S7 | delegated (writer B) | open | |
 | T3 | S6 | delegated (writer B) | open; needs the user's secret and a deploy OK | |
 
@@ -48,3 +48,13 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug`, `:app:testD
   - Commits split by work unit: rules alone, then the builder's draw and message, then the seen mark and reactions.
   - Checks: `./gradlew :app:assembleDebug` BUILD SUCCESSFUL at `2b78445` and at `eed48da`; `node --check scripts/check-lock.mjs` OK. Not run: the rules compile only on deploy, and `npm run check:lock` needs the user's OK; `npm run lint` was not run (no `node_modules` in this worktree).
   - Next: the user's OK for `firebase deploy --only firestore:rules` and `npm run check:lock`. The roulette appears only for a day with no surprise: with today's grid (days from Firestore) and the seed (24 filled days), it is reachable once front A's full-month grid lands.
+- **L4** (2026-12-08) The independent verifier found no blockers (S2, S5, S7, S8 met; the lock intact). The parent merged `main` (`74d57f6`): front A's call site now passes `isSpecialDay = specialDayOn(open.day.date) != null`, and `check-lock.mjs` keeps only days with a surprise. Writer B applied the verifier's single advisory batch:
+  - 1, `size()` unit: allowed probes 200 `ñ` (200 code points, 200 UTF-16 units, 400 bytes), 100 grinning-face emoji (100, 200, 400) and the family emoji (7, 11, 25). All three pass the app's own checks (measured with `node`), so none contradicts the app; if the rules count UTF-8 bytes, all three fail.
+  - 2, `markSeen`: a transaction (server read, retried on a concurrent create); a PERMISSION_DENIED re-reads the stored mark from the server, so the picker shows the stored document. Offline, the mark is not written and the picker stays hidden.
+  - 3, identity: the builder sends the same 100-character text the recipient was just allowed, expecting a denial; it also tries a create on an unlocked day without a mark (SKIP if none is left).
+  - 4, locked day: `day N has no seen mark before its date` must pass before the denied create.
+  - 5, maximum: a 200-character text is allowed and is the last write, so the reaction ends the same on every run.
+  - 6, create on every run: the recipient marks the first unlocked day with a surprise and no mark; SKIP only when every unlocked day has one. Reactions stay on the first unlocked day.
+  - 7, type: `update` refuses a changed stored type (`!('type' in resource.data) || request.resource.data.type == resource.data.type`). It sits on update only because `resource` is null on create. Checked writers: the seed always writes `'message'`, only on its seeded days; the draw transaction writes a type only when none is stored; text saves keep the type. Probe: the builder may write a surprise's own type again, never another one. Delete stays allowed to the builder (unchanged), so delete-and-redraw is still possible outside the app.
+  - 8, counter: shows code points (the minimum's unit) through `reactionTextLength`; when emoji pass the 200 UTF-16 units with 200 code points or fewer, the field explains it.
+  - Checks: `node --check scripts/check-lock.mjs` OK; `./gradlew :app:assembleDebug` BUILD SUCCESSFUL at `6f68550`. Not run: rules compile and `npm run check:lock` (cloud, need the user's OK).
