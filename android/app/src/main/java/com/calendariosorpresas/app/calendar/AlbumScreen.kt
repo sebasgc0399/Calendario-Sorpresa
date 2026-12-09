@@ -2,6 +2,7 @@ package com.calendariosorpresas.app.calendar
 
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -120,8 +122,9 @@ private val DialogTornEdge = GenericShape { size, _ ->
  * [owesDebt]: the user has an open debt, which keeps the days they never opened
  * closed here too (`firestore.rules`).
  *
- * An open month lies over the list, which stays composed under it: the month's
- * root takes the modifier where the album's flip (Video Studio) will go.
+ * An open month lies over the list, which stays composed and still under it:
+ * the month is a sheet hinged at the top edge ([AlbumFlip]) that comes down
+ * when opened and lifts away by its arrow, the back button or a predictive back.
  */
 @Composable
 internal fun AlbumScreen(
@@ -131,25 +134,32 @@ internal fun AlbumScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    val selected = entries.firstOrNull { it.calendar.id == selectedId }
+    val scope = rememberCoroutineScope()
+    val flip = rememberSaveable(saver = AlbumFlip.saver(scope)) { AlbumFlip(initialId = null, scope = scope) }
+    val selected = entries.firstOrNull { it.calendar.id == flip.openId }
     Box(modifier = modifier.fillMaxSize()) {
         BackHandler(enabled = selected == null, onBack = onClose)
         AlbumList(
             entries = entries,
-            onOpen = { selectedId = it.calendar.id },
+            onOpen = { flip.open(it.calendar.id) },
             onClose = onClose,
             covered = selected != null,
             modifier = Modifier.fillMaxSize(),
         )
         if (selected != null) {
-            BackHandler { selectedId = null }
+            // Composed after the album's own back, so it gets the back first.
+            PredictiveBackHandler { progress -> flip.followBack(progress) }
+            CalendarioTheme {
+                FlipShadow(theta = { flip.angle.value }, color = LocalPalette.current.almanac.shadow, modifier = Modifier.fillMaxSize())
+            }
             AlbumMonth(
                 entry = selected,
                 now = now,
                 owesDebt = owesDebt,
-                onBack = { selectedId = null },
-                modifier = Modifier.fillMaxSize(),
+                onBack = { flip.leave() },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .flipSheet { flip.angle.value },
             )
         }
     }
@@ -283,7 +293,8 @@ private fun AlbumCard(entry: AlbumEntry, onOpen: () -> Unit, covered: Boolean, m
             .background(tones.notebook, CardShape)
             .clip(CardShape)
             .focusProperties { canFocus = !covered }
-            .clickable(role = SemanticsRole.Button, onClick = onOpen)
+            // While a month lies over the list, even lifting away, the list takes no tap.
+            .clickable(enabled = !covered, role = SemanticsRole.Button, onClick = onOpen)
             .padding(start = 14.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
     ) {
         MonthSheet(calendar)
