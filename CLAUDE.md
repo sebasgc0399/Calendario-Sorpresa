@@ -237,6 +237,30 @@ The user chooses the stack: propose changes, never make them on your own.
   (its builder for points 1 and 3, either one for point 4) and caps requests
   per user per day. Measure the two models on a real 5-ideas request before
   tuning speed.
+
+  Sexual content, added 2026-12-09. The user: "sobre cosas eroticas o subidas
+  de tono, o sexuales no se, tambien, para evitar respuestas de antropic
+  diciendo algo que no se que no responda lo que se necesite sino que empiece
+  a responder como a responder otra cosa"; then "Sí, agrégalo así al plan".
+  Anthropic's Usage Policy (in force since 2026-12-08) forbids "Engage in
+  erotic chats" and "Depict or request sexual intercourse or sex acts";
+  romance and flirting are not in it. Removing the words would change the
+  meaning, so explicit text is not sent at all. Three layers, in every
+  function that sends text (the message being answered in point 4, the
+  builder's hints in points 1 and 3):
+  1. Before the call: a list of explicit Spanish words and emojis. A message
+     that matches is not sent to Anthropic; a hint that matches is left out
+     of the call.
+  2. In the call: the prompt allows romance and playful flirting. For a
+     sexual message the model returns only a skip flag, in a fixed JSON
+     format, never an explanation.
+  3. After the call: a skip flag, `stop_reason: "refusal"`, or a suggestion
+     that sounds like an assistant ("lo siento", "no puedo", "como IA") is
+     discarded.
+  When a layer stops point 4, the person sees no suggestions and writes their
+  own: the fixed lines read oddly after such a message. Points 1 and 3 fall
+  back as they already do (the fixed lines, the error line). Nobody ever sees
+  a lecture. The list misses innuendo; layers 2 and 3 cover it.
 - No emulators: development, the seed and the lock check run against the cloud
   project.
 - Build: Android Studio 2026.1 is installed with its JDK 21 (`jbr`) and the
