@@ -1,7 +1,9 @@
 package com.calendariosorpresas.app.calendar
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 
 /** What the grid reads from a day document. */
 data class StoredDay(val id: String, val unlockAt: Instant)
@@ -13,24 +15,37 @@ fun Calendar.month(): YearMonth = YearMonth.from(targetDate.atZone(timeZone))
 fun dayId(number: Int): String = number.toString().padStart(2, '0')
 
 /**
+ * The moment [date] opens: local midnight in [zone] ("a las 12 de la noche").
+ * On a day that starts with a daylight saving jump, the first valid time.
+ */
+fun opensAt(date: LocalDate, zone: ZoneId): Instant = date.atStartOfDay(zone).toInstant()
+
+/**
+ * Every date of [month], 28 to 31, with the moment it opens in [zone]: what a
+ * new calendar stores as each day's `unlockAt`, the value the lock relies on.
+ */
+fun monthOpenings(month: YearMonth, zone: ZoneId): List<Pair<LocalDate, Instant>> =
+    (1..month.lengthOfMonth()).map { day ->
+        val date = month.atDay(day)
+        date to opensAt(date, zone)
+    }
+
+/**
  * Every day of the calendar's month, 28 to 31, keyed by its day number in
  * [stored]. A day without a day document still shows: it opens, for display
  * only, at local midnight of its date in the calendar's zone. The real lock is
  * the surprise's `unlockAt`, checked by `firestore.rules` with the server clock.
  */
-fun monthDays(calendar: Calendar, stored: Map<Int, StoredDay>): List<CalendarDay> {
-    val month = calendar.month()
-    return (1..month.lengthOfMonth()).map { number ->
-        val date = month.atDay(number)
-        val day = stored[number]
+fun monthDays(calendar: Calendar, stored: Map<Int, StoredDay>): List<CalendarDay> =
+    monthOpenings(calendar.month(), calendar.timeZone).map { (date, opens) ->
+        val day = stored[date.dayOfMonth]
         CalendarDay(
-            id = day?.id ?: dayId(number),
-            number = number,
+            id = day?.id ?: dayId(date.dayOfMonth),
+            number = date.dayOfMonth,
             date = date,
-            unlockAt = day?.unlockAt ?: date.atStartOfDay(calendar.timeZone).toInstant(),
+            unlockAt = day?.unlockAt ?: opens,
         )
     }
-}
 
 /** Empty cells before day 1 in a week that starts on Monday. */
 fun leadingBlanks(month: YearMonth): Int = month.atDay(1).dayOfWeek.value - 1
