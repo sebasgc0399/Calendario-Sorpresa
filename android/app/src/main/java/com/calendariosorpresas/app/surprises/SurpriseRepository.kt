@@ -56,8 +56,16 @@ sealed interface SurpriseResult {
 private fun calendarRef(calendarId: String): DocumentReference =
     FirebaseFirestore.getInstance().collection("calendars").document(calendarId)
 
-private fun surpriseRef(calendarId: String, dayId: String): DocumentReference =
+/** `calendars/{calendarId}/surprises/{dayId}`: the surprise behind a day. */
+internal fun surpriseRef(calendarId: String, dayId: String): DocumentReference =
     calendarRef(calendarId).collection("surprises").document(dayId)
+
+/**
+ * A surprise's stored `type` field, [raw] as Firestore returns it: the type
+ * whose [SurpriseType.id] it is, or null when it is absent, unknown or not text.
+ * Read raw, not with `getString`, so a stray value cannot throw.
+ */
+internal fun storedSurpriseType(raw: Any?): SurpriseType? = (raw as? String)?.let(SurpriseType::fromId)
 
 /**
  * Reads the surprise behind a day. The server decides whether the day is
@@ -74,25 +82,33 @@ suspend fun fetchSurprise(calendarId: String, dayId: String): SurpriseResult {
         throw e
     }
     if (!snapshot.exists()) return SurpriseResult.Empty
-    val type = SurpriseType.fromId(snapshot.getString("type"))
-    val media = (snapshot.get("media") as? Map<*, *>)?.let { media ->
+    return SurpriseResult.Ready(storedSurprise(snapshot.data.orEmpty()))
+}
+
+/**
+ * A surprise document's fields, [data] as Firestore returns them, as the app
+ * reads them: what [fetchSurprise] shows, and what [Surprise.isFilled] judges for
+ * the calendar's fill states. Every field is read raw, so a stray value reads as
+ * absent instead of throwing.
+ */
+internal fun storedSurprise(data: Map<String, Any?>): Surprise {
+    val type = storedSurpriseType(data["type"])
+    val media = (data["media"] as? Map<*, *>)?.let { media ->
         val path = media["path"] as? String
         val contentType = media["contentType"] as? String
         if (path != null && contentType != null) SurpriseMedia(path, contentType) else null
     }
-    val photos = (snapshot.get("photos") as? List<*>).orEmpty().filterIsInstance<String>()
-    return SurpriseResult.Ready(
-        Surprise(
-            type = type,
-            title = snapshot.getString("title").orEmpty(),
-            body = snapshot.getString("body").orEmpty(),
-            media = media.takeIf { type != SurpriseType.PHOTO },
-            // A photo surprise saved before `photos` existed names its one photo in `media`.
-            photos = photos.ifEmpty { listOfNotNull(media?.takeIf { type == SurpriseType.PHOTO }?.path) },
-            redeemedAt = snapshot.getTimestamp("redeemedAt")?.toInstant(),
-            expiresAt = snapshot.getTimestamp("expiresAt")?.toInstant(),
-            dueAt = snapshot.getTimestamp("dueAt")?.toInstant(),
-        ),
+    val photos = (data["photos"] as? List<*>).orEmpty().filterIsInstance<String>()
+    return Surprise(
+        type = type,
+        title = (data["title"] as? String).orEmpty(),
+        body = (data["body"] as? String).orEmpty(),
+        media = media.takeIf { type != SurpriseType.PHOTO },
+        // A photo surprise saved before `photos` existed names its one photo in `media`.
+        photos = photos.ifEmpty { listOfNotNull(media?.takeIf { type == SurpriseType.PHOTO }?.path) },
+        redeemedAt = (data["redeemedAt"] as? Timestamp)?.toInstant(),
+        expiresAt = (data["expiresAt"] as? Timestamp)?.toInstant(),
+        dueAt = (data["dueAt"] as? Timestamp)?.toInstant(),
     )
 }
 

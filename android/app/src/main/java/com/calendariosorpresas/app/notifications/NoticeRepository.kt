@@ -4,6 +4,7 @@ import com.calendariosorpresas.app.calendar.Calendar
 import com.calendariosorpresas.app.calendar.loadMonth
 import com.calendariosorpresas.app.calendar.loadUserCalendars
 import com.calendariosorpresas.app.calendar.month
+import com.calendariosorpresas.app.surprises.storedSurprise
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -13,25 +14,34 @@ import java.time.Instant
 import java.time.ZoneId
 
 /**
- * The ids of the days of [calendarId] that already hold a surprise. Only the
- * builder may read them all: the rules let the recipient read a surprise only
- * once its day has opened.
+ * The ids of the days of [calendarId] whose surprise is complete
+ * ([filledDayIds]). Only the builder may read them all: the rules let the
+ * recipient read a surprise only once its day has opened.
  *
  * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when
  * Firestore fails.
  */
 suspend fun loadFilledDayIds(calendarId: String): Set<String> =
-    FirebaseFirestore.getInstance()
-        .collection("calendars").document(calendarId).collection("surprises")
-        .get()
-        .await()
-        .documents
-        .map { it.id }
-        .toSet()
+    filledDayIds(
+        FirebaseFirestore.getInstance()
+            .collection("calendars").document(calendarId).collection("surprises")
+            .get()
+            .await()
+            .documents
+            .associate { it.id to it.data },
+    )
+
+/**
+ * The day ids among [surprises] (each day's stored surprise data) whose surprise
+ * is complete, by the app's rule ([com.calendariosorpresas.app.surprises.Surprise.isFilled]):
+ * a day the roulette only drew, with nothing inside yet, still needs filling.
+ */
+internal fun filledDayIds(surprises: Map<String, Map<String, Any?>?>): Set<String> =
+    surprises.filterValues { it != null && storedSurprise(it).isFilled }.keys
 
 /**
  * How many days of the builder's [calendar] open after [now] and still have
- * no surprise.
+ * no complete surprise.
  *
  * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when
  * Firestore fails.
