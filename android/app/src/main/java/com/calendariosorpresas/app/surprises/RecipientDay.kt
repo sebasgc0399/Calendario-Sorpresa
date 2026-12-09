@@ -180,19 +180,33 @@ private fun ReactionPicker(current: Reaction?, send: suspend (Reaction) -> Unit)
                 onClick = { submit(Reaction.Emoji(otherEmoji)) },
             ) { Text("Enviar") }
         }
+        // The counter uses the minimum's unit (an emoji counts once). The maximum
+        // counts UTF-16 units, where many emoji take two or more, so that case
+        // gets its own message instead of a count under 200 beside a disabled button.
+        val reply = text.trim()
+        val count = reactionTextLength(reply)
+        val tooLong = reply.length > REACTION_TEXT_MAX
         // No truncation while typing: cutting at 200 could split an emoji in half.
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
             label = { Text("O escribe una respuesta") },
-            supportingText = { Text("${text.trim().length} / $REACTION_TEXT_MAX (mínimo $REACTION_TEXT_MIN)") },
-            isError = text.trim().length > REACTION_TEXT_MAX,
+            supportingText = {
+                Text(
+                    if (tooLong && count <= REACTION_TEXT_MAX) {
+                        "Demasiado larga: algunos emoji ocupan más de un carácter."
+                    } else {
+                        "$count / $REACTION_TEXT_MAX (mínimo $REACTION_TEXT_MIN)"
+                    },
+                )
+            },
+            isError = tooLong,
             minLines = 3,
             modifier = Modifier.fillMaxWidth(),
         )
         Button(
-            enabled = idle && isValidReactionText(text.trim()),
-            onClick = { submit(Reaction.Text(text.trim())) },
+            enabled = idle && isValidReactionText(reply),
+            onClick = { submit(Reaction.Text(reply)) },
         ) { Text("Enviar respuesta") }
         when (status) {
             SendStatus.Sent -> Text(
