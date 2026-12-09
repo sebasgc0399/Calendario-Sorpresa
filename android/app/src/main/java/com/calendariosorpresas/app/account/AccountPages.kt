@@ -32,8 +32,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.auth.SignOut
 import com.calendariosorpresas.app.auth.drawn
@@ -230,44 +228,15 @@ internal fun NoticesPage(sound: MidnightSound, onBack: () -> Unit) {
 @Composable
 internal fun SignOutDialog(signOut: SignOut, onCancel: () -> Unit) {
     val busy = signOut.signingOut
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(4.dp)
-    Dialog(
-        onDismissRequest = { if (!busy) onCancel() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Column(
+    PaperDialog(title = SIGN_OUT_TITLE, text = SIGN_OUT_TEXT, onDismissRequest = { if (!busy) onCancel() }) {
+        AlmanacButton(
+            text = signOutLabel(busy),
+            onClick = signOut::start,
+            enabled = !busy,
             modifier = Modifier
-                .padding(horizontal = 32.dp)
-                .fillMaxWidth()
-                .shadow(18.dp, shape)
-                .clip(shape)
-                .background(colors.background),
-        ) {
-            PaperTop(height = 12, handle = false)
-            Column(Modifier.padding(start = 22.dp, top = 16.dp, end = 22.dp, bottom = 20.dp)) {
-                Text(
-                    text = SIGN_OUT_TITLE,
-                    style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 26.sp),
-                    color = colors.onBackground,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Text(
-                    text = SIGN_OUT_TEXT,
-                    style = pageTextStyle(),
-                    color = colors.onBackground,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-                AlmanacButton(
-                    text = signOutLabel(busy),
-                    onClick = signOut::start,
-                    enabled = !busy,
-                    modifier = Modifier
-                        .padding(top = 20.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
-                PlainButton("Cancelar", onClick = onCancel, enabled = !busy, modifier = Modifier.padding(top = 10.dp))
-            }
-        }
+                .padding(top = 20.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        PlainButton("Cancelar", onClick = onCancel, enabled = !busy, modifier = Modifier.padding(top = 10.dp))
     }
 }

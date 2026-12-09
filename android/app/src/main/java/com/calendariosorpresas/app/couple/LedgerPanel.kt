@@ -4,19 +4,24 @@ import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -49,6 +54,9 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.calendariosorpresas.app.account.AlmanacButton
+import com.calendariosorpresas.app.account.PaperDialog
+import com.calendariosorpresas.app.account.PlainButton
 import com.calendariosorpresas.app.ui.almanac.MarkInk
 import com.calendariosorpresas.app.ui.almanac.NotebookCard
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
@@ -275,15 +283,71 @@ fun DebtCard(
     )
 }
 
+/** Both X counts in one line, the person's first (boards Cuenta-Cobro and Cuenta-Hoja). */
+internal fun xTally(mine: Long, theirs: Long): String = "X: tú $mine · tu pareja $theirs"
+
 /**
- * The X of the couple, below the grid: the creditor's "Ya me pagó", both X
- * counts, and the settings (each one's account; the shared amount, read-only,
- * since only the developer sets it, from the console). The debtor's card is
- * [DebtCard], above the countdown. A count waits for the new X of its owner
- * still [landing] on the page, and then fades to its value (x-lapiz §3).
+ * The creditor's card (board Cuenta-Cobro), above the grid as [DebtCard] is
+ * for the debtor: what the partner owes, their X up to the third, both X
+ * counts and «Ya me pagó», which asks first (board Cuenta-YaPago) and then
+ * clears the partner's debt and X. Nothing while the partner owes nothing,
+ * except a failed «Ya me pagó», which stays said. Keep the call in place while
+ * the couple is shown: the write and its failure outlive the card, which
+ * leaves as soon as the phone writes the payment, before the server answers.
+ */
+@Composable
+fun CreditCard(uid: String, ledger: Ledger, modifier: Modifier = Modifier) {
+    val partnerUid = ledger.partnerOf(uid) ?: return
+    val paid = remember { PaidFlow() }
+    val scope = rememberCoroutineScope()
+    val owed = ledger.owes(partnerUid)
+    val amount = ledger.amountOwedBy(partnerUid)
+
+    if (owed || paid.failure != null) {
+        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (owed) {
+                CreditBanner(
+                    amount = amount,
+                    tally = xTally(mine = ledger.xCount(uid), theirs = ledger.xCount(partnerUid)),
+                    marks = debtCardMarks(ledger.xCount(partnerUid)),
+                    canPay = paid.canAsk,
+                    onPaid = paid::ask,
+                )
+            }
+            paid.failure?.let { message ->
+                Text(
+                    text = message,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        }
+    }
+
+    if (paid.confirming) {
+        PaperDialog(title = PAID_TITLE, text = paidQuestionText(amount), onDismissRequest = paid::cancel) {
+            AlmanacButton(
+                text = "Sí, ya me pagó",
+                onClick = { paid.confirm(scope) { clearDebtOf(ledger.coupleId, partnerUid) } },
+                modifier = Modifier.padding(top = 20.dp),
+            )
+            PlainButton("Cancelar", onClick = paid::cancel, modifier = Modifier.padding(top = 10.dp))
+        }
+    }
+}
+
+/**
+ * The X of the couple, below the grid: both X counts and «Cuenta y monto»
+ * (each one's account; the shared amount, read-only, since only the developer
+ * sets it, from the console), and, while [credit], the creditor's card
+ * ([CreditCard]) above them. The debtor's card is [DebtCard], above the
+ * countdown. A count waits for the new X of its
+ * owner still [landing] on the page, and then fades to its value (x-lapiz §3).
  * [beside]: a card that sits to the left of «Las X», each half the width and
  * as tall as the other, «Las X» with one line per member (board Cal-Armo: the
- * builder's «Por llenar»); without it «Las X» takes the whole width.
+ * builder's «Por llenar»); without it «Las X» takes the whole width. [credit]:
+ * false when the page shows [CreditCard] itself, above the grid as on board
+ * Cuenta-Cobro.
  */
 @Composable
 fun LedgerPanel(
@@ -292,25 +356,13 @@ fun LedgerPanel(
     modifier: Modifier = Modifier,
     landing: (owner: String) -> Int = { 0 },
     beside: (@Composable (Modifier) -> Unit)? = null,
+    credit: Boolean = true,
 ) {
     val partnerUid = ledger.partnerOf(uid) ?: return
     var editing by remember { mutableStateOf(false) }
-    val paid = remember { PaidFlow() }
-    val scope = rememberCoroutineScope()
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (ledger.owes(partnerUid)) {
-            NotebookCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = owedToYouText(ledger.amountOwedBy(partnerUid)),
-                        style = AlmanacType.notebookLine,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(onClick = paid::ask, enabled = paid.canAsk) { Text("Ya me pagó") }
-                }
-            }
-        }
+        if (credit) CreditCard(uid = uid, ledger = ledger)
         Column {
             val mine = ledger.xCount(uid)
             val theirs = ledger.xCount(partnerUid)
@@ -340,28 +392,8 @@ fun LedgerPanel(
             }
             TextButton(onClick = { editing = true }, modifier = Modifier.align(Alignment.End)) { Text("Cuenta y monto") }
         }
-        paid.failure?.let { message ->
-            Text(
-                text = message,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
     }
 
-    if (paid.confirming) {
-        AlertDialog(
-            onDismissRequest = paid::cancel,
-            title = { Text(PAID_TITLE) },
-            text = { Text(paidQuestionText(ledger.amountOwedBy(partnerUid))) },
-            confirmButton = {
-                TextButton(onClick = {
-                    paid.confirm(scope) { clearDebtOf(ledger.coupleId, partnerUid) }
-                }) { Text("Sí, ya me pagó") }
-            },
-            dismissButton = { TextButton(onClick = paid::cancel) { Text("Cancelar") } },
-        )
-    }
     if (editing) {
         LedgerSettingsDialog(uid = uid, ledger = ledger, onDone = { editing = false })
     }
@@ -445,16 +477,94 @@ private fun DebtBanner(
             )
             Text(text = DEBT_WHILE_OWING, style = AlmanacType.notebookLine.copy(fontSize = 12.sp), color = palette.muted)
         }
-        // The tape that holds the page.
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = (-9).dp)
-                .graphicsLayer { rotationZ = 2f }
-                .size(width = 64.dp, height = 18.dp)
-                .shadow(1.dp, RectangleShape)
-                .background(palette.locked.copy(alpha = 0.85f)),
-        )
+        NotebookTape()
+    }
+}
+
+/** The tape that holds a notebook page to the sheet (boards Cal-Deuda, Cuenta-Cobro and Cuenta-Monto). */
+@Composable
+internal fun BoxScope.NotebookTape() {
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .offset(y = (-9).dp)
+            .graphicsLayer { rotationZ = 2f }
+            .size(width = 64.dp, height = 18.dp)
+            .shadow(1.dp, RectangleShape)
+            .background(LocalPalette.current.locked.copy(alpha = 0.85f)),
+    )
+}
+
+/**
+ * "Tu pareja te debe" on a notebook page taped a little askew (board
+ * Cuenta-Cobro): the [amount] large, the partner's X up to the third
+ * ([marks]), whole, beside it, the [tally] of both X and «Ya me pagó», held
+ * while a payment is being written ([canPay]).
+ */
+@Composable
+private fun CreditBanner(amount: Long?, tally: String, marks: Int, canPay: Boolean, onPaid: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val palette = LocalPalette.current
+    val strong = AlmanacType.notebookLine.copy(fontWeight = FontWeight.Medium)
+    Box(modifier = Modifier.fillMaxWidth().graphicsLayer { rotationZ = -0.6f }) {
+        NotebookCard {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clearAndSetSemantics { contentDescription = owedToYouText(amount) },
+                ) {
+                    if (amount == null) {
+                        Text(text = owedToYouText(null), style = strong)
+                    } else {
+                        Text(text = "Tu pareja te debe", style = strong)
+                        BasicText(
+                            text = formatPesos(amount),
+                            style = DebtAmount.copy(color = colors.primary),
+                            maxLines = 1,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = DebtAmount.fontSize),
+                        )
+                    }
+                }
+                if (marks > 0) {
+                    Box(modifier = Modifier.padding(top = 14.dp).size(width = 96.dp, height = 40.dp)) {
+                        debtMarks.take(marks).forEach { mark ->
+                            PencilMark(asset = mark, color = colors.primary, modifier = Modifier.matchParentSize())
+                        }
+                    }
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(top = 6.dp),
+            ) {
+                Text(
+                    text = tally,
+                    style = AlmanacType.notebookLine.copy(fontSize = 13.sp),
+                    color = palette.muted,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = onPaid,
+                    enabled = canPay,
+                    shape = RoundedCornerShape(6.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary,
+                        // Busy rather than unavailable: the same colors, a little faded.
+                        disabledContainerColor = colors.primary.copy(alpha = 0.7f),
+                        disabledContentColor = colors.onPrimary,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    modifier = Modifier.heightIn(min = 44.dp),
+                ) {
+                    Text(text = "Ya me pagó", style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 19.sp))
+                }
+            }
+        }
+        NotebookTape()
     }
 }
 

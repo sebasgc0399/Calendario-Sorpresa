@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,10 +27,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -39,6 +42,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 
@@ -228,6 +233,50 @@ internal fun PlainButton(text: String, onClick: () -> Unit, modifier: Modifier =
             .heightIn(min = 48.dp),
     ) {
         Text(text = text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
+    }
+}
+
+/**
+ * A question on a sheet of paper over the page (boards Cuenta-Salir and
+ * Cuenta-YaPago): the almanac's band and torn edge on top, the [title], the
+ * [text], then its [buttons], each the full width. [onDismissRequest] runs on
+ * a tap outside it and on the system's back.
+ */
+@Composable
+internal fun PaperDialog(
+    title: String,
+    text: String,
+    onDismissRequest: () -> Unit,
+    buttons: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(4.dp)
+    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 32.dp)
+                .fillMaxWidth()
+                .shadow(18.dp, shape)
+                .clip(shape)
+                .background(colors.background),
+        ) {
+            PaperTop(height = 12, handle = false)
+            Column(Modifier.padding(start = 22.dp, top = 16.dp, end = 22.dp, bottom = 20.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 26.sp),
+                    color = colors.onBackground,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    text = text,
+                    style = pageTextStyle(),
+                    color = colors.onBackground,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+                buttons()
+            }
+        }
     }
 }
 
