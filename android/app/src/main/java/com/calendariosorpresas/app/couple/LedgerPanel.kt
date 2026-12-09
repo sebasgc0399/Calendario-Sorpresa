@@ -60,6 +60,8 @@ import com.calendariosorpresas.app.ui.theme.AlfaSlabOne
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.time.Instant
@@ -67,7 +69,9 @@ import java.time.LocalDate
 import java.util.Locale
 
 private const val TAG = "LedgerPanel"
-private const val SAVE_FAILED = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."
+
+/** A ledger write that failed: Firestore, the connection or the rules. */
+internal const val SAVE_FAILED = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."
 
 private val pesos = NumberFormat.getIntegerInstance(Locale.forLanguageTag("es-CO"))
 
@@ -80,7 +84,88 @@ private fun owedText(amount: Long?): String =
 private const val NO_PARTNER_ACCOUNT = "Tu pareja aún no anotó su cuenta para recibir el pago."
 
 // The amount is not set in the app ("no lo pondré yo", answer 43), so nobody is told to set it here.
-private const val NO_AMOUNT = "Todavía no hay un monto definido."
+internal const val NO_AMOUNT = "Todavía no hay un monto definido."
+
+/** «Cuenta y monto»'s problem when a saved account is erased: it stays unless the user cancels. */
+internal const val ACCOUNT_BLANK = "Escribe tu cuenta, o cancela para dejarla como está."
+
+/** What «Guardar» in «Cuenta y monto» does with the account typed. */
+internal sealed interface SettingsStep {
+    /** Nothing to write: the settings close. */
+    data object Close : SettingsStep
+
+    /** [account] is written ([saveLedgerSettings]); the settings close once it is saved. */
+    data class Write(val account: String) : SettingsStep
+
+    /** The settings stay open and say why ([message]). */
+    data class Problem(val message: String) : SettingsStep
+}
+
+/**
+ * «Guardar» with the account [typed] and the one [saved]: an erased saved
+ * account is a problem; a blank one, or the same once trimmed, writes nothing;
+ * anything else is written trimmed.
+ */
+internal fun settingsStep(typed: String, saved: String): SettingsStep = when {
+    typed.isBlank() && saved.isNotEmpty() -> SettingsStep.Problem(ACCOUNT_BLANK)
+    else -> typed.trim().takeIf { it.isNotEmpty() && it != saved }?.let(SettingsStep::Write) ?: SettingsStep.Close
+}
+
+/** The creditor's card: what the partner owes, or, with no amount set, that it is the third X's. */
+internal fun owedToYouText(amount: Long?): String =
+    amount?.let { "Tu pareja te debe ${formatPesos(it)}." } ?: "Tu pareja te debe el monto de la tercera X."
+
+/** «Ya me pagó»'s question (board Cuenta-YaPago). */
+internal const val PAID_TITLE = "¿Tu pareja ya te pagó?"
+
+/** What confirming «Ya me pagó» means: the [amount] received, and the partner's X back to zero. */
+internal fun paidQuestionText(amount: Long?): String =
+    "Confirma solo si ya recibiste ${amount?.let(::formatPesos) ?: "el monto"}. " +
+        "Sus X vuelven a cero y puede volver a armar y abrir días."
+
+/**
+ * «Ya me pagó»: the creditor asks ([ask]), the question shows while
+ * [confirming], and confirming clears the partner's debt. While the write runs
+ * ([clearing]) the button takes no second tap; a failed write leaves [failure].
+ */
+@Stable
+internal class PaidFlow {
+    var confirming by mutableStateOf(false)
+        private set
+    var clearing by mutableStateOf(false)
+        private set
+    var failure by mutableStateOf<String?>(null)
+        private set
+
+    /** Whether «Ya me pagó» takes a tap: not while the last confirmation is being written. */
+    val canAsk: Boolean get() = !clearing
+
+    fun ask() {
+        confirming = true
+    }
+
+    fun cancel() {
+        confirming = false
+    }
+
+    /**
+     * Closes the question and runs [clear] in [scope]: it writes the payment
+     * and tells whether it was saved. The states change at once, before the
+     * write starts, so a second tap finds the button held.
+     */
+    fun confirm(scope: CoroutineScope, clear: suspend () -> Boolean): Job {
+        confirming = false
+        clearing = true
+        failure = null
+        return scope.launch {
+            try {
+                if (!clear()) failure = SAVE_FAILED
+            } finally {
+                clearing = false
+            }
+        }
+    }
+}
 
 /**
  * Why a member who owes cannot build ("no puede armar ni abrir, hasta pagar",
@@ -210,9 +295,7 @@ fun LedgerPanel(
 ) {
     val partnerUid = ledger.partnerOf(uid) ?: return
     var editing by remember { mutableStateOf(false) }
-    var confirming by remember { mutableStateOf(false) }
-    var clearing by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    val paid = remember { PaidFlow() }
     val scope = rememberCoroutineScope()
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -220,12 +303,11 @@ fun LedgerPanel(
             NotebookCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = ledger.amountOwedBy(partnerUid)?.let { "Tu pareja te debe ${formatPesos(it)}." }
-                            ?: "Tu pareja te debe el monto de la tercera X.",
+                        text = owedToYouText(ledger.amountOwedBy(partnerUid)),
                         style = AlmanacType.notebookLine,
                         modifier = Modifier.weight(1f),
                     )
-                    Button(onClick = { confirming = true }, enabled = !clearing) { Text("Ya me pagó") }
+                    Button(onClick = paid::ask, enabled = paid.canAsk) { Text("Ya me pagó") }
                 }
             }
         }
@@ -258,7 +340,7 @@ fun LedgerPanel(
             }
             TextButton(onClick = { editing = true }, modifier = Modifier.align(Alignment.End)) { Text("Cuenta y monto") }
         }
-        failure?.let { message ->
+        paid.failure?.let { message ->
             Text(
                 text = message,
                 color = MaterialTheme.colorScheme.error,
@@ -267,36 +349,33 @@ fun LedgerPanel(
         }
     }
 
-    if (confirming) {
-        val amount = ledger.amountOwedBy(partnerUid)?.let(::formatPesos) ?: "el monto"
+    if (paid.confirming) {
         AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text("¿Tu pareja ya te pagó?") },
-            text = { Text("Confirma solo si ya recibiste $amount. Sus X vuelven a cero y puede volver a armar y abrir días.") },
+            onDismissRequest = paid::cancel,
+            title = { Text(PAID_TITLE) },
+            text = { Text(paidQuestionText(ledger.amountOwedBy(partnerUid))) },
             confirmButton = {
                 TextButton(onClick = {
-                    confirming = false
-                    clearing = true
-                    failure = null
-                    scope.launch {
-                        try {
-                            clearPartnerDebt(ledger.coupleId, partnerUid)
-                        } catch (e: FirebaseFirestoreException) {
-                            Log.w(TAG, "Could not clear the partner's debt", e)
-                            failure = SAVE_FAILED
-                        } finally {
-                            clearing = false
-                        }
-                    }
+                    paid.confirm(scope) { clearDebtOf(ledger.coupleId, partnerUid) }
                 }) { Text("Sí, ya me pagó") }
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancelar") } },
+            dismissButton = { TextButton(onClick = paid::cancel) { Text("Cancelar") } },
         )
     }
     if (editing) {
         LedgerSettingsDialog(uid = uid, ledger = ledger, onDone = { editing = false })
     }
 }
+
+/** «Ya me pagó»'s write ([clearPartnerDebt]): whether it was saved. */
+private suspend fun clearDebtOf(coupleId: String, partnerUid: String): Boolean =
+    try {
+        clearPartnerDebt(coupleId, partnerUid)
+        true
+    } catch (e: FirebaseFirestoreException) {
+        Log.w(TAG, "Could not clear the partner's debt", e)
+        false
+    }
 
 /**
  * "Le debes $X a tu pareja" on a notebook page taped a little askew (board
@@ -400,18 +479,16 @@ private fun LedgerSettingsDialog(uid: String, ledger: Ledger, onDone: () -> Unit
     val scope = rememberCoroutineScope()
 
     fun save() {
-        val newAccount = account.trim().takeIf { it.isNotEmpty() && it != savedAccount }
-        problem = if (account.isBlank() && savedAccount.isNotEmpty()) {
-            "Escribe tu cuenta, o cancela para dejarla como está."
-        } else {
-            null
+        val step = settingsStep(typed = account, saved = savedAccount)
+        problem = (step as? SettingsStep.Problem)?.message
+        if (step !is SettingsStep.Write) {
+            if (step == SettingsStep.Close) onDone()
+            return
         }
-        if (problem != null) return
-        if (newAccount == null) return onDone()
         saving = true
         scope.launch {
             try {
-                saveLedgerSettings(ledger.coupleId, uid, newAccount)
+                saveLedgerSettings(ledger.coupleId, uid, step.account)
                 onDone()
             } catch (e: FirebaseFirestoreException) {
                 Log.w(TAG, "Could not save the ledger settings", e)
