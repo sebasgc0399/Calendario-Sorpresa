@@ -320,7 +320,7 @@ private fun SeenSurprise(
     onRedeemed: (Instant) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SurpriseContent(surprise)
+        SurpriseContent(surprise, showsType = false, dayNumber = dayId.toIntOrNull())
         // The phone's clock only hides the button: the rules refuse an expired voucher, or one
         // whose month has ended (answer 61), on the server clock.
         val now = Instant.now()
