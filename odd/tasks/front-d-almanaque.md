@@ -20,15 +20,15 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
 
 | ID | Specs | Route | Status | Commit / evidence |
 |---|---|---|---|---|
-| T1 | S3, S4, S5, S6 | inline, writer D (this worktree) | done, verified | 349ae14, fixes in L5's commit; L3, L5 |
-| T2 | S1, S2, S8 (63) | inline, writer D | open | |
+| T1 | S3, S4, S5, S6 | inline, writer D (this worktree) | done, verified | 349ae14 and ffcabc5; L3, L5, L7 |
+| T2 | S1, S2, S8 (63) | inline, writer D | done | L8 |
 | T3 | S7 | split (L4): the `LedgerPanel` texts go in T4 (writer D); `StoredDay`'s `grace` and the album's text go in T9 (the parent) | open | |
 | T4 | S1, S2, S7 | inline, writer D, after T2 | open | |
 | T5 | S1, S2, S8 (63) | inline, writer D, after T4 | open | |
-| T6 | S1, S2, S8 (62) | the parent's writers, worktree `calendario-sorpresas-b`, after T2 | open | |
-| T7 | S1, S2 | the parent's writers, worktree `calendario-sorpresas-b` | open | |
+| T6 | S1, S2, S8 (62) | the parent's writers, after T2 | open | |
+| T7 | S1, S2 | the parent's writer, worktree `calendario-sorpresas-b`, branch `feat/almanaque-entrar` from e7c627f | open | |
 | T8 | S1, S2 | inline, writer D, after T5 | open | |
-| T9 | S1, S2, S7, S8 (57) | the parent's writers, worktree `calendario-sorpresas-b` | open | |
+| T9 | S1, S2, S7, S8 (57) | the parent's writer, worktree `calendario-sorpresas-d`, branch `feat/almanaque-album` from e7c627f | open | |
 
 - **T1** The foundation: Alfa Slab One and Roboto in `res/font` with their licences; the type scale on `MaterialTheme`; the almanac's tones on every palette, with a contrast test; the shared almanac sheet (band, rings, torn edge, the sheet) and the «Las X» notebook card; the calendar's countdown on the sheet, and only the month's (S5). Files: `res/font/`, `assets/licenses/`, `ui/theme/`, `ui/almanac/` (new), `calendar/CalendarScreen.kt` (`CalendarInfo`), `calendar/Occasions.kt`, `couple/LedgerPanel.kt` (the X row).
 - **T2** The pencil and the haptics, shared by most screens: the kit's pencil marks as assets (`scripts/export-pencil.mjs`), one pencil drawing routine with `PathMeasure` (the batch's curve, complete at "Quitar animaciones"), the motion helpers (scaled delay, animators enabled), the haptics helper with its fallbacks per API level, and the per-person "seen" store on the device. New files under `ui/almanac/` and `assets/pencil/`. The eraser is not in T2: only «Otras ideas» uses it (front B), and the specs give none for «Ya me pagó» (L5).
@@ -63,3 +63,11 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - After the fixes: `./gradlew :app:assembleDebug :app:testDebugUnitTest`: BUILD SUCCESSFUL, 45 tests, 0 failures.
   - The eraser leaves T2: only «Otras ideas» uses it (front B's T3), and no spec gives an eraser for «Ya me pagó» (x-lapiz only says to prune the erased X).
 - **L6** (2026-12-09) The user, relayed by the parent, on the three grace texts of S7, verbatim: «Déjalo así».
+- **L7** (2026-12-09) main merged into `feat/almanaque` as e7c627f (22487cf, which holds the grace mark 9d96163); no conflicts; `./gradlew :app:assembleDebug :app:testDebugUnitTest`: BUILD SUCCESSFUL, 49 tests, 0 failures. T1 on screen (debug build of e7c627f on `emulator-5554`, cached data; the emulator had no network): the band with its rings and «ALMANAQUE 2026», the torn edge, «Faltan», «15», «días para / Navidad», «Jueves 24 de diciembre», and the «Las X» notebook with each line on a rule. The parent's routes, verbatim: "T7 (Entrar-*) is in worktree b, on branch feat/almanaque-entrar." "T9 (Album-*, StoredDay grace, the album's grace text) is in a NEW worktree, D:/Project/calendario-sorpresas-d, on branch feat/almanaque-album." "T9 adds `grace: Boolean = false` to StoredDay, beside emptyAt, and reads it in CalendarRepository." The parent's decision for 57, pending the user: "in the album, a grace day shows no ✕ and no owner, only the approved text, since it cost no X. If your T4 grid draws the empty day's X, a grace day probably shouldn't get one either." T4 waits for that answer.
+- **L8** (2026-12-09) T2 done.
+  - Pencil marks: `scripts/export-pencil.mjs` exports the kit's marks (`AK.pencil.exportShape`, the options from x-lapiz, ritual, sorpresa and the index) into `assets/pencil` (grid_x, debt_x1-3, box_x, circle, circle11, underline; about 120 KB). `ui/almanac/PencilShape.kt` reads them; `ui/almanac/Pencil.kt` draws them on with `PathMeasure.getSegment` (`PencilPen`, `PencilMark`), each mark read once per process.
+  - Motion: `ui/almanac/Motion.kt` (`PencilEasing`, `scaledDelay`, `scaledMillis`, `animatorsEnabled`).
+  - Haptics: `ui/almanac/Haptics.kt` (`Haptic`, `hapticConstant` with the specs' fallbacks: CONFIRM is VIRTUAL_KEY below 30, VIRTUAL_KEY_RELEASE nothing on 26, the threshold CONTEXT_CLICK and CLOCK_TICK below 34; `SegmentTicker` for the roulette: SEGMENT_TICK and SEGMENT_FREQUENT_TICK from 34, the platform's CLOCK_TICK at least 50 ms apart below it; `rememberHaptics`).
+  - Seen store: `ui/almanac/PencilSeen.kt`, one string set per person in SharedPreferences (the author asked only "guardado en el dispositivo por persona"; the app has no DataStore). `MarkIds`: `cuadricula/<calendar>/<date>`, `deuda/<date>`, `casilla/<who>/<date>`. x-lapiz writes the grid's id two ways (`cuadricula/<date>` in its Conventions, `cuadricula/<calendar>/<date>` in its Compose mapping); the calendar is kept, since both members' calendars of a month share their dates.
+  - The kit's stroke `length` is the smooth path's, before the pencil's noise moves the points, so a test cannot compare it with the baked polyline; the test checks the resampling's point count instead (`ceil(length / 0.35) + 1`).
+  - RED: `compileDebugUnitTestKotlin` failed on `hapticConstant`, `Haptic` and the rest. GREEN: HapticsTest 6/6, MotionTest 2/2, PencilSeenTest 5/5, PencilShapeTest 4/4. `./gradlew :app:assembleDebug :app:testDebugUnitTest`: BUILD SUCCESSFUL, 66 tests, 0 failures. Nothing calls these pieces yet: T4 draws the first marks and checks them on screen.
