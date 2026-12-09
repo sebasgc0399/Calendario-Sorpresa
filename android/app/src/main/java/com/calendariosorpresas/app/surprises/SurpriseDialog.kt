@@ -12,13 +12,15 @@ import java.time.Instant
 
 /**
  * The window of one day. The builder spins the roulette (or picks the type on
- * a special day), fills the surprise and sees whether it was seen; the
- * recipient opens it, which marks it seen, and reacts.
+ * a special day), fills the surprise (text, or a photo, video or audio) and
+ * sees whether it was seen; after that, the builder may redeem a voucher and
+ * sees a challenge's proof. The recipient opens the surprise, which marks it
+ * seen, reacts, and sends the proof of a challenge.
  *
  * [dayId] is the two-digit day number ("01".."31"); [unlockAt] is the day's
  * opening time, stored with a new surprise so the lock matches the grid.
- * [isBuilder] only picks the view: `firestore.rules` decides what each one
- * may read and write.
+ * [isBuilder] only picks the view: `firestore.rules` and `storage.rules`
+ * decide what each one may read and write.
  */
 @Composable
 fun SurpriseDialog(
