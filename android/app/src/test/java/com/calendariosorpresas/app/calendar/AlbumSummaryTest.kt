@@ -60,6 +60,23 @@ class AlbumSummaryTest {
     }
 
     @Test
+    fun aMonthWithASurpriseItCouldNotReadHasNoSummary() {
+        // A member who owes reads only the days they opened: a count of those would pass for the month's.
+        val days = (1..3).map { day(it) }
+        val partial = DayFillReading(mapOf("01" to DayFill(SurpriseType.MESSAGE, filled = true)), complete = false)
+        assertEquals(emptyList<AlbumTally>(), monthTallies(days, daysFailed = false, reading = partial))
+    }
+
+    @Test
+    fun aMonthIsCountedOnlyOnceItsDaysAndEverySurpriseWereRead() {
+        val days = listOf(day(1), day(2, empty = true))
+        val complete = DayFillReading(mapOf("01" to DayFill(SurpriseType.PHOTO, filled = true)), complete = true)
+        assertEquals(emptyList<AlbumTally>(), monthTallies(days, daysFailed = true, reading = complete))
+        assertEquals(emptyList<AlbumTally>(), monthTallies(days, daysFailed = false, reading = null))
+        assertEquals(listOf("1 foto", "1 vacío"), spoken(monthTallies(days, daysFailed = false, reading = complete)))
+    }
+
+    @Test
     fun oneOfAKindIsSingular() {
         assertEquals(
             listOf("mensaje", "foto", "vídeo", "vale", "audio", "reto", "vacío"),

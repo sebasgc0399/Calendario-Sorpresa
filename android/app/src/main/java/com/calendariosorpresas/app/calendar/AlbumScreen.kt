@@ -368,8 +368,9 @@ private fun MonthSheet(calendar: Calendar) {
  * grid, every day open, the days left empty crossed when they cost an X, then
  * «Lo que guardó …». The days' types ([loadDayFills]) load once the grid shows,
  * which never waits for them: a day whose type could not be read has no glyph
- * and counts nowhere. The summary waits for them, and is left out when the
- * days themselves could not be read, since it could not count the empty ones.
+ * and counts nowhere. The summary waits for them, and is left out when any
+ * count would be partial ([monthTallies]): the days themselves could not be
+ * read, or a surprise could not, as for a member who owes their partner.
  */
 @Composable
 private fun AlbumMonth(
@@ -392,10 +393,11 @@ private fun AlbumMonth(
     }
     // Null while the types load. An empty day holds no surprise, so it is not read.
     // The album shows only the type: every day it holds has ended, filled or not.
-    val types by produceState<Map<String, SurpriseType>?>(null, calendar.id, month) {
+    val reading by produceState<DayFillReading?>(null, calendar.id, month) {
         val days = month?.days ?: return@produceState
-        value = loadDayFills(calendar.id, days.filter { it.emptyAt == null }.map { it.id }).mapValues { it.value.type }
+        value = loadDayFillReading(calendar.id, days.filter { it.emptyAt == null }.map { it.id })
     }
+    val types = remember(reading) { reading?.fills?.mapValues { it.value.type }.orEmpty() }
 
     CalendarioTheme(paletteId = calendar.palette) {
         val colors = MaterialTheme.colorScheme
@@ -438,10 +440,10 @@ private fun AlbumMonth(
                                 now = now,
                                 onDayClick = { openDay = it },
                                 modifier = Modifier.padding(top = 8.dp),
-                                types = types.orEmpty(),
+                                types = types,
                             )
-                            val tallies = types?.takeUnless { loaded.failed }?.let { albumTallies(loaded.days, it) }
-                            if (!tallies.isNullOrEmpty()) {
+                            val tallies = monthTallies(loaded.days, daysFailed = loaded.failed, reading = reading)
+                            if (tallies.isNotEmpty()) {
                                 AlbumSummary(calendar.month(), tallies, Modifier.padding(top = 26.dp))
                             }
                             if (loaded.failed) LoadNotice(Modifier.padding(top = 24.dp))

@@ -180,13 +180,26 @@ private const val DAY_FILL_READS = 6
  * exists and its `unlockAt` has passed on the server's clock, and, while they owe
  * their partner, only a day they have opened (`opens/{dayId}`). A day with no
  * surprise, with a type the app does not know, or whose read fails or is denied
- * is absent from the map: a missing day never fails the caller, and the caller
- * cannot tell a failed read from a day with no surprise.
+ * is absent from the map: a missing day never fails the caller, and the map
+ * cannot tell a failed read from a day with no surprise ([loadDayFillReading] can).
  *
  * The reads run concurrently, at most [DAY_FILL_READS] at a time. Never throws,
  * except [kotlinx.coroutines.CancellationException] when the caller is cancelled.
  */
 suspend fun loadDayFills(calendarId: String, dayIds: Collection<String>): Map<String, DayFill> =
+    loadDayFillReading(calendarId, dayIds).fills
+
+/**
+ * What [loadDayFills] read: each day's [fills], and whether every read went
+ * through ([complete]). A reading is partial when a read failed or was denied:
+ * offline, or a member who owes their partner, who may read only the days they
+ * opened. A day with no surprise, or one whose type the app does not know, still
+ * leaves it complete. A count over the whole month needs a complete reading.
+ */
+data class DayFillReading(val fills: Map<String, DayFill>, val complete: Boolean)
+
+/** [loadDayFills], also saying whether the reading is [DayFillReading.complete]. */
+suspend fun loadDayFillReading(calendarId: String, dayIds: Collection<String>): DayFillReading =
     readDayFills(
         dayIds,
         maxConcurrent = DAY_FILL_READS,
@@ -202,17 +215,18 @@ suspend fun loadDayFills(calendarId: String, dayIds: Collection<String>): Map<St
 /**
  * [loadDayFills]' rule, apart from Firestore: [readSurprise] returns a day's raw
  * stored surprise (null when there is none), at most [maxConcurrent] at a time; a
- * read that throws goes to [onFailure] and leaves its day out, as does a surprise
- * [dayFill] gives no state.
+ * read that throws goes to [onFailure], leaves its day out and makes the reading
+ * partial; a surprise [dayFill] gives no state only leaves its day out.
  */
 internal suspend fun readDayFills(
     dayIds: Collection<String>,
     maxConcurrent: Int,
     onFailure: (dayId: String, error: Exception) -> Unit,
     readSurprise: suspend (dayId: String) -> Map<String, Any?>?,
-): Map<String, DayFill> = coroutineScope {
+): DayFillReading = coroutineScope {
     val permits = Semaphore(maxConcurrent)
-    dayIds.distinct()
+    // Each day's fill, null when it has none; the whole entry is null when its read failed.
+    val reads = dayIds.distinct()
         .map { dayId ->
             async {
                 val data = try {
@@ -222,14 +236,16 @@ internal suspend fun readDayFills(
                     // Firestore task included, leaves this one day out.
                     currentCoroutineContext().ensureActive()
                     onFailure(dayId, e)
-                    null
+                    return@async null
                 }
-                dayFill(data)?.let { dayId to it }
+                dayId to dayFill(data)
             }
         }
         .awaitAll()
-        .filterNotNull()
-        .toMap()
+    DayFillReading(
+        fills = reads.mapNotNull { read -> read?.second?.let { read.first to it } }.toMap(),
+        complete = reads.none { it == null },
+    )
 }
 
 /**

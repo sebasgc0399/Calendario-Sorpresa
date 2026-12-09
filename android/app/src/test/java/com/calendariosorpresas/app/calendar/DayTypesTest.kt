@@ -5,6 +5,7 @@ import com.calendariosorpresas.app.surprises.storedSurpriseType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,21 +42,22 @@ class DayTypesTest {
             "02" to drawn("photo"),
             "08" to drawn("challenge"),
         )
-        val fills = readDayFills(stored.keys, maxConcurrent = 4, onFailure = ignoreFailures) { stored[it] }
+        val reading = readDayFills(stored.keys, maxConcurrent = 4, onFailure = ignoreFailures) { stored[it] }
         assertEquals(
             mapOf(
                 "01" to DayFill(SurpriseType.MESSAGE, filled = true),
                 "02" to DayFill(SurpriseType.PHOTO, filled = false),
                 "08" to DayFill(SurpriseType.CHALLENGE, filled = false),
             ),
-            fills,
+            reading.fills,
         )
+        assertTrue(reading.complete)
     }
 
     @Test
     fun aDayWhoseReadFailsOrHoldsNoKnownTypeIsLeftOut() = runBlocking {
         val failed = mutableListOf<String>()
-        val fills = readDayFills(
+        val reading = readDayFills(
             listOf("01", "02", "03", "04"),
             maxConcurrent = 4,
             onFailure = { dayId, _ -> failed += dayId },
@@ -69,8 +71,30 @@ class DayTypesTest {
                 else -> drawn("voucher")
             }
         }
-        assertEquals(mapOf("04" to DayFill(SurpriseType.VOUCHER, filled = false)), fills)
+        assertEquals(mapOf("04" to DayFill(SurpriseType.VOUCHER, filled = false)), reading.fills)
         assertEquals(listOf("01"), failed)
+        // A day it could not read makes the reading partial; one with no surprise does not.
+        assertFalse(reading.complete)
+    }
+
+    @Test
+    fun aReadingWithNoFailedReadIsCompleteEvenWithDaysLeftOut() = runBlocking {
+        val reading = readDayFills(listOf("01", "02"), maxConcurrent = 4, onFailure = ignoreFailures) { dayId ->
+            if (dayId == "01") null else drawn("letter")
+        }
+        assertTrue(reading.fills.isEmpty())
+        assertTrue(reading.complete)
+    }
+
+    @Test
+    fun aDayAskedForTwiceIsReadOnce() = runBlocking {
+        val reads = mutableListOf<String>()
+        val reading = readDayFills(listOf("01", "02", "01"), maxConcurrent = 4, onFailure = ignoreFailures) { dayId ->
+            reads += dayId
+            drawn("audio")
+        }
+        assertEquals(listOf("01", "02"), reads.sorted())
+        assertEquals(setOf("01", "02"), reading.fills.keys)
     }
 
     @Test
@@ -78,7 +102,7 @@ class DayTypesTest {
         var running = 0
         var most = 0
         val ids = (1..20).map(::dayId)
-        val fills = readDayFills(ids, maxConcurrent = 4, onFailure = ignoreFailures) {
+        val reading = readDayFills(ids, maxConcurrent = 4, onFailure = ignoreFailures) {
             running++
             most = maxOf(most, running)
             delay(5)
@@ -86,14 +110,15 @@ class DayTypesTest {
             drawn("message")
         }
         assertEquals(4, most)
-        assertEquals(ids.toSet(), fills.keys)
+        assertEquals(ids.toSet(), reading.fills.keys)
     }
 
     @Test
     fun noDayMeansNoRead() = runBlocking {
         var reads = 0
-        val fills = readDayFills(emptyList(), maxConcurrent = 4, onFailure = ignoreFailures) { reads++; drawn("message") }
-        assertTrue(fills.isEmpty())
+        val reading = readDayFills(emptyList(), maxConcurrent = 4, onFailure = ignoreFailures) { reads++; drawn("message") }
+        assertTrue(reading.fills.isEmpty())
+        assertTrue(reading.complete)
         assertEquals(0, reads)
     }
 }

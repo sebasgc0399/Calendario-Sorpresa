@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,6 +53,19 @@ internal fun albumTallies(days: List<CalendarDay>, types: Map<String, SurpriseTy
     return (SurpriseType.entries.map { AlbumTally(it, held[it] ?: 0) } + AlbumTally(null, empty))
         .filter { it.count > 0 }
 }
+
+/**
+ * The month's tallies for «Lo que guardó …», or none when its count would be
+ * partial and pass for the month's: while the surprises load ([reading] null),
+ * when the days failed to load ([daysFailed]), or when a surprise could not be
+ * read ([DayFillReading.complete]), as for a member who owes their partner.
+ */
+internal fun monthTallies(days: List<CalendarDay>, daysFailed: Boolean, reading: DayFillReading?): List<AlbumTally> =
+    if (reading == null || daysFailed || !reading.complete) {
+        emptyList()
+    } else {
+        albumTallies(days, reading.fills.mapValues { it.value.type })
+    }
 
 /** The kind's name for a tally of [count] ("mensajes", "1 foto"); null [type] is the empty days ("vacíos"). */
 internal fun tallyLabel(type: SurpriseType?, count: Int): String {
@@ -132,10 +146,15 @@ private fun TallyItem(tally: AlbumTally, modifier: Modifier = Modifier) {
                 // The board's ✕ here is twice the grid's stroke on a 14 dp box: the kit's heavier X.
                 PencilMark(PencilAsset.BOX_X, color = colors.primary, modifier = glyph)
             }
+            // The board's 13 sp fits a 412 dp screen; on a narrower one «mensajes» shrinks
+            // a little rather than splitting mid-word.
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 13.sp),
                 color = colors.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 0.5.sp),
             )
         }
     }
