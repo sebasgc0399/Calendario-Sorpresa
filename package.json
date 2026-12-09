@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "lint": "oxlint scripts",
+    "lint": "oxlint scripts functions",
     "seed": "node scripts/seed.mjs",
     "check:lock": "node scripts/check-lock.mjs"
   },

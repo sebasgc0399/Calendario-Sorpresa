@@ -51,6 +51,14 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
+    // Push notices from the Cloud Functions ("seen" and reactions, front C).
+    implementation(libs.firebase.messaging)
+    implementation(libs.firebase.storage)
+    // Playback of a surprise's video or audio, and video compression before upload.
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.transformer)
+    implementation(libs.androidx.media3.effect)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)

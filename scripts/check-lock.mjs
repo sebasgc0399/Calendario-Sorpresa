@@ -1,14 +1,17 @@
 // Checks the security rules against the cloud Firestore with the test accounts:
 // the date lock, the "seen" mark and the reactions, the surprise type, pairing,
-// that clients cannot write the X or the debts, and that a builder can create a
-// calendar only for their partner. Run `npm run seed` first. Exits with 1 if
-// any check fails. The recipient's payment account stays on the test couple.
+// that clients cannot write the X or the debts, that a builder can create a
+// calendar only for their partner, and that only its owner reads and writes
+// users/{uid}. Run `npm run seed` first. Exits with 1 if any check fails. The
+// recipient's payment account stays on the test couple.
 // The lock, mark, reaction and type writes stay on the test calendar: each run
 // marks one more unlocked day seen (until every unlocked day has a mark),
 // rewrites the reaction of the first unlocked day and always ends it with the
-// same 200-character text, and rewrites the type of the first surprise with the
-// type it already has. The pairing and creation checks write a few documents
-// and delete them at the end.
+// same 200-character text, and rewrites the type of a surprise not yet seen with
+// the type it already has. The pairing and creation checks write a few documents
+// and delete them at the end. The push ID checks write back the IDs they read
+// from the recipient's users/{uid}. The Storage section at the end only reads:
+// the test photos the seed put in Storage follow the same lock.
 import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
 import {
@@ -27,17 +30,24 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore'
+import { getBytes, getDownloadURL, getStorage, ref as storageRef } from 'firebase/storage'
 import {
   TEST_CALENDAR_ID,
   TEST_COUPLE_ID,
   TEST_LAST_SURPRISE_DAY,
+  TEST_PHOTO_DAYS,
   firebaseConfig,
   signInAs,
+  storageBucket,
+  testPhotoPath,
 } from './cloud.mjs'
 
 const app = initializeApp(firebaseConfig())
 const auth = getAuth(app)
 const db = getFirestore(app)
+// Resolved before any check, so a missing FIREBASE_STORAGE_BUCKET stops the run
+// before the first PASS or FAIL line.
+const storage = getStorage(app, storageBucket())
 const calendarPath = `calendars/${TEST_CALENDAR_ID}`
 const couplePath = `couples/${TEST_COUPLE_ID}`
 const results = []
@@ -73,6 +83,22 @@ async function deleteIfAllowed(ref) {
     await deleteDoc(ref)
   } catch (error) {
     if (error.code !== 'permission-denied' && error.code !== 'not-found') throw error
+  }
+}
+
+const userRef = (uid) => doc(db, 'users', uid)
+
+// Records whether the signed-in user may read their own users/{uid}, and
+// returns the push IDs (fcmIds) stored there so a later write can put them back.
+async function readOwnPushIds(label) {
+  try {
+    const snapshot = await getDoc(userRef(auth.currentUser.uid))
+    results.push({ label, ok: true })
+    return snapshot.data()?.fcmIds ?? []
+  } catch (error) {
+    if (error.code !== 'permission-denied') throw error
+    results.push({ label, ok: false })
+    return []
   }
 }
 
@@ -189,8 +215,29 @@ await expectWrite(
   'denied',
 )
 
-// As the test builder: the lock, who may write the mark, the type, invitations.
+// Push IDs: only the owner reads and writes users/{uid}. The denied writes go
+// first and the allowed one last: if a denial ever let a write through, the last
+// write still restores the IDs the app registered.
+const recipientPushIds = await readOwnPushIds('the recipient reads its own push IDs')
+const elevenPushIds = Array.from({ length: 11 }, (_, index) => `check-lock-${index}`)
+await expectWrite('the recipient cannot store 11 push IDs', () => setDoc(userRef(recipientUid), { fcmIds: elevenPushIds }), 'denied')
+await expectWrite(
+  'the recipient cannot add another field to its user document',
+  () => setDoc(userRef(recipientUid), { other: true }, { merge: true }),
+  'denied',
+)
+await expectWrite('the recipient writes back its own push IDs', () => setDoc(userRef(recipientUid), { fcmIds: recipientPushIds }), 'allowed')
+
+// As the test builder: the lock, who may write the mark, the type, invitations,
+// and someone else's push IDs.
 const builderUid = await signInAs(auth, 'TEST_BUILDER')
+// The same document and value the recipient was just allowed: only the identity differs.
+await expectRead("the builder cannot read the recipient's push IDs", `users/${recipientUid}`, 'denied')
+await expectWrite(
+  "the builder cannot write the recipient's push IDs",
+  () => setDoc(userRef(recipientUid), { fcmIds: recipientPushIds }),
+  'denied',
+)
 if (lockedDay) {
   await expectRead(`the builder opens day ${lockedDay.data().number} before its date`, `${calendarPath}/surprises/${lockedDay.id}`, 'allowed')
 }
@@ -209,14 +256,30 @@ if (openDay) {
     skipped.push('the builder marks a day seen: no unlocked day without a mark is left to try')
   }
 }
-const typedDay = withSurprise[0]
+// "Lo que sale es ley": the stored type can be written again, never changed. The
+// day must not be seen, or the freeze below would deny the change on its own:
+// the locked day (checked above to have no mark), else an unlocked day still
+// without one.
+const typedDay = lockedDay ?? unmarked.find((day) => day !== seenDay)
 if (typedDay) {
-  // "Lo que sale es ley": the stored type can be written again, never changed.
   const number = typedDay.data().number
   const stored = (await getDoc(surpriseRef(typedDay))).data()?.type
   const other = stored === 'photo' ? 'video' : 'photo'
-  await expectWrite(`the builder rewrites day ${number} with its own type (${stored})`, () => updateDoc(surpriseRef(typedDay), { type: stored }), 'allowed')
-  await expectWrite(`the builder cannot change the type of day ${number} to ${other}`, () => updateDoc(surpriseRef(typedDay), { type: other }), 'denied')
+  await expectWrite(`the builder rewrites day ${number}, not seen, with its own type (${stored})`, () => updateDoc(surpriseRef(typedDay), { type: stored }), 'allowed')
+  await expectWrite(`the builder cannot change the type of day ${number}, not seen, to ${other}`, () => updateDoc(surpriseRef(typedDay), { type: other }), 'denied')
+} else {
+  skipped.push('the surprise type: no day without a seen mark is left to try')
+}
+// Once the recipient has seen a surprise, the builder may only redeem it.
+if (openDay && (await hasMark(openDay))) {
+  const number = openDay.data().number
+  await expectWrite(
+    `the builder cannot change the title of day ${number}, already seen`,
+    () => updateDoc(surpriseRef(openDay), { title: 'Cambiado por check:lock' }),
+    'denied',
+  )
+} else if (openDay) {
+  skipped.push(`the freeze of a seen surprise: day ${openDay.data().number} has no seen mark`)
 }
 
 // Pairing: an invitation to an address no account can prove, so nobody can
@@ -293,6 +356,42 @@ try {
   await signInAs(auth, 'TEST_BUILDER')
   await deleteIfAllowed(pending)
   await deleteIfAllowed(forged)
+}
+
+// Storage: a day's files follow the same lock (storage.rules). The seed puts a
+// test photo behind TEST_PHOTO_DAYS; this section only reads.
+async function expectDownload(label, download, expected) {
+  try {
+    await download()
+    results.push({ label, ok: expected === 'allowed' })
+  } catch (error) {
+    const denied = error.code === 'storage/unauthorized'
+    results.push({ label: denied ? label : `${label} (${error.code})`, ok: denied && expected === 'denied' })
+  }
+}
+
+// As the test recipient: the open photo, and the locked one with both ways the app reads a file.
+await signInAs(auth, 'TEST_RECIPIENT')
+const photoDays = []
+for (const number of TEST_PHOTO_DAYS) {
+  const day = await getDoc(doc(db, calendarPath, 'days', String(number).padStart(2, '0')))
+  photoDays.push({ number, photo: storageRef(storage, testPhotoPath(number)), locked: day.data().unlockAt.toMillis() > Date.now() })
+}
+const openPhoto = photoDays.find((day) => !day.locked)
+const lockedPhoto = photoDays.find((day) => day.locked)
+if (openPhoto) {
+  await expectDownload(`the recipient downloads the photo of day ${openPhoto.number}, already unlocked`, () => getBytes(openPhoto.photo), 'allowed')
+}
+if (lockedPhoto) {
+  const number = lockedPhoto.number
+  await expectDownload(`the recipient cannot download the photo of day ${number} before its date`, () => getBytes(lockedPhoto.photo), 'denied')
+  // The app streams video and audio from a download link, so the link is locked too.
+  await expectDownload(`the recipient cannot get a link to the photo of day ${number} before its date`, () => getDownloadURL(lockedPhoto.photo), 'denied')
+  // As the test builder: their own file, before its date.
+  await signInAs(auth, 'TEST_BUILDER')
+  await expectDownload(`the builder downloads the photo of day ${number} before its date`, () => getBytes(lockedPhoto.photo), 'allowed')
+} else {
+  skipped.push('the Storage lock before a date: no test photo day is still locked')
 }
 
 for (const { label, ok } of results) console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`)

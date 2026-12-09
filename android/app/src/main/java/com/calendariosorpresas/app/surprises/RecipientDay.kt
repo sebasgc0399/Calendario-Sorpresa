@@ -92,6 +92,10 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
         is RecipientState.Ready -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SurpriseContent(current.surprise)
             open?.let { seen ->
+                if (current.surprise.type == SurpriseType.CHALLENGE) {
+                    HorizontalDivider()
+                    ProofUpload(calendarId, dayId)
+                }
                 HorizontalDivider()
                 ReactionPicker(
                     current = seen.reaction,
@@ -105,9 +109,10 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
     }
 }
 
+/** A filled surprise as it reads once opened: the recipient's view, and the builder's after it was seen. */
 @Composable
-private fun SurpriseContent(surprise: Surprise) {
-    Column {
+internal fun SurpriseContent(surprise: Surprise) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         surprise.type?.let {
             Text(
                 text = it.label,
@@ -122,7 +127,11 @@ private fun SurpriseContent(surprise: Surprise) {
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        Text(text = surprise.body, modifier = Modifier.padding(top = 8.dp))
+        surprise.media?.let { RemoteMedia(it, description = "La foto de la sorpresa") }
+        if (surprise.body.isNotBlank()) {
+            Text(text = surprise.body, modifier = Modifier.padding(top = 4.dp))
+        }
+        if (surprise.type == SurpriseType.VOUCHER) VoucherState(surprise.redeemedAt)
     }
 }
 

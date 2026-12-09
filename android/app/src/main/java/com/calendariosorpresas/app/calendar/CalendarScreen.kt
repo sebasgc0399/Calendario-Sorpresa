@@ -46,6 +46,7 @@ import com.calendariosorpresas.app.auth.SignOutButton
 import com.calendariosorpresas.app.couple.CoupleSetup
 import com.calendariosorpresas.app.couple.LedgerPanel
 import com.calendariosorpresas.app.couple.rememberLedger
+import com.calendariosorpresas.app.notifications.WaitingSurpriseWindow
 import com.calendariosorpresas.app.surprises.SurpriseDialog
 import com.calendariosorpresas.app.ui.PaletteAction
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
@@ -219,6 +220,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             isSpecialDay = specialDayOn(open.day.date) != null,
             onClose = { openDay = null },
         )
+    }
+
+    // The half-screen window when a surprise is waiting (front C, requirement 7).
+    shown[Role.RECIPIENT]?.let { opening ->
+        WaitingSurpriseWindow(opening) { day ->
+            chosenRole = Role.RECIPIENT
+            openDay = OpenDay(opening.calendar.id, day, isBuilder = false)
+        }
     }
     }
 }

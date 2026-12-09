@@ -18,8 +18,9 @@ import com.calendariosorpresas.app.R
 private const val TAG = "NoticeNotifications"
 private const val SURPRISES_CHANNEL = "surprises"
 private const val REMINDERS_CHANNEL = "reminders"
+private const val PARTNER_CHANNEL = "partner"
 
-/** Creates the two notification channels; calling it again changes nothing. */
+/** Creates the notification channels; calling it again changes nothing. */
 fun createNoticeChannels(context: Context) {
     context.getSystemService(NotificationManager::class.java).createNotificationChannels(
         listOf(
@@ -33,6 +34,11 @@ fun createNoticeChannels(context: Context) {
                 "Recordatorios para llenar",
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply { description = "Te avisa por la tarde si al calendario que armas le faltan días." },
+            NotificationChannel(
+                PARTNER_CHANNEL,
+                "Vistas y reacciones",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = "Te avisa cuando ven una sorpresa que armaste o reaccionan a ella." },
         ),
     )
 }
@@ -44,43 +50,76 @@ fun needsNotificationPermission(context: Context): Boolean =
         PackageManager.PERMISSION_GRANTED
 
 /**
- * Posts [notice]. [emptyDays] is the count of days still to fill, for a
- * reminder; null when it is unknown. Without the permission, or with the
- * app's notifications turned off, nothing is posted.
- *
- * Each calendar has one notification per kind: a newer one replaces it.
+ * Posts the recipient's notice of a day that opened. Only when [surpriseReady]
+ * (the surprise could be read when the alarm went off) does it promise a
+ * surprise: an empty day is denied like a locked one, so otherwise the text
+ * only says that the day opened.
  */
-fun postNotice(context: Context, notice: Notice, emptyDays: Int?) {
+fun postSurpriseNotice(context: Context, notice: Notice, surpriseReady: Boolean) {
+    val calendar = notice.calendarTitle.ifBlank { "tu calendario" }
+    val (title, text) = if (surpriseReady) {
+        "¡Tienes una sorpresa esperando!" to "Ya puedes abrir el día ${notice.dayNumber} de «$calendar»."
+    } else {
+        "Se abrió un día de tu calendario" to "Ya se abrió el día ${notice.dayNumber} de «$calendar»."
+    }
+    showNotification(context, SURPRISES_CHANNEL, noticeId(notice), title, text)
+}
+
+/** Posts the builder's reminder; [emptyDays] is the count of days still to fill, null when unknown. */
+fun postFillReminder(context: Context, notice: Notice, emptyDays: Int?) {
+    val calendar = notice.calendarTitle.ifBlank { "tu calendario" }
+    val text = when (emptyDays) {
+        null -> "Revisa si a «$calendar» le faltan días por llenar."
+        1 -> "A «$calendar» le falta 1 día por llenar."
+        else -> "A «$calendar» le faltan $emptyDays días por llenar."
+    }
+    showNotification(context, REMINDERS_CHANNEL, noticeId(notice), "Llena tu calendario", text)
+}
+
+/**
+ * Posts a push notice from the Cloud Functions ("seen" or a reaction). [key]
+ * names the event (kind, calendar and day): a repeated delivery, or a newer
+ * reaction to the same day, replaces the notification instead of adding one.
+ * Firestore triggers run at least once, so a replacement that is still on
+ * screen updates silently instead of sounding again.
+ */
+fun postPartnerNotice(context: Context, key: String, title: String, text: String) {
+    showNotification(context, PARTNER_CHANNEL, key.hashCode(), title, text, onlyAlertOnce = true)
+}
+
+/** Each calendar has one notification per kind: a newer one replaces it. */
+private fun noticeId(notice: Notice): Int = "${notice.kind.name}/${notice.calendarId}".hashCode()
+
+/**
+ * Shows a notification that opens the app when tapped. Without the
+ * permission, or with the app's notifications turned off, nothing is shown.
+ * With [onlyAlertOnce], replacing a notification that is still shown makes no
+ * sound or vibration.
+ */
+internal fun showNotification(
+    context: Context,
+    channel: String,
+    id: Int,
+    title: String,
+    text: String,
+    onlyAlertOnce: Boolean = false,
+) {
     if (needsNotificationPermission(context) || !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
         return
     }
     createNoticeChannels(context)
-    val calendar = notice.calendarTitle.ifBlank { "tu calendario" }
-    val (channel, title, text) = when (notice.kind) {
-        NoticeKind.SURPRISE_WAITING -> Triple(
-            SURPRISES_CHANNEL,
-            "¡Tienes una sorpresa esperando!",
-            "Ya puedes abrir el día ${notice.dayNumber} de «$calendar».",
-        )
-        NoticeKind.FILL_REMINDER -> Triple(
-            REMINDERS_CHANNEL,
-            "Llena tu calendario",
-            when (emptyDays) {
-                null -> "Revisa si a «$calendar» le faltan días por llenar."
-                1 -> "A «$calendar» le falta 1 día por llenar."
-                else -> "A «$calendar» le faltan $emptyDays días por llenar."
-            },
-        )
-    }
     val notification = NotificationCompat.Builder(context, channel)
-        .setSmallIcon(R.drawable.ic_launcher_foreground)
+        .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle(title)
         .setContentText(text)
+        // Expanded, the whole text shows (a reaction preview runs to 80 characters).
+        .setStyle(NotificationCompat.BigTextStyle().bigText(text))
         .setContentIntent(openApp(context))
         .setAutoCancel(true)
+        .setOnlyAlertOnce(onlyAlertOnce)
         .build()
     try {
-        NotificationManagerCompat.from(context).notify("${notice.kind.name}/${notice.calendarId}".hashCode(), notification)
+        NotificationManagerCompat.from(context).notify(id, notification)
     } catch (e: SecurityException) {
         // The permission can be revoked between the check and the call.
         Log.w(TAG, "Notification permission missing", e)

@@ -135,8 +135,41 @@ integration and no real payments in the app.
 - A debt unpaid at the end of the month carries over to the next one.
 - The amount is set by the couple in the app.
 
+### Ticket #5 answers (2026-12-08)
+
+Her answers to questions 43-55, verbatim, with each question in brackets. She
+did not answer 56 (countdowns for every special day) or 57 (empty days in the
+album).
+
+- **43** [the amount of the third X]: "no lo pondré yo". The developer sets
+  it in the app.
+- **44** [whether the X keep adding while a debt is unpaid]: "se van sumando".
+  Interpretation: every three more X add another debt of the same amount.
+- **45** [whether the debtor can still build]: "no puede armar ni abrir, hasta
+  pagar". Interpretation: a debtor's days stay empty, so they keep adding X
+  (44) until the debt is paid.
+- **46** [who writes in the day's conversation]: "los dos".
+- **47** [the 100-character minimum in the conversation]: "B". Only the first
+  reply needs it. Later messages are free, with more than 60% text (30).
+- **48** [how long the conversation stays open]: "solo eso día" (only that
+  day).
+- **49** [how many photos per day]: "límite de 15".
+- **50** [a warning before a voucher expires]: "B" (no warning).
+- **51** [the deadline for a challenge]: "El plazo lo pone el creador". She
+  did not say what happens when it is missed.
+- **52** [the 5 quick replies]: "creador y receptor pueden utilizarlos. / No
+  voy a decir todo, coopere". Both can use them. The developer writes them.
+- **53** [downloading photos and videos]: "existen las dos opciones, dejarlas
+  solo en la app o descargarlas". Interpretation: they stay in the app, and
+  the recipient can also download them.
+- **54** [when the 6-7 pm reminder starts]: "15 días antes" (every day from 15
+  days before the month).
+- **55** [who chooses sound or silence at midnight]: "B". Each one decides on
+  their own phone. This replaces 41.
+
 Still open:
-- The amount of the third X (27): they set it in the app.
+- What happens when a challenge misses its deadline (51).
+- Empty days in the album (57).
 
 ## Stack
 

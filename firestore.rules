@@ -193,12 +193,37 @@ service cloud.firestore {
           return request.resource.data.type in ['message', 'photo', 'video', 'voucher', 'audio', 'challenge'];
         }
 
-        allow create: if isBuilder(calendarId) && hasKnownType();
+        function changedKeys() {
+          return request.resource.data.diff(resource.data).affectedKeys();
+        }
+
+        // The recipient has opened the day (opens/{dayId} exists).
+        function isSeen() {
+          return exists(/databases/$(database)/documents/calendars/$(calendarId)/opens/$(dayId));
+        }
+
+        // Only the builder redeems a voucher ("solo el creador"): once, at the server
+        // time, and only after the recipient has seen it.
+        function keepsRedemptionRules() {
+          return !changedKeys().hasAny(['redeemedAt'])
+            || (resource.data.type == 'voucher'
+              && !('redeemedAt' in resource.data)
+              && request.resource.data.redeemedAt == request.time
+              && isSeen());
+        }
+
+        allow create: if isBuilder(calendarId)
+          && hasKnownType()
+          && !('redeemedAt' in request.resource.data);
         // "Lo que sale es ley": once a type is stored, it never changes. (On create
-        // there is no stored document, so this check lives on update only.)
+        // there is no stored document, so this check lives on update only.) Once the
+        // recipient has seen the day, the surprise is part of the album: the builder
+        // may only redeem a voucher.
         allow update: if isBuilder(calendarId)
           && hasKnownType()
-          && (!('type' in resource.data) || request.resource.data.type == resource.data.type);
+          && (!('type' in resource.data) || request.resource.data.type == resource.data.type)
+          && keepsRedemptionRules()
+          && (!isSeen() || changedKeys().hasOnly(['redeemedAt']));
         allow delete: if isBuilder(calendarId);
       }
 
@@ -243,6 +268,24 @@ service cloud.firestore {
           && 'reaction' in request.resource.data
           && validReaction(request.resource.data.reaction);
       }
+    }
+
+    // users/{uid}   fcmIds   (the Firebase Installation IDs of the phones where
+    //                         this person's push notices go; FCM now targets FIDs
+    //                         instead of the deprecated registration tokens)
+    // Only its owner reads or writes it; the Cloud Functions read it with the
+    // Admin SDK, which skips these rules. The cap bounds what one notice fans out to.
+    match /users/{uid} {
+      function isOwner() {
+        return signedIn() && request.auth.uid == uid;
+      }
+
+      allow read, delete: if isOwner();
+
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['fcmIds'])
+        && request.resource.data.fcmIds is list
+        && request.resource.data.fcmIds.size() <= 10;
     }
   }
 }
