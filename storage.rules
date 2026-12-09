@@ -103,7 +103,9 @@ service firebase.storage {
     match /calendars/{calendarId}/surprises/{dayId}/{fileName} {
       allow get: if canGet(calendarId, dayId);
       // Create only: every upload gets a new name, and no file is ever overwritten.
-      allow create: if canCreateSurpriseFile(calendarId, dayId);
+      // In Storage an upload over an existing file is also judged by create, so
+      // resource == null is what makes an existing file immutable.
+      allow create: if resource == null && canCreateSurpriseFile(calendarId, dayId);
       allow delete: if canDeleteSurpriseFile(calendarId, dayId, fileName);
     }
 

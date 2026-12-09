@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notification small icon: a gift box in one color on a transparent
+     background (Android draws only its shape). The gaps between the halves
+     of the lid and the box read as the ribbon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Bow: two loops above the ribbon -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M6.5,5.5a2.5,1.8 0 1,0 5,0a2.5,1.8 0 1,0 -5,0z M12.5,5.5a2.5,1.8 0 1,0 5,0a2.5,1.8 0 1,0 -5,0z" />
+    <!-- Lid, in two halves -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,8h8v3h-8z M13,8h8v3h-8z" />
+    <!-- Box, in two halves -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,12h7v9h-7z M13,12h7v9h-7z" />
+</vector>

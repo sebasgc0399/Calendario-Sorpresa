@@ -1,14 +1,16 @@
 // Checks the security rules against the cloud Firestore with the test accounts:
 // the date lock, the "seen" mark and the reactions, the surprise type, pairing,
-// and that a builder can create a calendar only for their partner. Run
-// `npm run seed` first. Exits with 1 if any check fails.
+// that a builder can create a calendar only for their partner, and that only
+// its owner reads and writes users/{uid}. Run `npm run seed` first. Exits with
+// 1 if any check fails.
 // The lock, mark, reaction and type writes stay on the test calendar: each run
 // marks one more unlocked day seen (until every unlocked day has a mark),
 // rewrites the reaction of the first unlocked day and always ends it with the
 // same 200-character text, and rewrites the type of a surprise not yet seen with
 // the type it already has. The pairing and creation checks write a few documents
-// and delete them at the end. The Storage section at the end only reads: the
-// test photos the seed put in Storage follow the same lock.
+// and delete them at the end. The push ID checks write back the IDs they read
+// from the recipient's users/{uid}. The Storage section at the end only reads:
+// the test photos the seed put in Storage follow the same lock.
 import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
 import {
@@ -79,6 +81,22 @@ async function deleteIfAllowed(ref) {
     await deleteDoc(ref)
   } catch (error) {
     if (error.code !== 'permission-denied' && error.code !== 'not-found') throw error
+  }
+}
+
+const userRef = (uid) => doc(db, 'users', uid)
+
+// Records whether the signed-in user may read their own users/{uid}, and
+// returns the push IDs (fcmIds) stored there so a later write can put them back.
+async function readOwnPushIds(label) {
+  try {
+    const snapshot = await getDoc(userRef(auth.currentUser.uid))
+    results.push({ label, ok: true })
+    return snapshot.data()?.fcmIds ?? []
+  } catch (error) {
+    if (error.code !== 'permission-denied') throw error
+    results.push({ label, ok: false })
+    return []
   }
 }
 
@@ -164,8 +182,29 @@ await expectWrite(
   'denied',
 )
 
-// As the test builder: the lock, who may write the mark, the type, invitations.
+// Push IDs: only the owner reads and writes users/{uid}. The denied writes go
+// first and the allowed one last: if a denial ever let a write through, the last
+// write still restores the IDs the app registered.
+const recipientPushIds = await readOwnPushIds('the recipient reads its own push IDs')
+const elevenPushIds = Array.from({ length: 11 }, (_, index) => `check-lock-${index}`)
+await expectWrite('the recipient cannot store 11 push IDs', () => setDoc(userRef(recipientUid), { fcmIds: elevenPushIds }), 'denied')
+await expectWrite(
+  'the recipient cannot add another field to its user document',
+  () => setDoc(userRef(recipientUid), { other: true }, { merge: true }),
+  'denied',
+)
+await expectWrite('the recipient writes back its own push IDs', () => setDoc(userRef(recipientUid), { fcmIds: recipientPushIds }), 'allowed')
+
+// As the test builder: the lock, who may write the mark, the type, invitations,
+// and someone else's push IDs.
 const builderUid = await signInAs(auth, 'TEST_BUILDER')
+// The same document and value the recipient was just allowed: only the identity differs.
+await expectRead("the builder cannot read the recipient's push IDs", `users/${recipientUid}`, 'denied')
+await expectWrite(
+  "the builder cannot write the recipient's push IDs",
+  () => setDoc(userRef(recipientUid), { fcmIds: recipientPushIds }),
+  'denied',
+)
 if (lockedDay) {
   await expectRead(`the builder opens day ${lockedDay.data().number} before its date`, `${calendarPath}/surprises/${lockedDay.id}`, 'allowed')
 }
