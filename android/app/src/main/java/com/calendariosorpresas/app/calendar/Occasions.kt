@@ -4,7 +4,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.Month
 import java.time.MonthDay
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /**
  * The occasions a calendar can be for, by the `occasion` id stored on it.
@@ -90,17 +92,6 @@ fun nextOccurrence(date: MonthDay, today: LocalDate): LocalDate {
     return date.atYear(year)
 }
 
-/**
- * The countdown to the calendar's occasion, in whole days between today and its
- * target date, both in the calendar's zone. Null once the date has passed.
- */
-fun countdown(calendar: Calendar, now: Instant): String? {
-    val today = now.atZone(calendar.timeZone).toLocalDate()
-    val target = calendar.targetDate.atZone(calendar.timeZone).toLocalDate()
-    val name = Occasion.fromId(calendar.occasion)?.countdownName ?: "el gran día"
-    return countdownText(ChronoUnit.DAYS.between(today, target), name)
-}
-
 /** "Faltan 17 días para Navidad" for [days] left to [name]; null once it passed. */
 fun countdownText(days: Long, name: String): String? = when {
     days < 0 -> null
@@ -109,16 +100,53 @@ fun countdownText(days: Long, name: String): String? = when {
     else -> "Faltan $days días para $name"
 }
 
-/** A special day on its next date from some day on, with the days left to it. */
-data class SpecialCountdown(val special: SpecialDay, val date: LocalDate, val days: Long)
+private val sheetDateFormat = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", Locale.forLanguageTag("es"))
 
 /**
- * Every special day on its next date from [today] on (today included), the
- * nearest first. They all count down from now on (answer 38).
+ * The countdown on the almanac's sheet (board "Main"): [lead] above the big
+ * [number], [rest] beside it, and the [date] below; on the day itself only
+ * [rest] says so. [year] goes on the band ("ALMANAQUE 2026"); [spoken] is the
+ * whole sheet for a screen reader.
  */
-fun specialDayCountdowns(today: LocalDate): List<SpecialCountdown> =
-    SPECIAL_DAYS.map { special ->
-        val thisYear = special.date.atYear(today.year)
-        val date = if (thisYear.isBefore(today)) special.date.atYear(today.year + 1) else thisYear
-        SpecialCountdown(special, date, ChronoUnit.DAYS.between(today, date))
-    }.sortedBy { it.days }
+data class CountdownSheet(
+    val lead: String?,
+    val number: Long?,
+    val rest: String,
+    val date: String,
+    val year: Int,
+    val spoken: String,
+)
+
+/**
+ * The calendar's only countdown (answer 56: "Only the month's countdown"), in
+ * whole days between today and its target date, both in the calendar's zone.
+ * Null once the date has passed.
+ */
+fun countdownSheet(calendar: Calendar, now: Instant): CountdownSheet? = countdownSheet(
+    today = now.atZone(calendar.timeZone).toLocalDate(),
+    target = calendar.targetDate.atZone(calendar.timeZone).toLocalDate(),
+    name = Occasion.fromId(calendar.occasion)?.countdownName ?: "el gran día",
+)
+
+/** The sheet for [target], named [name], seen on [today]; null once [target] has passed. */
+fun countdownSheet(today: LocalDate, target: LocalDate, name: String): CountdownSheet? {
+    val days = ChronoUnit.DAYS.between(today, target)
+    val text = countdownText(days, name) ?: return null
+    val weekdayDate = sheetDateFormat.format(target)
+    return CountdownSheet(
+        lead = when (days) {
+            0L -> null
+            1L -> "Falta"
+            else -> "Faltan"
+        },
+        number = days.takeIf { it > 0 },
+        rest = when (days) {
+            0L -> text
+            1L -> "día para\n$name"
+            else -> "días para\n$name"
+        },
+        date = weekdayDate.replaceFirstChar { it.titlecase(Locale.forLanguageTag("es")) },
+        year = target.year,
+        spoken = "$text, $weekdayDate",
+    )
+}

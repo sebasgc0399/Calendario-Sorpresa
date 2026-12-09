@@ -2,7 +2,6 @@ package com.calendariosorpresas.app.calendar
 
 import android.util.Log
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -53,7 +51,9 @@ import com.calendariosorpresas.app.surprises.SurpriseDialog
 import com.calendariosorpresas.app.surprises.hasPassed
 import com.calendariosorpresas.app.ui.NoticeSoundAction
 import com.calendariosorpresas.app.ui.PaletteAction
+import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
+import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.delay
@@ -391,17 +391,10 @@ private fun RoleSwitch(roles: List<Pair<Role, String>>, selected: Role, onSelect
     }
 }
 
-/** The countdowns, the builder's hint and the month name above the grid. */
+/** The countdown on its sheet, the builder's hint and the month name above the grid. */
 @Composable
 private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, now: Instant) {
-    countdown(calendar, now)?.let { text ->
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
-    }
-    SpecialCountdowns(calendar, now)
+    countdownSheet(calendar, now)?.let { CountdownOnSheet(it) }
     if (isBuilder) {
         Text(
             text = "Tú armas este calendario: puedes ver todos los días.",
@@ -417,38 +410,33 @@ private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, now: Instant) {
 }
 
 /**
- * A countdown for each special day (answer 38), the nearest first, in one row
- * that scrolls sideways. The day the shown calendar counts down to is left out:
- * its countdown is already above.
+ * The countdown on the almanac's sheet (board "Main"): "Faltan" over the big
+ * number, "días para Navidad" beside it, and the date; on the day itself, only
+ * "¡Hoy es Navidad!". A screen reader hears it as one sentence.
  */
 @Composable
-private fun SpecialCountdowns(calendar: Calendar, now: Instant) {
-    val today = now.atZone(calendar.timeZone).toLocalDate()
-    val target = calendar.targetDate.atZone(calendar.timeZone).toLocalDate()
-    val lines = specialDayCountdowns(today)
-        .filter { it.date != target }
-        .mapNotNull { (special, date, days) ->
-            val text = countdownText(days, special.occasion.countdownName) ?: return@mapNotNull null
-            if (days == 0L) text else "$text (${dayFormat.format(date)})"
-        }
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+private fun CountdownOnSheet(sheet: CountdownSheet) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    AlmanacSheet(
+        label = "ALMANAQUE ${sheet.year}",
         modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(top = 4.dp),
+            .padding(top = 8.dp, bottom = 8.dp)
+            .clearAndSetSemantics { contentDescription = sheet.spoken },
     ) {
-        lines.forEach { line ->
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (sheet.number != null) {
+                Column {
+                    sheet.lead?.let { Text(text = it, style = typography.titleSmall, color = colors.onSurface) }
+                    Text(text = "${sheet.number}", style = typography.displayLarge, color = colors.primary)
+                }
+            }
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(bottom = 8.dp),
             ) {
-                Text(
-                    text = line,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
+                Text(text = sheet.rest, style = typography.headlineSmall, color = colors.onSurface)
+                Text(text = sheet.date, style = typography.bodySmall, color = LocalPalette.current.muted)
             }
         }
     }

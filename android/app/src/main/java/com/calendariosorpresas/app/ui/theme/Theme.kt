@@ -72,6 +72,6 @@ fun CalendarioTheme(paletteId: String? = null, content: @Composable () -> Unit) 
 @Composable
 private fun PaletteTheme(palette: Palette, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalPalette provides palette) {
-        MaterialTheme(colorScheme = palette.colorScheme, content = content)
+        MaterialTheme(colorScheme = palette.colorScheme, typography = AlmanacTypography, content = content)
     }
 }

@@ -1,0 +1,64 @@
+package com.calendariosorpresas.app.calendar
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.LocalDate
+
+class CountdownSheetTest {
+
+    private val christmas = LocalDate.of(2026, 12, 24)
+
+    @Test
+    fun `days ahead split into the lead, the number and the rest, as on the board`() {
+        assertEquals(
+            CountdownSheet(
+                lead = "Faltan",
+                number = 15,
+                rest = "días para\nNavidad",
+                date = "Jueves 24 de diciembre",
+                year = 2026,
+                spoken = "Faltan 15 días para Navidad, jueves 24 de diciembre",
+            ),
+            countdownSheet(LocalDate.of(2026, 12, 9), christmas, "Navidad"),
+        )
+    }
+
+    @Test
+    fun `one day ahead is singular`() {
+        val sheet = countdownSheet(LocalDate.of(2026, 12, 23), christmas, "Navidad")!!
+        assertEquals("Falta", sheet.lead)
+        assertEquals(1L, sheet.number)
+        assertEquals("día para\nNavidad", sheet.rest)
+        assertEquals("Falta 1 día para Navidad, jueves 24 de diciembre", sheet.spoken)
+    }
+
+    @Test
+    fun `the day itself has no number`() {
+        assertEquals(
+            CountdownSheet(
+                lead = null,
+                number = null,
+                rest = "¡Hoy es Navidad!",
+                date = "Jueves 24 de diciembre",
+                year = 2026,
+                spoken = "¡Hoy es Navidad!, jueves 24 de diciembre",
+            ),
+            countdownSheet(christmas, christmas, "Navidad"),
+        )
+    }
+
+    @Test
+    fun `a passed date has no sheet`() {
+        assertNull(countdownSheet(LocalDate.of(2026, 12, 25), christmas, "Navidad"))
+    }
+
+    @Test
+    fun `the band's year is the target's year`() {
+        val valentines = LocalDate.of(2027, 2, 14)
+        val sheet = countdownSheet(LocalDate.of(2026, 12, 31), valentines, "San Valentín")!!
+        assertEquals(2027, sheet.year)
+        assertEquals("días para\nSan Valentín", sheet.rest)
+        assertEquals("Domingo 14 de febrero", sheet.date)
+    }
+}

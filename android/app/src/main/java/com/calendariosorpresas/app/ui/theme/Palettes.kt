@@ -23,6 +23,8 @@ class Palette(
     val muted: Color,
     /** A dark background with light text: the system bars then get light icons. */
     val isDark: Boolean,
+    /** The almanac's sheet, band and notebook, in this palette's tones. */
+    val almanac: AlmanacTones,
 )
 
 /** Gold accent of the special days' border (`tertiary`) for the warm palettes. */
@@ -258,11 +260,20 @@ private fun palette(
         locked = locked,
         muted = muted,
         isDark = isDark,
+        almanac = almanacTones(
+            isDark = isDark,
+            primary = primary,
+            secondary = secondary,
+            paper = paper,
+            ink = ink,
+            muted = muted,
+            locked = locked,
+        ),
     )
 }
 
 /** [from] moved [fraction] of the way to [to], channel by channel in sRGB (the space the contrast figures use). */
-private fun mix(from: Color, to: Color, fraction: Float) = Color(
+internal fun mix(from: Color, to: Color, fraction: Float) = Color(
     red = from.red + (to.red - from.red) * fraction,
     green = from.green + (to.green - from.green) * fraction,
     blue = from.blue + (to.blue - from.blue) * fraction,

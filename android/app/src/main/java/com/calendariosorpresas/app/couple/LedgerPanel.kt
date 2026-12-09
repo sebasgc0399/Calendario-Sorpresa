@@ -24,10 +24,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.ui.almanac.XCard
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -107,22 +107,8 @@ fun LedgerPanel(uid: String, ledger: Ledger, modifier: Modifier = Modifier) {
                 Button(onClick = { confirming = true }, enabled = !clearing) { Text("Ya me pagó") }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val mine = ledger.xCount(uid)
-            val theirs = ledger.xCount(partnerUid)
-            Text(
-                text = "X: tú $mine · tu pareja $theirs",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics {
-                        contentDescription =
-                            "Tienes $mine X y tu pareja $theirs. Cada tres X se debe el monto a la pareja."
-                    },
-            )
-            TextButton(onClick = { editing = true }) { Text("Cuenta y monto") }
-        }
+        XCard(mine = ledger.xCount(uid), theirs = ledger.xCount(partnerUid))
+        TextButton(onClick = { editing = true }, modifier = Modifier.align(Alignment.End)) { Text("Cuenta y monto") }
         failure?.let { message ->
             Text(
                 text = message,
