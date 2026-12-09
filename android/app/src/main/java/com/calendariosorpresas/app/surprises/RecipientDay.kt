@@ -72,7 +72,7 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
         )
         RecipientState.Waiting -> Text("Tu sorpresa aún se está preparando. Vuelve más tarde.")
         is RecipientState.Ready -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SurpriseContent(current.surprise)
+            SurpriseContent(current.surprise, canSave = true)
             if (open != null) {
                 if (current.surprise.type == SurpriseType.CHALLENGE) {
                     HorizontalDivider()
@@ -85,9 +85,13 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
     }
 }
 
-/** A filled surprise as it reads once opened: the recipient's view, and the builder's after it was seen. */
+/**
+ * A filled surprise as it reads once opened: the recipient's view, and the
+ * builder's after it was seen. With [canSave] (the recipient), each photo and
+ * a video can be saved to the phone's gallery.
+ */
 @Composable
-internal fun SurpriseContent(surprise: Surprise) {
+internal fun SurpriseContent(surprise: Surprise, canSave: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         surprise.type?.let {
             Text(
@@ -104,9 +108,15 @@ internal fun SurpriseContent(surprise: Surprise) {
             )
         }
         if (surprise.type == SurpriseType.PHOTO) {
-            PhotoAlbum(surprise.photos, description = "Una foto de la sorpresa")
+            PhotoAlbum(surprise.photos, description = "Una foto de la sorpresa") { path ->
+                if (canSave) SaveToGalleryButton(path, photoContentType(path))
+            }
         } else {
-            surprise.media?.let { RemoteMedia(it, description = "El archivo de la sorpresa") }
+            surprise.media?.let { media ->
+                RemoteMedia(media, description = "El archivo de la sorpresa")
+                // "Descargarlas" (53) is about photos and videos, not audio.
+                if (canSave && media.contentType.startsWith("video/")) SaveToGalleryButton(media.path, media.contentType)
+            }
         }
         if (surprise.body.isNotBlank()) {
             Text(text = surprise.body, modifier = Modifier.padding(top = 4.dp))

@@ -9,6 +9,7 @@ import com.google.firebase.storage.StorageMetadata
 import com.google.firebase.storage.StorageReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
+import java.io.File
 import java.time.Instant
 import java.util.UUID
 
@@ -146,6 +147,11 @@ suspend fun uploadProof(
     val path = proofPath(calendarId, dayId)
     uploadFile(path, file, onProgress)
     return SurpriseMedia(path, file.contentType)
+}
+
+/** Downloads the file at [path] into [file]. The rules refuse it to the recipient before the day opens. */
+internal suspend fun downloadToFile(path: String, file: File) {
+    storageRef(path).getFile(file).await()
 }
 
 /** The bytes of a photo. The rules refuse it to the recipient before the day opens. */

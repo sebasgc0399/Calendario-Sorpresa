@@ -9,6 +9,12 @@
     <!-- The builder records an audio surprise in the app. Photos and videos come from
          the system camera app or the photo picker, which need no permission here. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The recipient saves an opened photo or video to the gallery. Android 10 and
+         later let the app add its own files to MediaStore with no permission; only
+         Android 8 and 9 need this one. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <application
         android:allowBackup="false"
