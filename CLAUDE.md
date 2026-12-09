@@ -125,9 +125,18 @@ Her answers to questions 27-42, verbatim, with the question in brackets.
   creador" (the builder chooses).
 - **42** [the half-screen window]: "B" ("¡Tienes una sorpresa!" with a button).
 
+Decided by the developer (2026-12-08, "Sí, hazlo así") for 27-29: no bank
+integration and no real payments in the app.
+- Each one stores the account where they get paid (for example Nequi or a bank
+  account number).
+- At the third X, the debtor sees "Le debes $X a tu pareja" with that account,
+  and cannot open new days until then.
+- The creditor taps "Ya me pagó": the X go back to zero and the block lifts.
+- A debt unpaid at the end of the month carries over to the next one.
+- The amount is set by the couple in the app.
+
 Still open:
-- The amount of the third X (27), and how the debt and the block work in the
-  app (the developer decides; proposal pending).
+- The amount of the third X (27): they set it in the app.
 
 ## Stack
 
