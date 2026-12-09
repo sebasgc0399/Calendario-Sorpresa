@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.SignOutButton
+import com.calendariosorpresas.app.notifications.WaitingSurpriseWindow
 import com.calendariosorpresas.app.surprises.SurpriseDialog
 import com.calendariosorpresas.app.ui.PaletteAction
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
@@ -184,6 +185,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             isSpecialDay = specialDayOn(open.day.date) != null,
             onClose = { openDay = null },
         )
+    }
+
+    // The half-screen window when a surprise is waiting (front C, requirement 7).
+    shown[Role.RECIPIENT]?.let { opening ->
+        WaitingSurpriseWindow(opening) { day ->
+            chosenRole = Role.RECIPIENT
+            openDay = OpenDay(opening.calendar.id, day, isBuilder = false)
+        }
     }
     }
 }
