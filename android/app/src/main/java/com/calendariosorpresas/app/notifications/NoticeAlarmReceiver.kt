@@ -6,14 +6,19 @@ import android.content.Intent
 import android.util.Log
 import com.calendariosorpresas.app.calendar.dayId
 import com.calendariosorpresas.app.calendar.loadUserCalendars
+import com.calendariosorpresas.app.calendar.month
 import com.calendariosorpresas.app.surprises.SurpriseResult
 import com.calendariosorpresas.app.surprises.fetchSurprise
+import com.calendariosorpresas.app.surprises.ideas.dayIdeas
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
@@ -57,19 +62,50 @@ class NoticeAlarmReceiver : BroadcastReceiver() {
 /**
  * Posts [notice] if the user who planned it is still signed in; a reminder
  * only while days ahead are empty. With none left, the calendar's remaining
- * reminders are dropped instead.
+ * reminders are dropped instead. The evening reminder also shows the rescue's
+ * stored idea, when there is one ([rescueIdeaFor]).
  */
 private suspend fun deliver(context: Context, notice: Notice) {
     val uid = FirebaseAuth.getInstance().currentUser?.uid
     if (uid == null || uid != plannedUid(context)) return
     when (notice.kind) {
         NoticeKind.SURPRISE_WAITING -> postSurpriseNotice(context, notice, surpriseReady(notice))
-        NoticeKind.FILL_REMINDER, NoticeKind.FILL_HEADS_UP -> {
+        NoticeKind.FILL_REMINDER, NoticeKind.FILL_HEADS_UP -> coroutineScope {
+            // Started together, each within CHECK_TIMEOUT_MS: the idea's read
+            // never takes the reminder past the count's own limit.
+            val rescue = async { rescueIdeaFor(uid, notice) }
             val emptyDays = countEmptyDays(uid, notice.calendarId)
             if (emptyDays == 0) {
+                rescue.cancel()
                 dropFillReminders(context, notice.calendarId)
             } else {
-                postFillReminder(context, notice, emptyDays)
+                postFillReminder(context, notice, emptyDays, rescue.await())
+            }
+        }
+    }
+}
+
+/**
+ * The rescue before midnight (AI point 2) for the evening reminder [notice]:
+ * one idea the server already stored for the empty day that opens at the
+ * coming midnight. A read of what is stored, never a call to the AI. Null for
+ * a heads-up (weeks before the month, its midnight opens no day), and when the
+ * read fails, is denied (the rules for the ideas not deployed yet) or does not
+ * answer within [CHECK_TIMEOUT_MS].
+ */
+private suspend fun rescueIdeaFor(uid: String, notice: Notice): RescueIdea? {
+    if (notice.kind != NoticeKind.FILL_REMINDER) return null
+    val now = Instant.now()
+    return rescueWithin(CHECK_TIMEOUT_MS, onFailure = { Log.w(TAG, "Could not read the rescue idea of ${notice.key}", it) }) {
+        val calendar = loadUserCalendars(uid).building.firstOrNull { it.id == notice.calendarId }
+        val number = calendar?.let { rescueDayNumber(it.month(), it.timeZone, now) }
+        if (number == null) {
+            null
+        } else {
+            coroutineScope {
+                val day = dayId(number)
+                val ideas = async { dayIdeas(notice.calendarId, day).first() }
+                rescueIdea(number, fetchSurprise(notice.calendarId, day), ideas.await())
             }
         }
     }
