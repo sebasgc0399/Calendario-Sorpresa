@@ -18,8 +18,9 @@ import com.calendariosorpresas.app.R
 private const val TAG = "NoticeNotifications"
 private const val SURPRISES_CHANNEL = "surprises"
 private const val REMINDERS_CHANNEL = "reminders"
+private const val PARTNER_CHANNEL = "partner"
 
-/** Creates the two notification channels; calling it again changes nothing. */
+/** Creates the notification channels; calling it again changes nothing. */
 fun createNoticeChannels(context: Context) {
     context.getSystemService(NotificationManager::class.java).createNotificationChannels(
         listOf(
@@ -33,6 +34,11 @@ fun createNoticeChannels(context: Context) {
                 "Recordatorios para llenar",
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply { description = "Te avisa por la tarde si al calendario que armas le faltan días." },
+            NotificationChannel(
+                PARTNER_CHANNEL,
+                "Vistas y reacciones",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = "Te avisa cuando ven una sorpresa que armaste o reaccionan a ella." },
         ),
     )
 }
@@ -70,6 +76,15 @@ fun postFillReminder(context: Context, notice: Notice, emptyDays: Int?) {
     showNotification(context, REMINDERS_CHANNEL, noticeId(notice), "Llena tu calendario", text)
 }
 
+/**
+ * Posts a push notice from the Cloud Functions ("seen" or a reaction). [key]
+ * names the event (kind, calendar and day): a repeated delivery, or a newer
+ * reaction to the same day, replaces the notification instead of adding one.
+ */
+fun postPartnerNotice(context: Context, key: String, title: String, text: String) {
+    showNotification(context, PARTNER_CHANNEL, key.hashCode(), title, text)
+}
+
 /** Each calendar has one notification per kind: a newer one replaces it. */
 private fun noticeId(notice: Notice): Int = "${notice.kind.name}/${notice.calendarId}".hashCode()
 
@@ -86,6 +101,8 @@ internal fun showNotification(context: Context, channel: String, id: Int, title:
         .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle(title)
         .setContentText(text)
+        // Expanded, the whole text shows (a reaction preview runs to 80 characters).
+        .setStyle(NotificationCompat.BigTextStyle().bigText(text))
         .setContentIntent(openApp(context))
         .setAutoCancel(true)
         .build()
