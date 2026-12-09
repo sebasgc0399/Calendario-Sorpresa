@@ -147,9 +147,19 @@ class CalendarMotionTest {
     }
 
     @Test
-    fun `before it opens today is locked and outlined for the recipient, outlined for the builder`() {
+    fun `before it opens today is locked and outlined for the recipient, and for the builder faint until its fill is read`() {
         assertEquals(DayLook(DayTone.MUTED, outlined = true, lock = true), lookBeforeOpening(day(9), isBuilder = false, special = false))
         assertEquals(DayLook(DayTone.ACCENT, outlined = true, lock = true), lookBeforeOpening(day(9), isBuilder = false, special = true))
-        assertEquals(DayLook(DayTone.MUTED, outlined = true), lookBeforeOpening(day(9), isBuilder = true, special = false))
+        assertEquals(DayLook(DayTone.FAINT), lookBeforeOpening(day(9), isBuilder = true, special = false))
+        // With its fill read: to fill before its midnight, and empty after it when nothing came (L41).
+        val nothing = emptyMap<String, DayFill>()
+        assertEquals(
+            DayLook(DayTone.MUTED, outlined = true, fill = FillState.TO_FILL),
+            lookBeforeOpening(day(9), isBuilder = true, special = false, fills = nothing),
+        )
+        assertEquals(
+            DayLook(DayTone.MUTED, overlay = DayOverlay.TODAY_CIRCLE, empty = true),
+            dayLook(day(9), isBuilder = true, now = morning, today = LocalDate.of(2026, 12, 9), special = false, fills = nothing),
+        )
     }
 }

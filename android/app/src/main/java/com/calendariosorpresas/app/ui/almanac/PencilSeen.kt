@@ -2,6 +2,7 @@ package com.calendariosorpresas.app.ui.almanac
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.time.Instant
 import java.time.LocalDate
 
 /**
@@ -32,6 +33,27 @@ class PencilSeen(private val preferences: SharedPreferences) {
         val kept = seen.filter(keep).toSet()
         if (kept.size != seen.size) preferences.edit().putStringSet(key(person), kept).apply()
     }
+
+    private fun debtKey(person: String) = "pencil_seen_debt_$person"
+
+    /**
+     * Keeps [person]'s debt card X only while they are on the [card] ([keepsSeenMark]: those erased
+     * after «Ya me pagó» go), and records that every debt X still stored is of the debt opened at
+     * [debt]; null when the person owes nothing or the debt's opening is unknown.
+     */
+    fun keepDebtCard(person: String, card: Set<String>, debt: Instant?) {
+        val kept = snapshot(person).filter { keepsSeenMark(it, card) }.toSet()
+        val edit = preferences.edit().putStringSet(key(person), kept)
+        if (debt == null) edit.remove(debtKey(person)) else edit.putString(debtKey(person), debt.toString())
+        edit.apply()
+    }
+
+    /**
+     * The debt whose card [person]'s stored debt X were last kept to ([keepDebtCard]): only then are
+     * they provably that debt's. Null when unknown.
+     */
+    fun debtOfSeenX(person: String): Instant? =
+        preferences.getString(debtKey(person), null)?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
     companion object {
         fun of(context: Context) = PencilSeen(context.getSharedPreferences("pencil_seen", Context.MODE_PRIVATE))

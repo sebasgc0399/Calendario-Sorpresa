@@ -12,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
 
 /**
@@ -133,6 +134,8 @@ class MarkQueueTest {
     @Test
     fun `marks seen before do not hold the count, and the debt card's X not placed yet do`() {
         val seen = PencilSeen(MemoryPreferences())
+        val debt = Instant.parse("2026-12-08T05:00:00Z")
+        seen.keepDebtCard("ana", setOf(debtX(5).id), debt)
         seen.markSeen("ana", debtX(5).id)
         val queue = MarkQueue("ana", seen, animate = true)
         val planned = listOf(debtX(5).let { it to queue.ink(it) })
@@ -142,7 +145,10 @@ class MarkQueueTest {
         // A day's X on the grid and on the card is one X: the larger count, not the sum.
         val grid = PendingMark(MarkIds.grid("cal-1", LocalDate.of(2026, 12, 7)), LocalDate.of(2026, 12, 7), owner = "ana")
         assertEquals(1, xWaiting(listOf(grid to queue.ink(grid)), "ana", unplaced = 1))
-        assertEquals(1, queue.seenDebtX())
+        // The seen debt X count only for the debt the store was kept to.
+        assertEquals(1, queue.seenDebtX(debt))
+        assertEquals(0, queue.seenDebtX(Instant.parse("2026-12-20T05:00:00Z")))
+        assertEquals(0, queue.seenDebtX(null))
     }
 
     @Test

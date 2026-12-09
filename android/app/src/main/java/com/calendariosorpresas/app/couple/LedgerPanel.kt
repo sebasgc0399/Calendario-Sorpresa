@@ -5,8 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -193,6 +196,9 @@ fun DebtCard(
  * since only the developer sets it, from the console). The debtor's card is
  * [DebtCard], above the countdown. A count waits for the new X of its owner
  * still [landing] on the page, and then fades to its value (x-lapiz §3).
+ * [beside]: a card that sits to the left of «Las X», each half the width and
+ * as tall as the other, «Las X» with one line per member (board Cal-Armo: the
+ * builder's «Por llenar»); without it «Las X» takes the whole width.
  */
 @Composable
 fun LedgerPanel(
@@ -200,6 +206,7 @@ fun LedgerPanel(
     ledger: Ledger,
     modifier: Modifier = Modifier,
     landing: (owner: String) -> Int = { 0 },
+    beside: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val partnerUid = ledger.partnerOf(uid) ?: return
     var editing by remember { mutableStateOf(false) }
@@ -225,12 +232,30 @@ fun LedgerPanel(
         Column {
             val mine = ledger.xCount(uid)
             val theirs = ledger.xCount(partnerUid)
-            XCard(
-                mine = mine,
-                theirs = theirs,
-                mineShown = countBefore(mine, landing(uid)),
-                theirsShown = countBefore(theirs, landing(partnerUid)),
-            )
+            if (beside == null) {
+                XCard(
+                    mine = mine,
+                    theirs = theirs,
+                    mineShown = countBefore(mine, landing(uid)),
+                    theirsShown = countBefore(theirs, landing(partnerUid)),
+                )
+            } else {
+                // At a large font size either card grows, and the other grows with it.
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.height(IntrinsicSize.Min),
+                ) {
+                    beside(Modifier.weight(1f).fillMaxHeight())
+                    XCard(
+                        mine = mine,
+                        theirs = theirs,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        mineShown = countBefore(mine, landing(uid)),
+                        theirsShown = countBefore(theirs, landing(partnerUid)),
+                        stacked = true,
+                    )
+                }
+            }
             TextButton(onClick = { editing = true }, modifier = Modifier.align(Alignment.End)) { Text("Cuenta y monto") }
         }
         failure?.let { message ->
