@@ -192,9 +192,10 @@ The user chooses the stack: propose changes, never make them on your own.
   (answers 1-9), `0006d3e` (answers 10-19), `5c6dc7e` (Android scaffold),
   `40c4925` and `6b350a9` (Android sign-in), `000ce87` (notifications),
   `3af2ec2` (Android grid and surprise dialog).
-- Firebase project `calendario-sorpresa`: the Android app is registered with
-  the debug SHA-1, and Google and Email/Password are enabled. Still pending:
-  `.env.local`, the test accounts, the rules deploy, the seed, the first
-  `check:lock` run and running the app on a phone. The web frontend is gone
-  (T5).
+- Firebase project `calendario-sorpresa`: the Android app and a web app (for
+  the scripts) are registered, Google and Email/Password are enabled, and the
+  two test accounts exist. The rules are deployed (the deploy also created the
+  Firestore database), the seed loaded the test calendar, and `check:lock`
+  passed its 5 checks on 2026-12-09. Still pending: running the app on a
+  phone. The web frontend is gone (T5).
 - The partner answered questions 1-26; two points remain open (see above).

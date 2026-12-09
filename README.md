@@ -78,6 +78,10 @@ npm run lint         # lints the scripts
 user is denied, that the recipient reads an unlocked day but not a locked one,
 and that the builder reads every day.
 
+Right after the first deploy on a new Firestore database, the rules can take
+several minutes to apply everywhere: the seed may fail with `permission-denied`
+or stop halfway. Wait and run it again; it overwrites what it wrote.
+
 ## Data model
 
 | Path                               | Fields                                                            | Who reads                                 |
