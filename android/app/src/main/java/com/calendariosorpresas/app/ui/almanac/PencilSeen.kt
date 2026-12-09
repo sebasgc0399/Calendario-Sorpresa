@@ -38,6 +38,16 @@ class PencilSeen(private val preferences: SharedPreferences) {
     }
 }
 
+/**
+ * Whether a seen mark stays when the calendar loads (x-lapiz: "Prune ids whose
+ * X no longer exist (erased after «Ya me pagó»)"): an X of the debt card stays
+ * only while it is on the card, the [debtCard]'s ids (empty when the person
+ * owes nothing; null while the card is not known, which keeps everything).
+ * The grid's X never go away, and the account boxes' are not the card's.
+ */
+fun keepsSeenMark(id: String, debtCard: Set<String>?): Boolean =
+    debtCard == null || !MarkIds.isDebt(id) || id in debtCard
+
 /** The pencil marks' ids (x-lapiz, "Conventions"): each surface is its own mark. */
 object MarkIds {
     /** An empty day's X in a calendar's grid. */
@@ -45,6 +55,9 @@ object MarkIds {
 
     /** An X on the debt card, by the day it was earned. */
     fun debt(date: LocalDate) = "deuda/$date"
+
+    /** Whether [id] is an X of the debt card. */
+    fun isDebt(id: String) = id.startsWith("deuda/")
 
     /** An X in [who]'s account box, by the day it was earned. */
     fun box(who: String, date: LocalDate) = "casilla/$who/$date"

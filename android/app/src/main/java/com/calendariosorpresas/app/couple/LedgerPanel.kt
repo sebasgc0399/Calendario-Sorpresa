@@ -55,6 +55,8 @@ import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
+import java.time.Instant
+import java.time.LocalDate
 import java.util.Locale
 
 private const val TAG = "LedgerPanel"
@@ -116,6 +118,20 @@ internal val LEDGER_RULES = listOf(
 
 /** The pencil X on the debt card: one per X, up to the third, which opened the debt. */
 internal fun debtCardMarks(xCount: Long): Int = xCount.coerceIn(0, X_FOR_DEBT.toLong()).toInt()
+
+/**
+ * The days of the X on the debt card, oldest first, for their pencil marks'
+ * ids: the [count] latest of the debtor's [xDays] (each a day that cost them
+ * an X, with when it was left empty) up to the debt's opening ([since]), which
+ * the third X opened. Without [since], the latest X stand in. Fewer when fewer
+ * are found.
+ */
+internal fun debtXDates(xDays: List<Pair<LocalDate, Instant>>, since: Instant?, count: Int): List<LocalDate> =
+    xDays.filter { (_, emptyAt) -> since == null || !emptyAt.isAfter(since) }
+        .map { it.first }
+        .distinct()
+        .sorted()
+        .takeLast(count)
 
 /** The debt card's three X (board Cal-Deuda), oldest to newest, each a 96x40 mark at 1:1. */
 private val debtMarks = listOf(PencilAsset.DEBT_X1, PencilAsset.DEBT_X2, PencilAsset.DEBT_X3)

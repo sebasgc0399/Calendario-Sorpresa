@@ -2,11 +2,13 @@ package com.calendariosorpresas.app.ui.almanac
 
 import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
 /** SharedPreferences in memory; like Android's, it hands out the stored set itself. */
-private class MemoryPreferences : SharedPreferences {
+internal class MemoryPreferences : SharedPreferences {
     val values = mutableMapOf<String, Any?>()
 
     override fun getAll(): Map<String, *> = values.toMap()
@@ -83,6 +85,18 @@ class PencilSeenTest {
         listOf("deuda/2026-12-05", "deuda/2026-12-06", "cuadricula/cal-1/2026-12-07").forEach { seen.markSeen("ana", it) }
         seen.prune("ana") { !it.startsWith("deuda/") }
         assertEquals(setOf("cuadricula/cal-1/2026-12-07"), seen.snapshot("ana"))
+    }
+
+    @Test
+    fun `once the card is known, the debt X no longer on it are pruned and nothing else`() {
+        val onCard = setOf("deuda/2026-12-07")
+        assertTrue(keepsSeenMark("deuda/2026-12-07", onCard))
+        assertFalse(keepsSeenMark("deuda/2026-11-20", onCard))
+        assertFalse(keepsSeenMark("deuda/2026-12-07", emptySet()))
+        assertTrue(keepsSeenMark("cuadricula/cal-1/2026-12-07", emptySet()))
+        assertTrue(keepsSeenMark("casilla/ana/2026-12-07", emptySet()))
+        // While the card is not known, nothing goes.
+        assertTrue(keepsSeenMark("deuda/2026-11-20", null))
     }
 
     @Test
