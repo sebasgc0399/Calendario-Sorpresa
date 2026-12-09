@@ -12,7 +12,7 @@ import java.time.ZoneId
 /**
  * What the calendar makes of the day fills (L23): the type's glyph on the days
  * the person opened (board Main), the builder's «Lleno», «Sorteado» and «Por
- * llenar» (board Cal-Armo), and which days are read.
+ * llenar» (board Cal-Armo), its «Por llenar» card, and which days are read.
  */
 class CalendarFillTest {
     private val zone = ZoneId.of("America/Bogota")
@@ -169,6 +169,30 @@ class CalendarFillTest {
         val loaded = LoadedCalendar(december, listOf(day(7, emptyAt = emptied), day(8), day(9), day(10), day(11)))
         assertEquals(listOf("08", "09", "10", "11"), fillDayIds(loaded, isBuilder = true, now = now))
         assertEquals(listOf("08", "09"), fillDayIds(loaded, isBuilder = false, now = now))
+    }
+
+    @Test
+    fun `the to-fill card counts the days still to fill, drawn ones included, and names the next`() {
+        val days = (1..31).map { number -> if (number == 7) day(7, emptyAt = emptied) else day(number) }
+        // As on the board: days 10 to 31 may still be filled; 10 and 12 are, so 20 remain, the 11th, drawn, first.
+        val tenthFilled = fills + (dayId(10) to message)
+        assertEquals(ToFill(count = 20, next = day(11), nextType = SurpriseType.VOUCHER), toFill(days, tenthFilled, now))
+        // A day with no surprise is next with no type.
+        assertEquals(ToFill(count = 21, next = day(10), nextType = null), toFill(days, fills, now))
+        val withEleventhFilled = tenthFilled + (dayId(11) to photo)
+        assertEquals(ToFill(count = 19, next = day(13), nextType = null), toFill(days, withEleventhFilled, now))
+        val allFilled = days.associate { it.id to message }
+        assertEquals(ToFill(count = 0, next = null, nextType = null), toFill(days, allFilled, now))
+    }
+
+    @Test
+    fun `the card's words - its count's unit and the next day, as on board Cal-Armo`() {
+        assertEquals("días", daysWord(20))
+        assertEquals("día", daysWord(1))
+        assertEquals("días", daysWord(0))
+        assertEquals("El próximo: viernes 11, un vale", nextToFillLine(day(11), SurpriseType.VOUCHER))
+        assertEquals("El próximo: viernes 11, una foto", nextToFillLine(day(11), SurpriseType.PHOTO))
+        assertEquals("El próximo: domingo 13", nextToFillLine(day(13), null))
     }
 
     @Test

@@ -1,8 +1,10 @@
 package com.calendariosorpresas.app.ui.almanac
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -139,6 +141,26 @@ fun AlmanacSheet(
             torn?.let { TornPage(it, tones.sheet, Modifier.matchParentSize()) }
         }
     }
+}
+
+/**
+ * A loose sheet of the almanac's paper, a page showing 2 dp under it (board
+ * Cal-Armo's «Por llenar» card), holding [content] in a column 4 dp apart. Its
+ * tones follow the palette on screen.
+ */
+@Composable
+fun SheetCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val tones = LocalPalette.current.almanac
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        content = content,
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(4.dp, RectangleShape, clip = false, ambientColor = tones.shadow, spotColor = tones.shadow)
+            .drawBehind { drawRect(tones.pageNear, Offset(0f, 2.dp.toPx()), size) }
+            .background(tones.sheet)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    )
 }
 
 /**

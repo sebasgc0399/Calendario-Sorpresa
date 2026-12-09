@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -110,6 +111,7 @@ import com.calendariosorpresas.app.ui.almanac.PencilSeen
 import com.calendariosorpresas.app.ui.almanac.PendingMark
 import com.calendariosorpresas.app.ui.almanac.RitualSeen
 import com.calendariosorpresas.app.ui.almanac.RitualTiming
+import com.calendariosorpresas.app.ui.almanac.SheetCard
 import com.calendariosorpresas.app.ui.almanac.TornSheet
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
 import com.calendariosorpresas.app.ui.almanac.keepsSeenMark
@@ -484,7 +486,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             },
                             modifier = Modifier.padding(top = if (isBuilder) 6.dp else 14.dp),
                         )
+                        if (isBuilder) FillLegend(Modifier.padding(top = 12.dp))
                         notice?.let { Notice(it) }
+                        // The count is a total, so it waits for a complete reading (L26).
+                        if (isBuilder) {
+                            fills?.takeIf { it.complete }?.let { reading ->
+                                ToFillCard(toFill(current.days, reading.fills, now), Modifier.padding(top = 18.dp))
+                            }
+                        }
                         ledger?.let {
                             LedgerPanel(
                                 uid = user.uid,
@@ -873,6 +882,35 @@ internal fun dayDescription(day: CalendarDay, occasion: String?, locked: Boolean
  */
 internal fun fillDayIds(loaded: LoadedCalendar, isBuilder: Boolean, now: Instant): List<String> =
     loaded.days.filter { it.emptyAt == null && (isBuilder || hasPassed(it.unlockAt, now)) }.map { it.id }
+
+/**
+ * Board Cal-Armo's «Por llenar» card: the [count] of days the builder may
+ * still fill and has not ([FillState.TO_FILL] or [FillState.DRAWN]), and the
+ * [next] of them, with the type it drew ([nextType]) if any.
+ */
+internal data class ToFill(val count: Int, val next: CalendarDay?, val nextType: SurpriseType?)
+
+/**
+ * The «Por llenar» card from [days] and their [fills] at [now]: a day may still
+ * be filled until it opens (after that the builder's day is read-only), and
+ * never once left empty.
+ */
+internal fun toFill(days: List<CalendarDay>, fills: Map<String, DayFill>, now: Instant): ToFill {
+    val left = days
+        .filter { it.emptyAt == null && !hasPassed(it.unlockAt, now) && fillState(fills[it.id]) != FillState.FILLED }
+        .sortedBy { it.date }
+    val next = left.firstOrNull()
+    return ToFill(count = left.size, next = next, nextType = next?.let { fills[it.id]?.type })
+}
+
+/** The «Por llenar» count's unit: «días», «día» for one. */
+internal fun daysWord(count: Int): String = if (count == 1) "día" else "días"
+
+private val weekdayAndNumber = DateTimeFormatter.ofPattern("EEEE d", spanish)
+
+/** The «Por llenar» card's last line: «El próximo: viernes 11, un vale», without the type when none was drawn. */
+internal fun nextToFillLine(day: CalendarDay, type: SurpriseType?): String =
+    "El próximo: ${weekdayAndNumber.format(day.date)}" + type?.let { ", ${spokenType(it)}" }.orEmpty()
 
 /** A day number's size on the boards. */
 private const val DAY_NUMBER_SP = 25f
@@ -1483,5 +1521,90 @@ private fun UnderMark(look: DayLook, tone: Color) {
                     )
                 },
         )
+    }
+}
+
+/**
+ * Board Cal-Armo's legend under the builder's grid: a number as it reads
+ * «Lleno», «Sorteado», «Por llenar» or «Especial». Drawing only: each day says
+ * its own state to a screen reader ([dayDescription]). At a large font size the
+ * items wrap.
+ */
+@Composable
+private fun FillLegend(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val muted = LocalPalette.current.muted
+    val outline = with(LocalDensity.current) { Stroke(width = 0.9.dp.toPx()) }
+    val items = listOf(
+        LegendItem("Lleno", colors.onSurface, outlined = false),
+        LegendItem("Sorteado", colors.onSurface, outlined = true),
+        LegendItem("Por llenar", muted, outlined = true),
+        LegendItem("Especial", colors.tertiary, outlined = false),
+    )
+    FlowRow(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics {},
+    ) {
+        items.forEach { item ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "8",
+                    style = AlmanacType.dayNumber.copy(
+                        fontSize = 15.sp,
+                        lineHeight = 1.em,
+                        drawStyle = if (item.outlined) outline else null,
+                    ),
+                    color = item.color,
+                )
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                    color = muted,
+                )
+            }
+        }
+    }
+}
+
+/** One entry of [FillLegend]: its [label] beside a number in [color], [outlined] or solid. */
+private class LegendItem(val label: String, val color: Color, val outlined: Boolean)
+
+/**
+ * Board Cal-Armo's «Por llenar» card, on a loose sheet of the almanac: how many
+ * days the builder still has to fill ([toFill]) and, when there is one, the
+ * next. A screen reader hears it as one.
+ */
+@Composable
+private fun ToFillCard(card: ToFill, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val muted = LocalPalette.current.muted
+    SheetCard(modifier = modifier.semantics(mergeDescendants = true) {}) {
+        Text(text = "Por llenar", style = typography.labelMedium, color = muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "${card.count}",
+                style = typography.displaySmall.copy(fontSize = 40.sp, lineHeight = 40.sp),
+                color = colors.primary,
+                modifier = Modifier.alignByBaseline(),
+            )
+            Text(
+                text = daysWord(card.count),
+                style = typography.labelLarge,
+                color = colors.onSurface,
+                modifier = Modifier.alignByBaseline(),
+            )
+        }
+        card.next?.let { next ->
+            Text(
+                text = nextToFillLine(next, card.nextType),
+                style = typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                color = muted,
+            )
+        }
     }
 }
