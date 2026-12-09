@@ -20,15 +20,25 @@ fun rememberQuickReplies(calendarId: String, dayId: String, target: ReplyTarget?
         mutableStateOf(key?.let { QuickRepliesCache[it] }?.let { quickRepliesState(it, failure = null) } ?: QuickRepliesState.Hidden)
     }
     LaunchedEffect(key) {
-        if (key == null || QuickRepliesCache[key] != null) return@LaunchedEffect
+        if (key == null || QuickRepliesMissing.missing || QuickRepliesCache[key] != null) return@LaunchedEffect
         state = QuickRepliesState.Loading
         state = try {
             val replies = fetchQuickReplies(calendarId, dayId, target)
             QuickRepliesCache[key] = replies
             quickRepliesState(replies, failure = null)
         } catch (e: IdeasCallFailed) {
+            if (e.failure == IdeasFailure.MISSING) QuickRepliesMissing.missing = true
             quickRepliesState(null, e.failure)
         }
     }
     return state
+}
+
+/**
+ * Whether the quick replies were found missing (the function or its rules not
+ * deployed), kept for this process like [OtherIdeasCap]: the conversation
+ * then stops asking, so it does not show «Escribiendo…» on each open.
+ */
+internal object QuickRepliesMissing {
+    @Volatile var missing = false
 }
