@@ -54,8 +54,16 @@ service cloud.firestore {
         allow read: if isBuilder(calendarId)
           || (isMember(calendarId) && request.time >= resource.data.unlockAt);
         // The roulette draws one of six types; the app shows them in Spanish.
-        allow create, update: if isBuilder(calendarId)
-          && request.resource.data.type in ['message', 'photo', 'video', 'voucher', 'audio', 'challenge'];
+        function hasKnownType() {
+          return request.resource.data.type in ['message', 'photo', 'video', 'voucher', 'audio', 'challenge'];
+        }
+
+        allow create: if isBuilder(calendarId) && hasKnownType();
+        // "Lo que sale es ley": once a type is stored, it never changes. (On create
+        // there is no stored document, so this check lives on update only.)
+        allow update: if isBuilder(calendarId)
+          && hasKnownType()
+          && (!('type' in resource.data) || request.resource.data.type == resource.data.type);
         allow delete: if isBuilder(calendarId);
       }
 
