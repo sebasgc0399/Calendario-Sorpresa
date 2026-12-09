@@ -1,0 +1,270 @@
+package com.calendariosorpresas.app.surprises
+
+import android.util.Log
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private const val TITLE_MAX = 80
+private const val BODY_MAX = 2000
+
+private val seenFormat = DateTimeFormatter.ofPattern("d 'de' MMMM 'a las' HH:mm", Locale.forLanguageTag("es"))
+
+private sealed interface BuilderState {
+    data object Loading : BuilderState
+    data object Error : BuilderState
+
+    /** No type yet: the roulette, or the picker on a special day. */
+    data object Empty : BuilderState
+    data class Typed(val surprise: Surprise) : BuilderState
+}
+
+private enum class SaveStatus { Idle, Saving, Saved, Failed }
+
+/** What the builder sees in a day: the draw, the editor, and whether it was seen. */
+@Composable
+internal fun BuilderDay(
+    calendarId: String,
+    dayId: String,
+    dayNumber: Int,
+    unlockAt: Instant,
+    isSpecialDay: Boolean,
+) {
+    var state by remember(calendarId, dayId) { mutableStateOf<BuilderState>(BuilderState.Loading) }
+    LaunchedEffect(calendarId, dayId) {
+        state = try {
+            when (val result = fetchSurprise(calendarId, dayId)) {
+                is SurpriseResult.Ready ->
+                    if (result.surprise.type == null) BuilderState.Empty else BuilderState.Typed(result.surprise)
+                SurpriseResult.Empty -> BuilderState.Empty
+                // The rules always let the builder read; a denial here is a failure.
+                SurpriseResult.Locked -> BuilderState.Error
+            }
+        } catch (e: FirebaseFirestoreException) {
+            Log.w("BuilderDay", "Could not read surprise $dayId", e)
+            BuilderState.Error
+        }
+    }
+
+    val save: suspend (SurpriseType) -> SurpriseType = { type ->
+        saveSurpriseType(calendarId, dayId, dayNumber, unlockAt, type)
+    }
+    val onTyped: (SurpriseType) -> Unit = { type -> state = BuilderState.Typed(Surprise(type, "", "")) }
+
+    when (val current = state) {
+        BuilderState.Loading -> Text("Abriendo…")
+        BuilderState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
+        BuilderState.Empty -> if (isSpecialDay) TypePicker(save, onTyped) else Roulette(save, onTyped)
+        is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SurpriseEditor(calendarId, dayId, current.surprise)
+            HorizontalDivider()
+            SeenStatus(calendarId, dayId)
+        }
+    }
+}
+
+/** On a special day the builder picks the type by hand instead of spinning. */
+@Composable
+private fun TypePicker(
+    save: suspend (SurpriseType) -> SurpriseType,
+    onPicked: (SurpriseType) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var selected by remember { mutableStateOf<SurpriseType?>(null) }
+    var status by remember { mutableStateOf(SaveStatus.Idle) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Hoy es un día especial: tú eliges el tipo de sorpresa.")
+        Column(Modifier.selectableGroup()) {
+            SurpriseType.entries.forEach { type ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectable(
+                            selected = selected == type,
+                            onClick = { selected = type },
+                            role = Role.RadioButton,
+                        )
+                        .padding(vertical = 4.dp),
+                ) {
+                    RadioButton(selected = selected == type, onClick = null)
+                    Text(type.label, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+        if (status == SaveStatus.Failed) {
+            Text(
+                text = "No se pudo guardar. Revisa tu conexión.",
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        Button(
+            enabled = selected != null && status != SaveStatus.Saving,
+            onClick = {
+                val type = selected ?: return@Button
+                status = SaveStatus.Saving
+                scope.launch {
+                    try {
+                        onPicked(save(type))
+                    } catch (e: FirebaseFirestoreException) {
+                        Log.w("TypePicker", "Could not save the type", e)
+                        status = SaveStatus.Failed
+                    }
+                }
+            },
+        ) { Text("Elegir") }
+    }
+}
+
+/** The builder fills the surprise. Photo, video and audio get their editors later. */
+@Composable
+private fun SurpriseEditor(calendarId: String, dayId: String, surprise: Surprise) {
+    val type = surprise.type ?: return
+    val scope = rememberCoroutineScope()
+    var title by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.title) }
+    var body by rememberSaveable(calendarId, dayId) { mutableStateOf(surprise.body) }
+    var status by remember { mutableStateOf(SaveStatus.Idle) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Sorpresa: ${type.label}",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        if (type.hasMedia) {
+            Text("Muy pronto podrás subir el archivo desde aquí. El tipo ya quedó guardado.")
+            return@Column
+        }
+        OutlinedTextField(
+            value = title,
+            onValueChange = {
+                title = it.take(TITLE_MAX)
+                status = SaveStatus.Idle
+            },
+            label = { Text("Título (opcional)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = body,
+            onValueChange = {
+                body = it.take(BODY_MAX)
+                status = SaveStatus.Idle
+            },
+            label = {
+                Text(
+                    when (type) {
+                        SurpriseType.VOUCHER -> "¿Para qué es el vale?"
+                        SurpriseType.CHALLENGE -> "¿Cuál es el reto?"
+                        else -> "Tu mensaje"
+                    },
+                )
+            },
+            minLines = 4,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        when (status) {
+            SaveStatus.Saved -> Text(
+                text = "Guardado.",
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            SaveStatus.Failed -> Text(
+                text = "No se pudo guardar. Inténtalo de nuevo.",
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            SaveStatus.Idle, SaveStatus.Saving -> Unit
+        }
+        Button(
+            enabled = body.isNotBlank() && status != SaveStatus.Saving,
+            onClick = {
+                status = SaveStatus.Saving
+                scope.launch {
+                    status = try {
+                        saveSurpriseText(calendarId, dayId, title.trim(), body.trim())
+                        SaveStatus.Saved
+                    } catch (e: FirebaseFirestoreException) {
+                        Log.w("SurpriseEditor", "Could not save surprise $dayId", e)
+                        SaveStatus.Failed
+                    }
+                }
+            },
+        ) { Text("Guardar") }
+    }
+}
+
+private sealed interface SeenState {
+    data object Loading : SeenState
+    data object Error : SeenState
+    data class Loaded(val open: DayOpen?) : SeenState
+}
+
+/** Whether the recipient has seen the day, and the reaction. */
+@Composable
+private fun SeenStatus(calendarId: String, dayId: String) {
+    var state by remember(calendarId, dayId) { mutableStateOf<SeenState>(SeenState.Loading) }
+    LaunchedEffect(calendarId, dayId) {
+        state = try {
+            SeenState.Loaded(fetchOpen(calendarId, dayId))
+        } catch (e: FirebaseFirestoreException) {
+            Log.w("SeenStatus", "Could not read the seen mark of $dayId", e)
+            SeenState.Error
+        }
+    }
+    when (val current = state) {
+        SeenState.Loading -> Unit
+        SeenState.Error -> Text("No se pudo saber si ya lo vio.")
+        is SeenState.Loaded -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val open = current.open
+            Text(
+                when {
+                    open == null -> "Todavía no lo ha visto."
+                    open.seenAt == null -> "Ya lo vio."
+                    else -> "Lo vio el ${seenFormat.format(open.seenAt.atZone(ZoneId.systemDefault()))}."
+                },
+            )
+            when (val reaction = open?.reaction) {
+                is Reaction.Emoji -> Text("Su reacción: ${reaction.value}")
+                is Reaction.Text -> {
+                    Text("Su respuesta:", style = MaterialTheme.typography.labelLarge)
+                    Text(reaction.value)
+                }
+                null -> Unit
+            }
+        }
+    }
+}

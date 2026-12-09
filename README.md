@@ -87,7 +87,21 @@ in the time zone of the machine that runs it:
 `npm run check:lock` signs in with the test accounts and checks that a signed-out
 user is denied, that the recipient reads an unlocked day but not a locked one,
 and that the builder reads every day. It only picks days of
-`christmas-2026-test` that hold a surprise.
+`christmas-2026-test` that hold a surprise. It also checks the "seen" mark and
+the reactions:
+
+- A locked day has no mark, and the recipient cannot create one.
+- The recipient marks an unlocked day seen. The mark is written once and never
+  deleted, so each run marks the next unlocked day without one (SKIP once
+  every unlocked day has a mark).
+- On the first unlocked day, a text reaction of 99 or 201 characters is denied,
+  and texts of 100 and 200 characters, 200 `ñ`, 100 emoji and the family
+  emoji are allowed: their code points, UTF-16 units and UTF-8 bytes differ, so
+  they show which unit the rules' `size()` counts. Every run ends that reaction
+  with the same 200-character text.
+- The builder cannot send the reaction the recipient was just allowed, and
+  cannot mark seen an unlocked day the recipient could mark.
+- The builder can write a surprise's stored type again but cannot change it.
 
 Right after the first deploy on a new Firestore database, the rules can take
 several minutes to apply everywhere: the seed may fail with `permission-denied`
@@ -95,11 +109,12 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 
 ## Data model
 
-| Path                               | Fields                                                                                                     | Who reads                                 |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids; optional timeZone, palette              | both members                              |
-| `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                                           | both members, always (the grid)           |
-| `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body                                                                                | builder always; recipient from `unlockAt` |
+| Path                               | Fields                                                                                        | Who reads                                 |
+| ---------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids; optional timeZone, palette | both members                              |
+| `calendars/{id}/days/{dayId}`      | number, unlockAt                                                                              | both members, always (the grid)           |
+| `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body                                                                   | builder always; recipient from `unlockAt` |
+| `calendars/{id}/opens/{dayId}`     | seenAt, reaction (`emoji` or `text`, with `at`)                                               | both members                              |
 
 Days and surprises are separate because Firestore rules are not filters: the grid
 must read every day, while the surprise content stays locked.
@@ -112,6 +127,19 @@ must read every day, while the surprise content stays locked.
 - `palette`: the id of the colors the builder picked (front C).
 - `dayId`: the two-digit day number, `01` to `31`. The grid shows every day of the
   month, even one without a day document.
+- `type` is one of `message`, `photo`, `video`, `voucher`, `audio` or
+  `challenge` (shown as Mensaje, Foto, Vídeo, Vale, Audio and Reto). The
+  roulette stores it as soon as it is drawn, with the day's `unlockAt`, and
+  adds the day to `days` if it is not there yet, so reopening the day never
+  spins again; the rules refuse to change a stored type. On special days the
+  builder picks it by hand. `title` and
+  `body` are the written part of a message, a voucher or a challenge.
+- `opens/{dayId}` is written only by the recipient, and only from the
+  surprise's `unlockAt`: `seenAt` (server time) once, when the recipient first
+  opens a filled surprise, then `reaction`, an `emoji` or a `text` of 100 to
+  200 characters, with `at` (server time). The reaction can be changed later;
+  `seenAt` cannot, and nothing deletes the document. Its create ("seen") and
+  its updates (reaction) are what notify the builder.
 
 ## Deploy
 
