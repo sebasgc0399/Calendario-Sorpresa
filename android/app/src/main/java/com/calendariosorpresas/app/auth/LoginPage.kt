@@ -1,0 +1,71 @@
+package com.calendariosorpresas.app.auth
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
+
+/** The top and bottom padding [AlmanacSheet] puts around its content. */
+private val SheetPadding = 8.dp + 14.dp
+
+/**
+ * [this] style at [size], whatever the phone's font size: the pages are
+ * drawings with a fixed sheet, and the screen says the same in its own text.
+ */
+@Composable
+internal fun TextStyle.drawn(size: Dp, letterSpacing: Dp = 0.dp): TextStyle = with(LocalDensity.current) {
+    copy(fontSize = size.toSp(), lineHeight = size.toSp(), letterSpacing = letterSpacing.toSp())
+}
+
+/**
+ * A tear-off calendar page (boards Entrar-*): the almanac's band and sheet,
+ * [sheetHeight] high, with [month] over the day's [number] and, on the login
+ * page, a [weekday] under it. A drawing only: the screen reader skips it.
+ * [numberModifier] lets a page circle its number.
+ */
+@Composable
+internal fun DatePage(
+    month: String,
+    number: String,
+    sheetHeight: Dp,
+    numberSize: Dp,
+    numberColor: Color,
+    modifier: Modifier = Modifier,
+    weekday: String? = null,
+    labelSize: Dp = 10.dp,
+    gap: Dp = 4.dp,
+    numberModifier: Modifier = Modifier,
+) {
+    val label = MaterialTheme.typography.labelSmall.drawn(labelSize, letterSpacing = labelSize * 0.25f)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    AlmanacSheet(label = "", modifier = modifier.clearAndSetSemantics {}) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(sheetHeight - SheetPadding),
+        ) {
+            Text(text = month, style = label, color = muted)
+            Text(
+                text = number,
+                style = MaterialTheme.typography.displayLarge.drawn(numberSize),
+                color = numberColor,
+                modifier = numberModifier,
+            )
+            weekday?.let { Text(text = it, style = label, color = muted) }
+        }
+    }
+}
