@@ -35,15 +35,23 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.ui.almanac.LockGlyph
+import com.calendariosorpresas.app.ui.almanac.PencilAsset
+import com.calendariosorpresas.app.ui.almanac.PencilMark
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private sealed interface RecipientState {
     data object Loading : RecipientState
@@ -51,9 +59,9 @@ private sealed interface RecipientState {
 
     /**
      * Nothing to read: not open yet, or open with nothing stored or nothing filled;
-     * [isEmpty] once the server marked it empty.
+     * [mark], the server's, once it marked the day empty.
      */
-    data class Locked(val isEmpty: Boolean) : RecipientState
+    data class Locked(val mark: EmptyMark?) : RecipientState
 
     /** The type is drawn but the builder has not filled it yet, and the server has not marked the day empty. */
     data object Waiting : RecipientState
@@ -80,12 +88,11 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant, 
                 // Drawn but never filled: once the server marked it empty, it says so.
                 is SurpriseResult.Ready -> when {
                     result.surprise.isFilled -> RecipientState.Ready(result.surprise)
-                    isDayEmpty(calendarId, dayId) -> RecipientState.Locked(isEmpty = true)
-                    else -> RecipientState.Waiting
+                    else -> readEmptyMark(calendarId, dayId)?.let { RecipientState.Locked(it) } ?: RecipientState.Waiting
                 }
                 // The rules deny a day with nothing stored, so it reads as locked;
-                // a day the server judged at its midnight has emptyAt.
-                SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked(isDayEmpty(calendarId, dayId))
+                // a day the server judged at its midnight has emptyAt, and grace in a grace month.
+                SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked(readEmptyMark(calendarId, dayId))
             }
         } catch (e: FirebaseFirestoreException) {
             Log.w("RecipientDay", "Could not read surprise $dayId", e)
@@ -111,8 +118,9 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant, 
         }
         is RecipientState.Locked -> {
             val now = Instant.now()
-            if (current.isEmpty) {
-                EmptyDay(closedDayText(unlockAt, now, isEmpty = true))
+            val mark = current.mark
+            if (mark != null) {
+                EmptyDay(unlockAt, mark, closedDayText(unlockAt, now, isEmpty = true))
             } else {
                 StateLine(closedDayTile(unlockAt, now), closedDayText(unlockAt, now, isEmpty = false))
             }
@@ -247,20 +255,144 @@ private fun StateTileMark(tile: StateTile) {
     }
 }
 
-/** The day the server left empty (board Abrir-Estados): its [headline], centred. */
+/**
+ * The line under «Este día quedó vacío.» ([closedDayText]), from the server's
+ * [mark] only: none before it (never «costó una X», never the grace line). A
+ * grace month's day names the grace month, with no owner, for both (doc L49,
+ * Q4; the user's words, S7). Any other day tells the recipient whose X it was
+ * (board Abrir-Estados); no board shows the builder's, so the builder gets none.
+ */
+internal fun emptyDayNote(mark: EmptyMark?, isBuilder: Boolean): String? = when {
+    mark == null -> null
+    mark.grace -> "Era el mes de gracia: no costó X."
+    isBuilder -> null
+    else -> "A tu pareja le costó una X."
+}
+
+/** Whether the empty day's sheet carries the pencil ✕ (board Abrir-Estados): only a day that cost an X (L9). */
+internal fun emptySheetCrossed(mark: EmptyMark?): Boolean = mark != null && !mark.grace
+
+/**
+ * The date of a day from its [unlockAt], a local midnight: twelve hours later
+ * is the same date in UTC for any zone within ±12 h, as in [monthEndOf].
+ */
+internal fun dayDateOf(unlockAt: Instant): LocalDate = unlockAt.plus(Duration.ofHours(12)).atZone(ZoneOffset.UTC).toLocalDate()
+
+private val spanish = Locale.forLanguageTag("es")
+
+/** The empty day's sheet: its month and its weekday in capitals («DICIEMBRE», «LUNES»). */
+internal fun sheetCaps(date: LocalDate): Pair<String, String> =
+    DateTimeFormatter.ofPattern("MMMM", spanish).format(date).uppercase(spanish) to
+        DateTimeFormatter.ofPattern("EEEE", spanish).format(date).uppercase(spanish)
+
+/**
+ * The day the server left empty (board Abrir-Estados): its torn-off sheet,
+ * crossed with the pencil unless it cost no X, its [headline], centred, and
+ * the line under it ([emptyDayNote]).
+ */
 @Composable
-private fun EmptyDay(headline: String) {
+private fun EmptyDay(unlockAt: Instant, mark: EmptyMark, headline: String) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 14.dp),
     ) {
+        EmptySheet(dayDateOf(unlockAt), crossed = emptySheetCrossed(mark))
         Text(
             text = headline,
             style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 26.4.sp),
             textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 26.dp),
         )
+        emptyDayNote(mark, isBuilder = false)?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+                color = LocalPalette.current.muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+/** The sheet's torn top edge (board Abrir-Estados): x as a share of the width, y in dp. */
+private val tornTop = listOf(
+    0f to 7f, 0.05f to 1f, 0.10f to 6f, 0.15f to 0f, 0.21f to 6f, 0.27f to 1f, 0.33f to 7f, 0.39f to 0f, 0.45f to 6f,
+    0.51f to 1f, 0.57f to 7f, 0.63f to 0f, 0.69f to 6f, 0.75f to 1f, 0.81f to 7f, 0.87f to 0f, 0.93f to 6f, 1f to 1f,
+)
+
+private val TornSheet: Shape = GenericShape { size, _ ->
+    // GenericShape gives no density; the sheet is 204 dp wide, so its width does.
+    val dp = size.width / 204f
+    tornTop.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(0f, y * dp) else lineTo(x * size.width, y * dp) }
+    lineTo(size.width, size.height)
+    lineTo(0f, size.height)
+    close()
+}
+
+/**
+ * The empty day's sheet, 204 × 226 dp and tilted 2°, hidden from TalkBack
+ * (the headline says it): the month, the day's number faded, the weekday, and
+ * the pencil ✕ across it when [crossed]. Fixed sizes, like the paper's.
+ */
+@Composable
+private fun EmptySheet(date: LocalDate, crossed: Boolean) {
+    val palette = LocalPalette.current
+    val tones = palette.almanac
+    val density = LocalDensity.current
+    val (month, weekday) = sheetCaps(date)
+    val capsSize = with(density) { 11.dp.toSp() }
+    val numberSize = with(density) { 132.dp.toSp() }
+    val caps = MaterialTheme.typography.labelSmall.copy(fontSize = capsSize, lineHeight = capsSize, letterSpacing = 2.4.sp)
+    Box(
+        modifier = Modifier
+            .size(204.dp, 226.dp)
+            .clearAndSetSemantics {}
+            .graphicsLayer { rotationZ = -2f }
+            .shadow(10.dp, TornSheet, clip = false, ambientColor = tones.shadow, spotColor = tones.shadow)
+            .background(tones.notebook, TornSheet),
+    ) {
+        Text(
+            text = month,
+            style = caps,
+            color = palette.muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 26.dp),
+        )
+        Text(
+            text = "${date.dayOfMonth}",
+            style = MaterialTheme.typography.displayLarge.copy(fontSize = numberSize, lineHeight = numberSize),
+            color = palette.muted.copy(alpha = 0.45f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 50.dp),
+        )
+        Text(
+            text = weekday,
+            style = caps,
+            color = palette.muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = 22.dp),
+        )
+        if (crossed) {
+            PencilMark(
+                asset = PencilAsset.GRID_X,
+                color = MaterialTheme.colorScheme.primary,
+                alpha = 0.9f,
+                modifier = Modifier
+                    .padding(start = 26.dp, end = 26.dp, top = 46.dp)
+                    .fillMaxWidth()
+                    .height(150.dp),
+            )
+        }
     }
 }
 

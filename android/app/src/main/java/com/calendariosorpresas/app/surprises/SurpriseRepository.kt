@@ -113,12 +113,28 @@ internal fun storedSurprise(data: Map<String, Any?>): Surprise {
 }
 
 /**
- * Whether the server marked the day empty for good: its `unlockAt` passed with
- * no surprise, and `days/{dayId}.emptyAt` is set (only the server writes it).
- * Both members may read the day. Throws [FirebaseFirestoreException].
+ * The server's mark on a day it left empty for good: its `unlockAt` passed
+ * with no surprise, and `days/{dayId}.emptyAt` is set. [grace]: the day was in
+ * a grace month, so it cost no X (`grace: true`, written beside `emptyAt`).
+ * Only the server writes either.
  */
-suspend fun isDayEmpty(calendarId: String, dayId: String): Boolean =
-    calendarRef(calendarId).collection("days").document(dayId).get().await().getTimestamp("emptyAt") != null
+data class EmptyMark(val grace: Boolean)
+
+/**
+ * A `days/{dayId}` document's fields, [data] as Firestore returns them (null
+ * without a document): its [EmptyMark] once `emptyAt` is set, else null. Read
+ * raw, like [storedSurprise]: a `grace` that is absent or not true reads false.
+ */
+internal fun storedEmptyMark(data: Map<String, Any?>?): EmptyMark? =
+    if (data?.get("emptyAt") is Timestamp) EmptyMark(grace = data["grace"] == true) else null
+
+/**
+ * Whether the server marked the day empty for good, and how ([EmptyMark]):
+ * null until it did. Both members may read the day. Throws
+ * [FirebaseFirestoreException].
+ */
+suspend fun readEmptyMark(calendarId: String, dayId: String): EmptyMark? =
+    storedEmptyMark(calendarRef(calendarId).collection("days").document(dayId).get().await().data)
 
 /**
  * Stores the type of a day, drawn by the roulette or picked by hand on a

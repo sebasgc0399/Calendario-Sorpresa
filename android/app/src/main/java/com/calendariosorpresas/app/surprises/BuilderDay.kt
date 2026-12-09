@@ -75,8 +75,8 @@ private sealed interface BuilderState {
     /** No type yet: the roulette, or the picker on a special day. */
     data object Empty : BuilderState
 
-    /** A day without content that can no longer be filled: see [isClosedForFilling]. */
-    data object EmptyForGood : BuilderState
+    /** A day without content that can no longer be filled: see [isClosedForFilling]; [mark] once the server judged it. */
+    data class EmptyForGood(val mark: EmptyMark?) : BuilderState
     /** A drawn surprise; [closed] once its day can no longer be changed ([isClosedForFilling]). */
     data class Typed(val surprise: Surprise, val seen: SeenState, val closed: Boolean = false) : BuilderState
 }
@@ -111,8 +111,12 @@ internal fun BuilderDay(
 ) {
     var state by remember(calendarId, dayId) { mutableStateOf<BuilderState>(BuilderState.Loading) }
     LaunchedEffect(calendarId, dayId) {
-        // Not asked of a seen day: it is final anyway.
-        suspend fun closed(): Boolean = isClosedForFilling(unlockAt, Instant.now(), isDayEmpty(calendarId, dayId))
+        // Not asked of a seen day: it is final anyway. The server's mark tells a grace month's day.
+        var mark: EmptyMark? = null
+        suspend fun closed(): Boolean {
+            mark = readEmptyMark(calendarId, dayId)
+            return isClosedForFilling(unlockAt, Instant.now(), mark != null)
+        }
         state = try {
             when (val result = fetchSurprise(calendarId, dayId)) {
                 is SurpriseResult.Ready -> when {
@@ -120,12 +124,12 @@ internal fun BuilderDay(
                         val seen = fetchSeen(calendarId, dayId)
                         BuilderState.Typed(result.surprise, seen, closed = !seen.isSeen && closed())
                     }
-                    closed() -> BuilderState.EmptyForGood
+                    closed() -> BuilderState.EmptyForGood(mark)
                     result.surprise.type == null -> BuilderState.Empty
                     // Drawn, not filled, and still open: the editor.
                     else -> BuilderState.Typed(result.surprise, fetchSeen(calendarId, dayId))
                 }
-                SurpriseResult.Empty -> if (closed()) BuilderState.EmptyForGood else BuilderState.Empty
+                SurpriseResult.Empty -> if (closed()) BuilderState.EmptyForGood(mark) else BuilderState.Empty
                 // The rules always let the builder read; a denial here is a failure.
                 SurpriseResult.Locked -> BuilderState.Error
             }
@@ -156,7 +160,10 @@ internal fun BuilderDay(
     when (val current = state) {
         BuilderState.Loading -> Text("Abriendo…")
         BuilderState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
-        BuilderState.EmptyForGood -> Text("Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.")
+        is BuilderState.EmptyForGood -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.")
+            emptyDayNote(current.mark, isBuilder = true)?.let { Text(it, color = LocalPalette.current.muted) }
+        }
         BuilderState.Empty, is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             when {
                 current is BuilderState.Typed -> TypedDay(calendarId, dayId, unlockAt, current) { state = it }
@@ -213,7 +220,7 @@ private fun TypedDay(
  */
 private fun builderHeader(state: BuilderState, flownIn: SurpriseType?): BuilderHeader? = when (state) {
     BuilderState.Loading, BuilderState.Error -> null
-    BuilderState.EmptyForGood -> BuilderHeader(type = null, fillable = false)
+    is BuilderState.EmptyForGood -> BuilderHeader(type = null, fillable = false)
     BuilderState.Empty -> BuilderHeader(flownIn, fillable = true)
     is BuilderState.Typed -> BuilderHeader(state.surprise.type ?: flownIn, fillable = true)
 }
