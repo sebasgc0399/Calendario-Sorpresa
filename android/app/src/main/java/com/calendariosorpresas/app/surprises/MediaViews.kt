@@ -632,8 +632,8 @@ private val FilmPoster = Brush.verticalGradient(0f to Color(0xFF6B4A3A), 0.7f to
 private fun FilmPlayer(player: Player, playback: Playback, aspectRatio: Float, description: String) {
     val palette = LocalPalette.current
     val tones = remember(palette) { cassetteTones(palette) }
-    var controlsShown by remember { mutableStateOf(false) }
-    var dragging by remember { mutableStateOf<Float?>(null) }
+    var controlsShown by remember(playback) { mutableStateOf(false) }
+    var dragging by remember(playback) { mutableStateOf<Float?>(null) }
     val showsControls = playback.showsPlay || controlsShown || dragging != null
     LaunchedEffect(controlsShown, playback.isPlaying, dragging) {
         if (controlsShown && playback.isPlaying && dragging == null) {

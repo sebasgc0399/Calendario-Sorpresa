@@ -241,7 +241,7 @@ internal fun CassettePlayer(playback: Playback, title: String, special: Boolean,
     val tones = remember(palette) { cassetteTones(palette) }
     // "Quitar animaciones": the spokes hold still; the packs keep showing the progress.
     val spin = remember { animatorsEnabled() }
-    var dragging by remember { mutableStateOf<Float?>(null) }
+    var dragging by remember(playback) { mutableStateOf<Float?>(null) }
     fun shownPosition(): Long = dragging?.let { (it * playback.durationMs).toLong() } ?: playback.positionMs
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -263,7 +263,7 @@ internal fun CassettePlayer(playback: Playback, title: String, special: Boolean,
             )
             Column(Modifier.weight(1f)) {
                 val known = playback.durationMs > 0
-                val stateText by remember { derivedStateOf { playerPositionText(shownPosition(), playback.durationMs) } }
+                val stateText by remember(playback) { derivedStateOf { playerPositionText(shownPosition(), playback.durationMs) } }
                 PlayerSeekBar(
                     fraction = dragging ?: playbackFraction(playback.positionMs, playback.durationMs),
                     enabled = known,
@@ -276,7 +276,7 @@ internal fun CassettePlayer(playback: Playback, title: String, special: Boolean,
                         dragging = null
                     },
                 )
-                val elapsed by remember { derivedStateOf { playerTime(shownPosition()) } }
+                val elapsed by remember(playback) { derivedStateOf { playerTime(shownPosition()) } }
                 // The slider already says both times to TalkBack.
                 Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
                     Text(elapsed, style = playerClockStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
