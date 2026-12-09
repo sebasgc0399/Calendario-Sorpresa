@@ -2,7 +2,8 @@
 // 44 and 45): "Si llegan las 12 y el día está vacío se acumulan "X" al tener 3
 // automáticamente deberá pagar a la cuenta del otro cierta cantidad."
 //
-// A day whose unlockAt has passed with no surprise document is empty for good:
+// A day whose unlockAt has passed with no filled surprise (none at all, or one
+// the roulette drew but nobody filled: answers 15, 22 and 29) is empty for good:
 // in one transaction it gets emptyAt, its builder gets one more X on the couple
 // (xCounts), and every third X opens the builder's debt or adds the couple's
 // debtAmount to the one still open ("se van sumando"). Then the recipient is
@@ -10,9 +11,9 @@
 // siempre y se le envía una notificación al receptor").
 //
 // Running it again changes nothing: a day with emptyAt is never judged twice.
-// firestore.rules keep the rest: a surprise only before its day's midnight, and
-// nobody but this job writes emptyAt, xCounts or debts (the creditor's "Ya me
-// pagó" aside).
+// firestore.rules keep the rest: a surprise is created or filled only before its
+// day's midnight, and nobody but this job writes emptyAt, xCounts or debts (the
+// creditor's "Ya me pagó" aside).
 import { Timestamp, FieldValue, getFirestore } from 'firebase-admin/firestore'
 import { getMessaging } from 'firebase-admin/messaging'
 import * as logger from 'firebase-functions/logger'
@@ -42,6 +43,34 @@ const pesos = new Intl.NumberFormat('es-CO')
  */
 export function isDue({ unlockAt, createdAt, emptyAt }, now) {
   return !emptyAt && unlockAt <= now && createdAt < unlockAt
+}
+
+/** The types the roulette draws whose content is a file: a photo, a video or an audio. */
+const MEDIA_TYPES = new Set(['photo', 'video', 'audio'])
+const TEXT_TYPES = new Set(['message', 'voucher', 'challenge'])
+
+/** A surprise's file, as the app reads it: both a path and a content type. */
+function hasFile(media) {
+  return typeof media?.path === 'string' && typeof media?.contentType === 'string'
+}
+
+/**
+ * Whether a surprise document ([surprise], its data, or nothing) holds content:
+ * the app's test (Surprise.isFilled, front B), the one that lets the recipient's
+ * dialog show the day and mark it seen. A photo surprise needs a photo (in
+ * photos, or in media when written before photos existed), a video or an audio
+ * its file, and the rest a body that is not blank. A type the app does not know
+ * is never filled.
+ */
+export function isFilled(surprise) {
+  const type = surprise?.type
+  if (type === 'photo') {
+    const photos = Array.isArray(surprise.photos) ? surprise.photos.filter((photo) => typeof photo === 'string') : []
+    return photos.length > 0 || hasFile(surprise.media)
+  }
+  if (MEDIA_TYPES.has(type)) return hasFile(surprise.media)
+  if (TEXT_TYPES.has(type)) return typeof surprise.body === 'string' && surprise.body.trim() !== ''
+  return false
 }
 
 /**
@@ -137,9 +166,10 @@ export async function judgeDueDays(now = Timestamp.now()) {
 
 /**
  * In one transaction, reads the day, its surprise and the couple again, and,
- * when the day is still due and still has no surprise, marks it empty and adds
- * the X (and the debt). Returns what the notice needs, or null when nothing
- * changed.
+ * when the day is still due and its surprise is still missing or unfilled
+ * ([isFilled]), marks it empty and adds the X (and the debt). An unfilled
+ * surprise document stays as it is: the rules refuse to fill it after the
+ * day's midnight. Returns what the notice needs, or null when nothing changed.
  */
 async function judgeDay(db, calendar, dayRef, now) {
   const builderUid = calendar.get('builderUid')
@@ -151,7 +181,7 @@ async function judgeDay(db, calendar, dayRef, now) {
   if (coupleRef) refs.push(coupleRef)
   return db.runTransaction(async (transaction) => {
     const [day, surprise, couple] = await transaction.getAll(...refs)
-    if (!day.exists || surprise.exists || !isDue(dayTimes(day), now.toMillis())) return null
+    if (!day.exists || isFilled(surprise.data()) || !isDue(dayTimes(day), now.toMillis())) return null
     const number = day.get('number') ?? Number.parseInt(day.id, 10)
     transaction.update(dayRef, { emptyAt: now })
     if (!couple?.exists) {
