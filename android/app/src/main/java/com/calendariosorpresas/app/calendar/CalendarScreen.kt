@@ -553,6 +553,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             ritual = ritual,
                             unlockingDay = unlocking?.date?.takeIf { !ritual.unlocked },
                             fills = fillsShown(fills?.fills, isBuilder, openedDayIds),
+                            fillsComplete = fills?.complete != false,
                             onDayClick = { day, locked ->
                                 val seenDay = seenDayIds?.contains(day.id) == true
                                 if (locked) {
@@ -886,8 +887,8 @@ internal fun lookBeforeOpening(
     fills: Map<String, DayFill>? = null,
 ): DayLook = dayLook(day, isBuilder, day.unlockAt.minusMillis(1), day.date.minusDays(1), special, fills = fills)
 
-/** A day number's color in the grid. */
-internal enum class DayTone {
+/** A day number's color in the grid; the [faint] ones at [FAINT_ALPHA]. */
+internal enum class DayTone(val faint: Boolean = false) {
     /** An opened day. */
     INK,
 
@@ -904,7 +905,24 @@ internal enum class DayTone {
      * A day of the builder's grid before its fill is read: it claims no state
      * («Lleno», «Sorteado» or «Por llenar») until it knows it (L41).
      */
-    FAINT,
+    FAINT(faint = true),
+
+    /** [FAINT] on a special day: its gold, as faint (L55). */
+    FAINT_ACCENT(faint = true),
+}
+
+/**
+ * The tone a builder's day waits in while its fill is not known: faint, in the
+ * gold of a [special] day, which is the calendar's and not a fill state (L55),
+ * so the fade into its state keeps its hue.
+ */
+internal fun faintTone(special: Boolean): DayTone = if (special) DayTone.FAINT_ACCENT else DayTone.FAINT
+
+/** The hue [tone] is drawn in: a faint tone's whole one ([DayTone.faint] gives its strength). */
+internal fun toneHue(tone: DayTone): DayTone = when (tone) {
+    DayTone.FAINT -> DayTone.MUTED
+    DayTone.FAINT_ACCENT -> DayTone.ACCENT
+    else -> tone
 }
 
 /** The pencil mark drawn over a day. */
@@ -958,7 +976,8 @@ internal data class DayLook(
  * circle; any other day is open, in ink. Today and the open days show their type
  * once [fills] holds it: for the recipient, [fills] holds only the days they
  * opened ([fillsShown]; board Main). A [special] day's outline or ink is gold.
- * [fills]: null while they load.
+ * [fills]: null while they load; [fillsComplete]: whether every read went
+ * through ([DayFillReading.complete]).
  */
 internal fun dayLook(
     day: CalendarDay,
@@ -968,6 +987,7 @@ internal fun dayLook(
     special: Boolean,
     blocked: Boolean = false,
     fills: Map<String, DayFill>? = null,
+    fillsComplete: Boolean = true,
 ): DayLook {
     val isToday = day.date == today
     val type = fills?.get(day.id)?.type
@@ -976,6 +996,7 @@ internal fun dayLook(
         isBuilder -> builderLook(
             fill = fills?.get(day.id),
             read = fills != null,
+            complete = fillsComplete,
             special = special,
             isToday = isToday,
             closed = isClosedForFilling(day.unlockAt, now, isEmpty = false),
@@ -990,19 +1011,30 @@ internal fun dayLook(
 /**
  * A day of the builder's grid not left empty by the midnight job (board
  * Cal-Armo; its days are never locked, and the debt's tint is the recipient's),
- * today in its pencil circle. Until the fills are [read] it waits [DayTone.FAINT],
- * claiming no state (L41). Once its midnight has passed ([closed], BuilderDay's
- * isClosedForFilling) without a complete surprise, it can no longer be filled:
- * it is empty, muted, with no X until the midnight job's mark says it cost one.
- * Otherwise its [FillState]: «Lleno» in ink over its type, «Sorteado» outlined in
- * ink over its muted type, «Por llenar» outlined and muted. Gold on a [special] day.
+ * today in its pencil circle. Until the fills are [read] it waits faint
+ * ([faintTone]), claiming no state (L41). Once its midnight has passed ([closed],
+ * BuilderDay's isClosedForFilling) without a complete surprise, it can no longer
+ * be filled: it is empty, muted, with no X until the midnight job's mark says it
+ * cost one. A closed day with no fill in a reading that is not [complete] may
+ * have been filled (its read may have failed), so it waits faint until a reading
+ * has it (T4b2's recheck). Otherwise its [FillState]: «Lleno» in ink over its
+ * type, «Sorteado» outlined in ink over its muted type, «Por llenar» outlined and
+ * muted. Gold on a [special] day, waiting faint too (L55).
  */
-private fun builderLook(fill: DayFill?, read: Boolean, special: Boolean, isToday: Boolean, closed: Boolean): DayLook {
+private fun builderLook(
+    fill: DayFill?,
+    read: Boolean,
+    complete: Boolean,
+    special: Boolean,
+    isToday: Boolean,
+    closed: Boolean,
+): DayLook {
     val circle = if (isToday) DayOverlay.TODAY_CIRCLE else null
     val ink = if (special) DayTone.ACCENT else DayTone.INK
     val state = fillState(fill)
     return when {
-        !read -> DayLook(DayTone.FAINT, overlay = circle)
+        !read -> DayLook(faintTone(special), overlay = circle)
+        closed && fill == null && !complete -> DayLook(faintTone(special), overlay = circle)
         closed && state != FillState.FILLED -> DayLook(DayTone.MUTED, overlay = circle, empty = true)
         state == FillState.FILLED -> DayLook(ink, overlay = circle, glyph = fill?.type, fill = state)
         state == FillState.DRAWN -> DayLook(ink, outlined = true, overlay = circle, glyph = fill?.type, fill = state)
@@ -1520,6 +1552,7 @@ private fun CalendarGrid(
     ritual: DailyRitual? = null,
     unlockingDay: LocalDate? = null,
     fills: Map<String, DayFill>? = null,
+    fillsComplete: Boolean = true,
 ) {
     val calendar = loaded.calendar
     val today = now.atZone(calendar.timeZone).toLocalDate()
@@ -1542,7 +1575,7 @@ private fun CalendarGrid(
                                 // This check only drives the UI; the real lock lives in firestore.rules.
                                 val locked = !isBuilder && day.unlockAt.isAfter(now)
                                 val special = specialDayOn(day.date)
-                                val look = dayLook(day, isBuilder, now, today, special != null, blocked(day), fills)
+                                val look = dayLook(day, isBuilder, now, today, special != null, blocked(day), fills, fillsComplete)
                                 val unlock = ritual?.takeIf { day.date == unlockingDay }
                                 DayCell(
                                     day = day,
@@ -1614,12 +1647,14 @@ private fun DayCell(
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
     val description = dayDescription(day, special?.occasion?.title, locked, look)
-    fun toneOf(tone: DayTone) = when (tone) {
-        DayTone.INK -> colors.onSurface
-        DayTone.ACCENT -> colors.tertiary
-        DayTone.PRIMARY -> colors.primary
-        DayTone.MUTED -> palette.muted
-        DayTone.FAINT -> palette.muted.copy(alpha = FAINT_ALPHA)
+    fun toneOf(tone: DayTone): Color {
+        val hue = when (toneHue(tone)) {
+            DayTone.INK -> colors.onSurface
+            DayTone.ACCENT -> colors.tertiary
+            DayTone.PRIMARY -> colors.primary
+            else -> palette.muted
+        }
+        return if (tone.faint) hue.copy(alpha = FAINT_ALPHA) else hue
     }
     val tone = toneOf(look.tone)
     val outline = with(LocalDensity.current) { Stroke(width = 1.1.dp.toPx()) }
@@ -1646,13 +1681,14 @@ private fun DayCell(
             modifier = Modifier.clearAndSetSemantics {},
         ) {
             if (unlock == null && isBuilder) {
-                // A day waits faint for its fill, then fades into its state (L41).
-                val reveal = rememberFillReveal(waiting = look.tone == DayTone.FAINT)
+                // A day waits faint for its fill, a special day in its gold (L55), then
+                // fades into its state (L41).
+                val reveal = rememberFillReveal(waiting = look.tone.faint)
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = "${day.number}",
                         style = numberStyle(outlined = false),
-                        color = toneOf(DayTone.FAINT),
+                        color = toneOf(faintTone(special != null)),
                         modifier = Modifier.graphicsLayer { alpha = 1f - reveal.value },
                     )
                     Text(
@@ -1730,7 +1766,7 @@ private fun DayCell(
 /** A surprise type's glyph under a day's number (boards Main and Cal-Armo). */
 private val DayGlyphSize = DAY_GLYPH_DP.dp
 
-/** How much of the muted ink a builder's day keeps while it waits for its fill ([DayTone.FAINT]). */
+/** How much of its hue, muted ink or gold, a builder's day keeps while it waits for its fill ([DayTone.faint]). */
 private const val FAINT_ALPHA = 0.45f
 
 /** How long a builder's day takes to fade from waiting for its fill into its state. */

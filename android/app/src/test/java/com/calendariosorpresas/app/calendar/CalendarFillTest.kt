@@ -3,6 +3,7 @@ package com.calendariosorpresas.app.calendar
 import com.calendariosorpresas.app.surprises.SurpriseType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -116,7 +117,7 @@ class CalendarFillTest {
         (1..31).filter { it != 9 }.forEach { number ->
             assertEquals("day $number", DayLook(DayTone.FAINT), look(number, isBuilder = true, fills = null))
         }
-        assertEquals(DayLook(DayTone.FAINT), look(24, isBuilder = true, special = true, fills = null))
+        assertEquals(DayLook(DayTone.FAINT_ACCENT), look(24, isBuilder = true, special = true, fills = null))
         assertEquals(DayLook(DayTone.FAINT, overlay = DayOverlay.TODAY_CIRCLE), look(9, isBuilder = true, fills = null))
         // A day the midnight job left empty is known without its fill: it keeps its look.
         assertEquals(
@@ -124,6 +125,42 @@ class CalendarFillTest {
             look(7, isBuilder = true, emptyAt = emptied, fills = null),
         )
         assertEquals("Día 5", dayDescription(day(5), null, false, look(5, isBuilder = true, fills = null)))
+    }
+
+    @Test
+    fun `while the builder's fills load a special day keeps its gold at the other days' faint strength (L55)`() {
+        val loading = look(24, isBuilder = true, special = true, fills = null)
+        assertEquals(DayLook(DayTone.FAINT_ACCENT), loading)
+        // Being special is the calendar's, not a fill state: gold, as faint as the other days waiting.
+        assertEquals(DayTone.ACCENT, toneHue(loading.tone))
+        assertTrue(loading.tone.faint)
+        assertEquals(DayTone.FAINT.faint, loading.tone.faint)
+        // So the fade into its fill state changes the state, not the hue.
+        assertEquals(toneHue(loading.tone), toneHue(look(24, isBuilder = true, special = true).tone))
+        // Today stays faint like the other days: its pencil circle marks it.
+        assertEquals(DayLook(DayTone.FAINT, overlay = DayOverlay.TODAY_CIRCLE), look(9, isBuilder = true, fills = null))
+    }
+
+    @Test
+    fun `while the builder's reading is incomplete, a closed day whose read failed waits faint, never spoken «quedó vacío»`() {
+        // A partial reading: day 5's read failed, so it is absent (it may have been filled);
+        // day 6's went through: a type drawn, never filled.
+        val partial = fills + (dayId(6) to voucherDrawn)
+        fun partialLook(number: Int, special: Boolean = false, read: Map<String, DayFill> = partial) =
+            dayLook(day(number), isBuilder = true, now = now, today = today, special = special, fills = read, fillsComplete = false)
+        assertEquals(DayLook(DayTone.FAINT), partialLook(5))
+        assertEquals("Día 5", dayDescription(day(5), null, false, partialLook(5)))
+        assertEquals(DayLook(DayTone.FAINT_ACCENT), partialLook(5, special = true))
+        // Today, the 9th, closed once it opened, its read failed too: faint in its circle.
+        assertEquals(DayLook(DayTone.FAINT, overlay = DayOverlay.TODAY_CIRCLE), partialLook(9, read = partial - dayId(9)))
+        // A read that went through and says not filled keeps the empty look.
+        assertEquals(DayLook(DayTone.MUTED, empty = true), partialLook(6))
+        assertEquals("Día 6, quedó vacío", dayDescription(day(6), null, false, partialLook(6)))
+        // A filled day, and a day still open to filling, keep their states.
+        assertEquals(DayLook(DayTone.INK, glyph = SurpriseType.MESSAGE, fill = FillState.FILLED), partialLook(4))
+        assertEquals(DayLook(DayTone.MUTED, outlined = true, fill = FillState.TO_FILL), partialLook(20))
+        // Once a complete reading has it, a closed day with no surprise is empty.
+        assertEquals(DayLook(DayTone.MUTED, empty = true), dayLook(day(5), true, now, today, false, fills = partial, fillsComplete = true))
     }
 
     @Test

@@ -46,7 +46,7 @@ class DayLookTest {
     fun `the builder's days are never locked - before their fills are read they wait faint, without a lock`() {
         (1..31).forEach { number -> assertFalse("day $number", look(number, isBuilder = true).lock) }
         assertEquals(DayLook(DayTone.FAINT), look(24, isBuilder = true))
-        assertEquals(DayLook(DayTone.FAINT), look(24, isBuilder = true, special = true))
+        assertEquals(DayLook(DayTone.FAINT_ACCENT), look(24, isBuilder = true, special = true))
     }
 
     @Test
