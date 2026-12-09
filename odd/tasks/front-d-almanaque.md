@@ -24,7 +24,7 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
 | T2 | S1, S2, S8 (63) | inline, writer D | done | L8 |
 | T3 | S7 | split (L4): the `LedgerPanel` texts go in T4 (writer D); `StoredDay`'s `grace` and the album's text go in T9 (the parent) | the T9 part done (ed97b0b, L11); the `LedgerPanel` texts with T4 | |
 | T4 | S1, S2, S7 | writer D (context backstop): T4a static look and tabs; T4b motion, the grace wiring and the type glyph | T4a done, verified; T4b1 done, B1 and B2 rechecked (L44); T4b2 done, verified with 2 blockers (L44); correction batch done (L52), blocker recheck and emulator recheck pending | d1bf253, 0437c6d, e832d2e, 61267b5, 95ad39e; 3f6e6ea..7b2350b, 8692ed1, 5b5e507; d5cf502, 6a52ae6, 11ae15d; 2a9312b; c577e0e, e14be7c, 1c2be99, ef1ed06; L18, L24, L32, L35, L40, L52 |
-| T5 | S1, S2, S8 (63) | writer D per unit (L46): A, B1, B2, B3, B3b, B4, C1, C2, D1, D2; on `feat/almanaque-t5a`, worktree e (parallel units) | A done (L51); B1 running | 2fa5101, 48cccd7, 1ff5505 |
+| T5 | S1, S2, S8 (63) | writer D per unit (L46): A, B1, B2, B3, B3b, B4, C1, C2, D1, D2; on `feat/almanaque-t5a`, worktree e (parallel units) | A, B1 done (L51, L54), verifier on A+B1 running; B2 (worktree e) and B3 (worktree f, `feat/almanaque-t5b3`) running | 2fa5101, 48cccd7, 1ff5505; 29d3165, 255782a, be7e9fa |
 | T6 | S1, S2, S8 (62) | the parent's writers, after T2: T6a (roulette) in worktree b, branch `feat/almanaque-armar` from f09817c, then T6b (editors, deadlines) | T6a done, verified; T6b done, verifier pending; merge tip: the T6a follow-up | 67897c1, 9bcc082, 3ad3e6b; L10, L16, L22, L23 |
 | T7 | S1, S2 | the parent's writer, worktree `calendario-sorpresas-b`, branch `feat/almanaque-entrar` from e7c627f | done, verified; merge tip da03821 (merged after T4a) | f903160, da03821; L10, L15 |
 | T8 | S1, S2 | the parent, on `feat/almanaque-cuenta` from this tip, worktree a (L48) | open | |
@@ -268,3 +268,18 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     5. A role switch rewrites the record.
     6. The cached ledger has the same root cause as A4.
   - **Second correction:** blocker 2 is the same blocker still failing, so it gets the one second correction the bounds allow. The writer runs in worktree c, from 5f5776f: a cache-only ledger's debt is provisional until the server answers or the existing `MOTION_WAIT_MS` wait ends; the record is also written when a complete card arrives after the motion started; and advisory 1 is fixed, with the neutral look for a failed read. If blocker 2 still fails after this, it becomes a «Needs your decision» item. The parent was told the writer touches `couple/Ledger.kt` (a cache flag only).
+- **L54** (2026-12-09, night) T5 unit B1 is done on `feat/almanaque-t5a`. Checks: RED was the compile failure on 62 unresolved references; GREEN was `DayHeaderTest` 9/9 and `SurpriseContentTest` 2/2; the full run passed 306 tests, 0 failures. No device was used.
+  - **29d3165:** `DayHeader.kt` holds the pure rules (`dayTypeLine`, `dayCapsLine`, `dayTopBarTitle`, `daySpoken`, `specialTag`, `dayHeaderDescription`), and `DayHeaderSlot` moved there from `BuilderDay`. The header has `numberModifier` and `glyphModifier` slots for C1, and TalkBack reads it as one heading.
+  - **255782a:** `SurpriseContent(showsType = true)` keeps the album's type line, and the day view passes false.
+  - **be7e9fa:** the day is now a full-screen `Dialog` window, with C1 to move it in-window. Its content is `DayScreen`, which doesn't depend on the dialog.
+    - The top bar has the 48 dp back arrow with `PressVeil` and `Role.Button`, labeled «Volver al calendario». The centered title adds « · Tú lo armas» for the builder.
+    - The header scrolls with the day, because the roulette's Canvas overlay would clip a fixed one.
+    - `RecipientDay(onType)` hands the opened type to the header.
+    - `BuilderDay(header, onHeader)`: `DayFillLine` is gone, and the header still fills only after a confirmed save.
+  - **Where B1 followed the boards over the brief:** the special day's number is not gold in the header (sorpresa's "The day's header colour"): today is primary, an empty day muted, any other day ink. Today's number is 80 sp, not Abrir-Mensaje's 96, per abrir-dia and `DayFlight`.
+  - **Left open:** 11 unused imports in `BuilderDay.kt`, kept to stay off the import block until the ideas merge. The builder's seen day shows its type twice until B2 passes `showsType = false`.
+  - **`CalendarScreen` wiring:** the new `SurpriseDialog` call (title, date, `isToday`, `isEmptyDay`, `knownType`) waits for the second correction. Until then, the caps line and the title are missing.
+  - **Risk:** item 3 (the signatures; the roulette's slot moved) and item 6. An independent verifier on A and B1 is running, static through git. In parallel, the two units without shared files:
+    - B2 in worktree e: the content per type, the states, the static stamps, Q4's lines with `grace` read in `isDayEmpty`'s existing read, and `showsType = false` at the builder's call.
+    - B3 in worktree f (`feat/almanaque-t5b3`, from be7e9fa): the cassette and the photo and video looks; `MediaViews`' signatures only gain optional parameters.
+  - **The parent's ideas branch:** tip 7539dfc in worktree b, 330 tests. Its `BuilderDay` commit 8a81394 changes the imports and the `SurpriseEditor` body only. Waiting for the parent's verifier and judge.
