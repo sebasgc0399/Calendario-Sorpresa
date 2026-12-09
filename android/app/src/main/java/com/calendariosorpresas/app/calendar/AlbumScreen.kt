@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -392,7 +393,9 @@ private fun AlbumMonth(
 ) {
     val calendar = entry.calendar
     val isBuilder = entry.role == Role.BUILDER
-    var openDay by remember(calendar.id) { mutableStateOf<CalendarDay?>(null) }
+    // Saved by id, so a font, dark-mode or locale change keeps the open day (and
+    // its conversation's draft): it comes back once the days load again.
+    var openDayId by rememberSaveable(calendar.id) { mutableStateOf<String?>(null) }
     val month by produceState<AlbumMonthDays?>(null, calendar.id) {
         value = try {
             AlbumMonthDays(loadMonth(calendar), failed = false)
@@ -408,6 +411,10 @@ private fun AlbumMonth(
         value = loadDayFillReading(calendar.id, days.filter { it.emptyAt == null }.map { it.id })
     }
     val types = remember(reading) { reading?.fills?.mapValues { it.value.type }.orEmpty() }
+    val openDay = albumOpenDay(month?.days, openDayId)
+    LaunchedEffect(month, openDayId) {
+        if (albumDayGone(month?.days, openDayId)) openDayId = null
+    }
 
     CalendarioTheme(paletteId = calendar.palette) {
         val colors = MaterialTheme.colorScheme
@@ -448,7 +455,7 @@ private fun AlbumMonth(
                                 days = loaded.days,
                                 isBuilder = isBuilder,
                                 now = now,
-                                onDayClick = { openDay = it },
+                                onDayClick = { openDayId = it.id },
                                 modifier = Modifier.padding(top = 8.dp),
                                 types = types,
                             )
@@ -464,12 +471,23 @@ private fun AlbumMonth(
         }
 
         openDay?.let { day ->
-            AlbumDayDialog(day = day, onClose = { openDay = null }) {
+            AlbumDayDialog(day = day, onClose = { openDayId = null }) {
                 AlbumDay(calendarId = calendar.id, day = day, isBuilder = isBuilder, owesDebt = owesDebt)
             }
         }
     }
 }
+
+/**
+ * The album's open day, saved by its [id] ([AlbumMonth]): the day it names
+ * among the loaded [days]; null while they load, or once it is gone.
+ */
+internal fun albumOpenDay(days: List<CalendarDay>?, id: String?): CalendarDay? =
+    if (id == null) null else days?.firstOrNull { it.id == id }
+
+/** Whether the open day [id] is gone from the loaded [days], so it closes quietly; never while they load. */
+internal fun albumDayGone(days: List<CalendarDay>?, id: String?): Boolean =
+    id != null && days != null && days.none { it.id == id }
 
 /** The board's "Si algo falla": some days could not be read, so an empty one may lack its ✕. */
 @Composable
