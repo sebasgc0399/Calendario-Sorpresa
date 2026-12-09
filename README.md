@@ -69,14 +69,25 @@ keystore that signed the build is registered in the Firebase project.
 
 ```sh
 npm install
-npm run seed         # a 24-day test Christmas calendar (calendars/christmas-2026-test)
+npm run seed         # two test Christmas calendars for December 2026, one per direction
 npm run check:lock   # the date lock, checked against the cloud
 npm run lint         # lints the scripts
 ```
 
+`npm run seed` writes two calendars for the whole December 2026 (31 days each),
+in the time zone of the machine that runs it:
+
+- `calendars/christmas-2026-test`: the test builder builds it for the test
+  recipient. Days 1 to 24 hold a test surprise; days 25 to 31 are empty, for the
+  builder to fill.
+- `calendars/christmas-2026-test-swapped`: the same month with the roles
+  swapped (the test recipient builds it for the test builder), with a few
+  surprises (days 1, 4, 8, 15 and 24).
+
 `npm run check:lock` signs in with the test accounts and checks that a signed-out
 user is denied, that the recipient reads an unlocked day but not a locked one,
-and that the builder reads every day.
+and that the builder reads every day. It only picks days of
+`christmas-2026-test` that hold a surprise.
 
 Right after the first deploy on a new Firestore database, the rules can take
 several minutes to apply everywhere: the seed may fail with `permission-denied`
