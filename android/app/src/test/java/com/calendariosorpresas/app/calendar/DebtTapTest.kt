@@ -34,4 +34,9 @@ class DebtTapTest {
     fun `a debtor opens a day left empty, which only says so`() {
         assertFalse(debtBlocksDay(owesDebt = true, seen = false, emptyAt = judged))
     }
+
+    @Test
+    fun `a debtor builder opens a past day the partner has not seen, read-only`() {
+        assertFalse(debtBlocksDay(owesDebt = true, seen = false, emptyAt = null, pastForBuilder = true))
+    }
 }

@@ -50,6 +50,7 @@ import com.calendariosorpresas.app.couple.buildBlockedNotice
 import com.calendariosorpresas.app.couple.rememberLedger
 import com.calendariosorpresas.app.notifications.WaitingSurpriseWindow
 import com.calendariosorpresas.app.surprises.SurpriseDialog
+import com.calendariosorpresas.app.surprises.hasPassed
 import com.calendariosorpresas.app.ui.NoticeSoundAction
 import com.calendariosorpresas.app.ui.PaletteAction
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
@@ -234,7 +235,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                         if (locked) {
                             val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
                             notice = "El día ${day.number} se abre el $opens."
-                        } else if (debtBlocksDay(owesDebt, seen, day.emptyAt)) {
+                        } else if (
+                            debtBlocksDay(
+                                owesDebt,
+                                seen,
+                                day.emptyAt,
+                                pastForBuilder = isBuilder && hasPassed(day.unlockAt, now),
+                            )
+                        ) {
                             // "No puede armar ni abrir, hasta pagar": the why, instead of the editor,
                             // the roulette or a surprise never opened.
                             notice = if (isBuilder) {
@@ -306,10 +314,16 @@ private fun rememberMinuteClock(): State<Instant> = produceState(Instant.now()) 
  * editor or roulette, or a surprise the recipient never opened, would show. A
  * day already [seen] opens front B's day view with its conversation (and, for
  * the builder, a voucher's redemption); a day the midnight job left empty
- * ([emptyAt]) opens to say so.
+ * ([emptyAt]) opens to say so. A day whose midnight has passed opens for its
+ * builder ([pastForBuilder]), read-only or closed: no editor or roulette shows
+ * there, and builder tiles are never locked.
  */
-internal fun debtBlocksDay(owesDebt: Boolean, seen: Boolean, emptyAt: Instant?): Boolean =
-    owesDebt && !seen && emptyAt == null
+internal fun debtBlocksDay(
+    owesDebt: Boolean,
+    seen: Boolean,
+    emptyAt: Instant?,
+    pastForBuilder: Boolean = false,
+): Boolean = owesDebt && !seen && emptyAt == null && !pastForBuilder
 
 /**
  * The title, the album's entry once a month has ended ([onAlbum]), this phone's
