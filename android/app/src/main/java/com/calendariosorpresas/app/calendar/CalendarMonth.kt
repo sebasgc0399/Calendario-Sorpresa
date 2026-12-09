@@ -5,8 +5,11 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
-/** What the grid reads from a day document. */
-data class StoredDay(val id: String, val unlockAt: Instant)
+/**
+ * What the grid reads from a day document. [emptyAt]: when the midnight job
+ * found the day without a surprise and left it empty for good (answer 29).
+ */
+data class StoredDay(val id: String, val unlockAt: Instant, val emptyAt: Instant? = null)
 
 /** The month a calendar covers: the month of its target date, in its zone. */
 fun Calendar.month(): YearMonth = YearMonth.from(targetDate.atZone(timeZone))
@@ -44,6 +47,7 @@ fun monthDays(calendar: Calendar, stored: Map<Int, StoredDay>): List<CalendarDay
             number = date.dayOfMonth,
             date = date,
             unlockAt = day?.unlockAt ?: opens,
+            emptyAt = day?.emptyAt,
         )
     }
 
@@ -52,13 +56,10 @@ fun leadingBlanks(month: YearMonth): Int = month.atDay(1).dayOfWeek.value - 1
 
 /**
  * The calendar to show among several of one role: the earliest whose month has
- * not ended yet in its zone, or else the latest one. Browsing the past ones (the
- * album) comes later.
+ * not ended yet in its zone, or else the latest one. The ended ones are browsed
+ * in the album ([albumEntries]).
  */
 fun List<Calendar>.currentAt(now: Instant): Calendar? {
     val byDate = sortedBy { it.targetDate }
-    return byDate.firstOrNull { calendar ->
-        val today = now.atZone(calendar.timeZone).toLocalDate()
-        !calendar.month().atEndOfMonth().isBefore(today)
-    } ?: byDate.lastOrNull()
+    return byDate.firstOrNull { !it.isMonthOver(now) } ?: byDate.lastOrNull()
 }

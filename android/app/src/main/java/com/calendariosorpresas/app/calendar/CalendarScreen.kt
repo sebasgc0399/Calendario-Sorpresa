@@ -2,6 +2,7 @@ package com.calendariosorpresas.app.calendar
 
 import android.util.Log
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -42,13 +45,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.SignOutButton
 import com.calendariosorpresas.app.couple.CoupleSetup
+import com.calendariosorpresas.app.couple.LedgerPanel
+import com.calendariosorpresas.app.couple.buildBlockedNotice
+import com.calendariosorpresas.app.couple.rememberLedger
 import com.calendariosorpresas.app.notifications.WaitingSurpriseWindow
 import com.calendariosorpresas.app.surprises.SurpriseDialog
+import com.calendariosorpresas.app.surprises.hasPassed
+import com.calendariosorpresas.app.ui.NoticeSoundAction
 import com.calendariosorpresas.app.ui.PaletteAction
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -78,8 +88,17 @@ private sealed interface ScreenState {
     data object Loading : ScreenState
     data object Error : ScreenState
 
-    /** At most one calendar per role: the one [currentAt] picks. */
-    data class Ready(val shown: Map<Role, LoadedCalendar>) : ScreenState
+    /**
+     * At most one calendar per role: the one [currentAt] picks. [all]: every
+     * calendar of the user, for the album. [provisional]: from the phone's
+     * cache, not yet confirmed by the server, so a calendar may still be
+     * missing (see [loadVerdict]).
+     */
+    data class Ready(
+        val shown: Map<Role, LoadedCalendar>,
+        val all: UserCalendars,
+        val provisional: Boolean,
+    ) : ScreenState
 }
 
 /** The day whose surprise is open, with what the surprise dialog may need. */
@@ -96,13 +115,33 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     var chosenPalettes by remember(user.uid) { mutableStateOf(emptyMap<String, String>()) }
     val now by rememberMinuteClock()
     var reloads by remember { mutableIntStateOf(0) }
+    var albumOpen by rememberSaveable(user.uid) { mutableStateOf(false) }
 
+    // The cache shows at once, marked as provisional; the server's answer
+    // replaces it. Creating the missing calendars waits for the server's
+    // complete list and runs beside the screen: the listener shows each new one.
     LaunchedEffect(user.uid, reloads) {
-        state = try {
-            ScreenState.Ready(loadShownCalendars(user.uid, Instant.now()))
+        val effect = this
+        var creationStarted = false
+        try {
+            userCalendarUpdates(user.uid).collectLatest { update ->
+                val now = Instant.now()
+                val found = Role.entries.any { update.calendars.of(it).isNotEmpty() }
+                val verdict = loadVerdict(calendarsFound = found, fromCache = update.fromCache)
+                if (verdict.mayWrite && !creationStarted) {
+                    creationStarted = true
+                    effect.launch { createOwnCalendars(user.uid, update.calendars.building, now) }
+                }
+                if (verdict == LoadVerdict.KEEP_LOADING) return@collectLatest
+                state = ScreenState.Ready(
+                    shown = loadShownCalendars(update.calendars, now, verdict),
+                    all = update.calendars,
+                    provisional = verdict == LoadVerdict.PROVISIONAL,
+                )
+            }
         } catch (e: FirebaseFirestoreException) {
             Log.w("CalendarScreen", "Could not load the calendars", e)
-            ScreenState.Error
+            state = ScreenState.Error
         }
     }
 
@@ -111,6 +150,32 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val role = chosenRole?.takeIf { it in shown } ?: listOf(Role.RECIPIENT, Role.BUILDER).firstOrNull { it in shown }
     val current = role?.let { shown[it] }
     val paletteId = current?.calendar?.let { chosenPalettes[it.id] ?: it.palette }
+
+    // The third X (answers 27-28 and 45): a member who owes cannot open a day
+    // they have not seen yet, nor build. firestore.rules enforce it; this only
+    // explains a tap. The days already seen still open (debtBlocksDay), so the
+    // seen marks are read for either role, again each minute while owing: the
+    // partner may open a day meanwhile.
+    val ledger = rememberLedger(user.uid, reloads)
+    val owesDebt = ledger?.owes(user.uid) == true
+    val owingCalendarId = current?.calendar?.id?.takeIf { owesDebt }
+    val seenDayIds by produceState<Set<String>?>(null, owingCalendarId, now) {
+        value = owingCalendarId?.let { id ->
+            try {
+                loadSeenDayIds(id)
+            } catch (e: FirebaseFirestoreException) {
+                Log.w("CalendarScreen", "Could not load the seen days", e)
+                emptySet()
+            }
+        }
+    }
+
+    // The calendars whose month has ended (requirement 11), from both sides.
+    val album = (state as? ScreenState.Ready)?.all?.let { albumEntries(it, now) }.orEmpty()
+    if (albumOpen && album.isNotEmpty()) {
+        AlbumScreen(entries = album, now = now, owesDebt = owesDebt, onClose = { albumOpen = false }, modifier = modifier)
+        return
+    }
 
     // The shown calendar's colors, chosen by its builder, for both members
     // (requirement 8); the Surface paints its background and text color.
@@ -121,7 +186,11 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             .fillMaxSize()
             .padding(horizontal = 16.dp),
     ) {
-        Header(title = current?.calendar?.title ?: DEFAULT_TITLE)
+        Header(
+            title = current?.calendar?.title ?: DEFAULT_TITLE,
+            onAlbum = if (album.isNotEmpty()) ({ albumOpen = true }) else null,
+        )
+        if ((state as? ScreenState.Ready)?.provisional == true) UpdatingHint()
         when (state) {
             ScreenState.Loading -> Status("Cargando…")
             ScreenState.Error -> Status("No se pudo cargar el calendario.")
@@ -156,14 +225,32 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                 onPaletteChange = { chosenPalettes = chosenPalettes + (current.calendar.id to it) },
                             )
                         }
+                ledger?.let { LedgerPanel(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 8.dp)) }
                 MonthGrid(
                     loaded = current,
                     isBuilder = isBuilder,
                     now = now,
                     onDayClick = { day, locked ->
+                        val seen = seenDayIds?.contains(day.id) == true
                         if (locked) {
                             val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
                             notice = "El día ${day.number} se abre el $opens."
+                        } else if (
+                            debtBlocksDay(
+                                owesDebt,
+                                seen,
+                                day.emptyAt,
+                                pastForBuilder = isBuilder && hasPassed(day.unlockAt, now),
+                            )
+                        ) {
+                            // "No puede armar ni abrir, hasta pagar": the why, instead of the editor,
+                            // the roulette or a surprise never opened.
+                            notice = if (isBuilder) {
+                                // owesDebt comes from the ledger, so it is there.
+                                ledger?.let { buildBlockedNotice(it, user.uid) }
+                            } else {
+                                "El día ${day.number} está bloqueado por la deuda: se abre cuando tu pareja toque «Ya me pagó»."
+                            }
                         } else {
                             notice = null
                             openDay = OpenDay(current.calendar.id, day, isBuilder)
@@ -221,8 +308,30 @@ private fun rememberMinuteClock(): State<Instant> = produceState(Instant.now()) 
     }
 }
 
+/**
+ * Whether a tap on an unlocked day shows the debt notice instead of the day,
+ * for a member who [owesDebt] (answers 26, 45 and 46): only where the builder's
+ * editor or roulette, or a surprise the recipient never opened, would show. A
+ * day already [seen] opens front B's day view with its conversation (and, for
+ * the builder, a voucher's redemption); a day the midnight job left empty
+ * ([emptyAt]) opens to say so. A day whose midnight has passed opens for its
+ * builder ([pastForBuilder]), read-only or closed: no editor or roulette shows
+ * there, and builder tiles are never locked.
+ */
+internal fun debtBlocksDay(
+    owesDebt: Boolean,
+    seen: Boolean,
+    emptyAt: Instant?,
+    pastForBuilder: Boolean = false,
+): Boolean = owesDebt && !seen && emptyAt == null && !pastForBuilder
+
+/**
+ * The title, the album's entry once a month has ended ([onAlbum]), this phone's
+ * midnight notice ("Avisos", answer 55: each one decides on their own phone, so
+ * it shows in both roles), and signing out.
+ */
 @Composable
-private fun Header(title: String) {
+private fun Header(title: String, onAlbum: (() -> Unit)?) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -235,8 +344,21 @@ private fun Header(title: String) {
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
         )
+        onAlbum?.let { TextButton(onClick = it) { Text("Álbum") } }
+        NoticeSoundAction()
         SignOutButton()
     }
+}
+
+/** While the screen shows the phone's cache: something may still be missing. */
+@Composable
+private fun UpdatingHint() {
+    Text(
+        text = "Actualizando…",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 @Composable
@@ -269,7 +391,7 @@ private fun RoleSwitch(roles: List<Pair<Role, String>>, selected: Role, onSelect
     }
 }
 
-/** The countdown, the builder's hint and the month name above the grid. */
+/** The countdowns, the builder's hint and the month name above the grid. */
 @Composable
 private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, now: Instant) {
     countdown(calendar, now)?.let { text ->
@@ -279,6 +401,7 @@ private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, now: Instant) {
             color = MaterialTheme.colorScheme.primary,
         )
     }
+    SpecialCountdowns(calendar, now)
     if (isBuilder) {
         Text(
             text = "Tú armas este calendario: puedes ver todos los días.",
@@ -293,8 +416,47 @@ private fun CalendarInfo(calendar: Calendar, isBuilder: Boolean, now: Instant) {
     )
 }
 
+/**
+ * A countdown for each special day (answer 38), the nearest first, in one row
+ * that scrolls sideways. The day the shown calendar counts down to is left out:
+ * its countdown is already above.
+ */
 @Composable
-private fun MonthGrid(
+private fun SpecialCountdowns(calendar: Calendar, now: Instant) {
+    val today = now.atZone(calendar.timeZone).toLocalDate()
+    val target = calendar.targetDate.atZone(calendar.timeZone).toLocalDate()
+    val lines = specialDayCountdowns(today)
+        .filter { it.date != target }
+        .mapNotNull { (special, date, days) ->
+            val text = countdownText(days, special.occasion.countdownName) ?: return@mapNotNull null
+            if (days == 0L) text else "$text (${dayFormat.format(date)})"
+        }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(top = 4.dp),
+    ) {
+        lines.forEach { line ->
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/** The month grid, shared by the calendar and the album. */
+@Composable
+internal fun MonthGrid(
     loaded: LoadedCalendar,
     isBuilder: Boolean,
     now: Instant,
@@ -339,8 +501,13 @@ private fun DayTile(day: CalendarDay, special: SpecialDay?, locked: Boolean, onC
         "Día ${day.number}",
         special?.occasion?.title,
         if (locked) "cerrado" else null,
+        if (day.emptyAt != null) "quedó vacío" else null,
     ).joinToString(", ")
-    val marks = listOfNotNull(special?.let { "★" }, if (locked) "🔒" else null).joinToString("")
+    val marks = listOfNotNull(
+        special?.let { "★" },
+        if (locked) "🔒" else null,
+        if (day.emptyAt != null) "✕" else null,
+    ).joinToString("")
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,

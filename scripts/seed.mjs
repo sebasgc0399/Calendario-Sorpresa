@@ -4,8 +4,12 @@
 // and the test recipient builds TEST_SWAPPED_CALENDAR_ID for the test builder.
 // It signs in as each account and goes through the security rules like the app
 // does, so it needs no admin credentials. Running it again overwrites what it
-// wrote and leaves the couple as it is; each test surprise is deleted and
-// written again, because the rules keep a stored type and freeze a seen surprise.
+// wrote and leaves the couple as it is, except that it settles the test
+// accounts' open debts ("Ya me pagó"); each test surprise of a day still ahead
+// is deleted and written again, because the rules keep a stored type and freeze
+// a seen surprise. A day already past stays as it is: the rules let no day get a
+// surprise after its midnight, nor move or delete it, nor delete its surprise.
+// Each test surprise opens at its day's unlockAt, as the rules require.
 // TEST_PHOTO_DAYS of TEST_CALENDAR_ID get a test photo in Storage.
 import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
@@ -14,7 +18,9 @@ import {
   arrayUnion,
   collection,
   deleteDoc,
+  deleteField,
   doc,
+  getDoc,
   getDocs,
   getFirestore,
   query,
@@ -82,6 +88,26 @@ async function pairTestAccounts(builderUid, recipientUid) {
   console.log(`Paired the test accounts in couples/${TEST_COUPLE_ID}.`)
 }
 
+// A member who owes their partner can neither fill nor open a day (answer 45),
+// and the X come from the server alone, so the test accounts may owe each other
+// for test days left empty. Each open debt is settled the way the app does it:
+// the creditor taps "Ya me pagó", which removes the debt and sets the debtor's
+// X back to 0. X below the third stay as they are: no client can change them.
+async function settleTestDebts(builderUid, recipientUid) {
+  const coupleRef = doc(db, 'couples', TEST_COUPLE_ID)
+  const debts = (await getDoc(coupleRef)).data()?.debts ?? {}
+  const creditors = [
+    { debtor: recipientUid, creditorAccount: 'TEST_BUILDER' },
+    { debtor: builderUid, creditorAccount: 'TEST_RECIPIENT' },
+  ]
+  for (const { debtor, creditorAccount } of creditors) {
+    if (!(debtor in debts)) continue
+    await signInAs(auth, creditorAccount)
+    await updateDoc(coupleRef, { [`debts.${debtor}`]: deleteField(), [`xCounts.${debtor}`]: 0 })
+    console.log(`Settled the open debt of ${debtor === builderUid ? 'the test builder' : 'the test recipient'}.`)
+  }
+}
+
 const unlockAt = (day) => Timestamp.fromDate(new Date(YEAR, MONTH, day))
 
 // The rules refuse to change a stored type or a seen surprise, so a test surprise
@@ -92,15 +118,23 @@ async function writeSurprise(ref, data) {
 }
 
 // Vouchers and a challenge of TEST_CALENDAR_ID, with the date each one ends:
-// day 2's voucher expired on December 2, day 3's and day 22's last until the end
-// of 2027, and day 23's challenge is due by December 30. check:lock finds them
-// by their type.
+// day 22's voucher lasts until the end of 2027 and day 23's challenge is due by
+// December 30. check:lock finds them by their type.
 const AFTER_2027 = Timestamp.fromDate(new Date(YEAR + 2, 0, 1))
-const TEST_VOUCHERS = { 2: unlockAt(3), 3: AFTER_2027, 22: AFTER_2027 }
+// check:lock redeems a voucher only once its day has opened and the recipient
+// has seen it: a surprise opens with its day (firestore.rules), and the seed
+// writes only the days still ahead. Days 30 and 31 (outside the days
+// check:lock reads the lock on) hold one voucher each: day 30's expires when
+// day 31 opens, for the expired probe, and day 31's lasts until the end of
+// 2027. Until their days come, check:lock's redemption probes skip.
+const TEST_LATE_VOUCHER_DAYS = [30, 31]
+const TEST_VOUCHERS = { 22: AFTER_2027, 30: unlockAt(31), 31: AFTER_2027 }
 const TEST_CHALLENGES = { 23: unlockAt(31) }
 
-function testSurprise(day, photoDays, withDeadlines) {
-  const text = { unlockAt: unlockAt(day), title: `Sorpresa del día ${day}` }
+// The test surprise of [day], opening at [opensAt]: the day's own unlockAt, as
+// the rules require.
+function testSurprise(day, opensAt, photoDays, withDeadlines) {
+  const text = { unlockAt: opensAt, title: `Sorpresa del día ${day}` }
   if (withDeadlines && TEST_VOUCHERS[day]) {
     return { ...text, type: 'voucher', body: `Vale de prueba del día ${day}.`, expiresAt: TEST_VOUCHERS[day] }
   }
@@ -138,17 +172,42 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
     createdAt: serverTimestamp(),
   })
 
+  // The rules freeze a stored day (its unlockAt is the deadline the midnight job
+  // judges), keep the server's emptyAt, and refuse a day already past a new
+  // surprise ("ese día queda vacío para siempre", answer 29). So only a missing
+  // day is written, at its own midnight; a day already past keeps the surprise
+  // it got on an earlier run, if any. The calendar's targetDate and timeZone are
+  // frozen too: run the seed from a machine in the zone of its first run.
+  const now = Date.now()
+  const storedDays = new Map(
+    (await getDocs(collection(db, 'calendars', id, 'days'))).docs.map((stored) => [stored.id, stored.data()]),
+  )
+  const keptPast = []
+  const emptyPast = []
   for (let day = 1; day <= DAYS_IN_MONTH; day++) {
     const dayId = String(day).padStart(2, '0')
-    const writes = [setDoc(doc(db, 'calendars', id, 'days', dayId), { number: day, unlockAt: unlockAt(day) })]
-    if (surpriseDays.includes(day)) {
-      writes.push(writeSurprise(doc(db, 'calendars', id, 'surprises', dayId), testSurprise(day, photoDays, withDeadlines)))
+    const stored = storedDays.get(dayId)
+    const past = [stored?.unlockAt, unlockAt(day)].some((at) => at && at.toMillis() <= now)
+    // The day goes first: a surprise can be created only on a stored day still
+    // ahead, and opens at that day's unlockAt (a day stored by a machine in
+    // another zone keeps its own).
+    if (!stored) {
+      await setDoc(doc(db, 'calendars', id, 'days', dayId), { number: day, unlockAt: unlockAt(day) })
     }
-    await Promise.all(writes)
+    if (!surpriseDays.includes(day)) continue
+    const surprise = doc(db, 'calendars', id, 'surprises', dayId)
+    if (!past) {
+      await writeSurprise(surprise, testSurprise(day, stored?.unlockAt ?? unlockAt(day), photoDays, withDeadlines))
+    } else if ((await getDoc(surprise)).exists()) {
+      keptPast.push(day)
+    } else {
+      emptyPast.push(day)
+    }
   }
   // storage.rules never overwrites a surprise file, and the test photo never
-  // changes: upload it only when it is missing.
-  for (const day of photoDays) {
+  // changes: upload it only when it is missing. A past day left without its
+  // surprise gets no photo either: storage.rules reads the surprise's type.
+  for (const day of photoDays.filter((photoDay) => !emptyPast.includes(photoDay))) {
     const photo = storageRef(storage, testPhotoPath(day))
     const exists = await getMetadata(photo).then(
       () => true,
@@ -161,13 +220,16 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
   }
   console.log(
     `Seeded calendars/${id}: ${DAYS_IN_MONTH} days, ${surpriseDays.length} surprises` +
-      `${photoDays.length ? ` (photos on days ${photoDays.join(', ')})` : ''}, zone ${TIME_ZONE}.`,
+      `${photoDays.length ? ` (photos on days ${photoDays.join(', ')})` : ''}, zone ${TIME_ZONE}.` +
+      `${keptPast.length ? ` Days already past keep their surprise as it was: ${keptPast.join(', ')}.` : ''}` +
+      `${emptyPast.length ? ` Days already past without a surprise stay empty: ${emptyPast.join(', ')}.` : ''}`,
   )
 }
 
 const recipientUid = await signInAs(auth, 'TEST_RECIPIENT')
 const builderUid = await signInAs(auth, 'TEST_BUILDER')
 await pairTestAccounts(builderUid, recipientUid)
+await settleTestDebts(builderUid, recipientUid)
 
 // The create rule requires builderUid == auth.uid and a complete couple of the
 // builder and the recipient: write each calendar as its builder, after pairing.
@@ -177,7 +239,7 @@ await seedCalendar({
   title: `Navidad ${YEAR} (prueba)`,
   builderUid,
   recipientUid,
-  surpriseDays: Array.from({ length: TEST_LAST_SURPRISE_DAY }, (_, index) => index + 1),
+  surpriseDays: [...Array.from({ length: TEST_LAST_SURPRISE_DAY }, (_, index) => index + 1), ...TEST_LATE_VOUCHER_DAYS],
   photoDays: TEST_PHOTO_DAYS,
   withDeadlines: true,
 })

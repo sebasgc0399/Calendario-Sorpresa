@@ -98,11 +98,27 @@ fun countdown(calendar: Calendar, now: Instant): String? {
     val today = now.atZone(calendar.timeZone).toLocalDate()
     val target = calendar.targetDate.atZone(calendar.timeZone).toLocalDate()
     val name = Occasion.fromId(calendar.occasion)?.countdownName ?: "el gran día"
-    val days = ChronoUnit.DAYS.between(today, target)
-    return when {
-        days < 0 -> null
-        days == 0L -> "¡Hoy es $name!"
-        days == 1L -> "Falta 1 día para $name"
-        else -> "Faltan $days días para $name"
-    }
+    return countdownText(ChronoUnit.DAYS.between(today, target), name)
 }
+
+/** "Faltan 17 días para Navidad" for [days] left to [name]; null once it passed. */
+fun countdownText(days: Long, name: String): String? = when {
+    days < 0 -> null
+    days == 0L -> "¡Hoy es $name!"
+    days == 1L -> "Falta 1 día para $name"
+    else -> "Faltan $days días para $name"
+}
+
+/** A special day on its next date from some day on, with the days left to it. */
+data class SpecialCountdown(val special: SpecialDay, val date: LocalDate, val days: Long)
+
+/**
+ * Every special day on its next date from [today] on (today included), the
+ * nearest first. They all count down from now on (answer 38).
+ */
+fun specialDayCountdowns(today: LocalDate): List<SpecialCountdown> =
+    SPECIAL_DAYS.map { special ->
+        val thisYear = special.date.atYear(today.year)
+        val date = if (thisYear.isBefore(today)) special.date.atYear(today.year + 1) else thisYear
+        SpecialCountdown(special, date, ChronoUnit.DAYS.between(today, date))
+    }.sortedBy { it.days }

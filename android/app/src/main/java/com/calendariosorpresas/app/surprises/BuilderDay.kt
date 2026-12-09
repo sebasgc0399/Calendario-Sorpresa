@@ -50,9 +50,10 @@ private sealed interface BuilderState {
     /** No type yet: the roulette, or the picker on a special day. */
     data object Empty : BuilderState
 
-    /** The server marked the day empty (emptyAt) at its midnight: it can no longer be filled. */
+    /** A day without content that can no longer be filled: see [isClosedForFilling]. */
     data object EmptyForGood : BuilderState
-    data class Typed(val surprise: Surprise, val seen: SeenState) : BuilderState
+    /** A drawn surprise; [closed] once its day can no longer be changed ([isClosedForFilling]). */
+    data class Typed(val surprise: Surprise, val seen: SeenState, val closed: Boolean = false) : BuilderState
 }
 
 private sealed interface SeenState {
@@ -64,9 +65,10 @@ private enum class SaveStatus { Idle, Saving, Saved, Failed }
 
 /**
  * What the builder sees in a day: the draw, the editor, and whether it was
- * seen. Once seen, the surprise is final (`firestore.rules` refuses any change
- * but redeeming a voucher), so the editor gives way to the surprise as it was
- * sent, with the voucher's redemption or the challenge's proof.
+ * seen. Once seen, or once its midnight has passed, the surprise is final
+ * (`firestore.rules` refuses any change but redeeming a seen voucher), so the
+ * editor gives way to the surprise as it was sent ([showsEditor]), with the
+ * voucher's redemption or the challenge's proof.
  */
 @Composable
 internal fun BuilderDay(
@@ -78,15 +80,21 @@ internal fun BuilderDay(
 ) {
     var state by remember(calendarId, dayId) { mutableStateOf<BuilderState>(BuilderState.Loading) }
     LaunchedEffect(calendarId, dayId) {
+        // Not asked of a seen day: it is final anyway.
+        suspend fun closed(): Boolean = isClosedForFilling(unlockAt, Instant.now(), isDayEmpty(calendarId, dayId))
         state = try {
             when (val result = fetchSurprise(calendarId, dayId)) {
-                is SurpriseResult.Ready -> if (result.surprise.type == null) {
-                    BuilderState.Empty
-                } else {
-                    BuilderState.Typed(result.surprise, fetchSeen(calendarId, dayId))
+                is SurpriseResult.Ready -> when {
+                    result.surprise.isFilled -> {
+                        val seen = fetchSeen(calendarId, dayId)
+                        BuilderState.Typed(result.surprise, seen, closed = !seen.isSeen && closed())
+                    }
+                    closed() -> BuilderState.EmptyForGood
+                    result.surprise.type == null -> BuilderState.Empty
+                    // Drawn, not filled, and still open: the editor.
+                    else -> BuilderState.Typed(result.surprise, fetchSeen(calendarId, dayId))
                 }
-                // The server sets emptyAt only on a day with no surprise document.
-                SurpriseResult.Empty -> if (isDayEmpty(calendarId, dayId)) BuilderState.EmptyForGood else BuilderState.Empty
+                SurpriseResult.Empty -> if (closed()) BuilderState.EmptyForGood else BuilderState.Empty
                 // The rules always let the builder read; a denial here is a failure.
                 SurpriseResult.Locked -> BuilderState.Error
             }
@@ -110,14 +118,16 @@ internal fun BuilderDay(
         BuilderState.Empty -> if (isSpecialDay) TypePicker(save, onTyped) else Roulette(save, onTyped)
         BuilderState.EmptyForGood -> Text("Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.")
         is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // When the mark cannot be read, the editor stays: the rules still refuse a change after seen.
-            if ((current.seen as? SeenState.Loaded)?.open == null) {
+            val seen = current.seen.isSeen
+            // When the mark cannot be read before midnight, the editor stays: the rules still refuse a change after seen.
+            if (showsEditor(seen, current.closed)) {
                 SurpriseEditor(calendarId, dayId, unlockAt, current.surprise)
             } else {
                 SeenSurprise(
                     calendarId = calendarId,
                     dayId = dayId,
                     surprise = current.surprise,
+                    seen = seen,
                     onRedeemed = { at ->
                         state = current.copy(surprise = current.surprise.copy(redeemedAt = at))
                     },
@@ -125,13 +135,35 @@ internal fun BuilderDay(
             }
             HorizontalDivider()
             SeenStatus(current.seen)
-            if ((current.seen as? SeenState.Loaded)?.open != null) {
+            // The conversation opens with the seen mark (firestore.rules), so only a seen day has one.
+            if (seen) {
                 HorizontalDivider()
                 DayConversation(calendarId, dayId, unlockAt, isRecipient = false)
             }
         }
     }
 }
+
+/**
+ * Whether a day without content can no longer be filled: the server marked it
+ * empty ([isEmpty], emptyAt), or its midnight ([unlockAt]) has passed on the
+ * phone's clock. `firestore.rules` refuse a fill from that midnight on
+ * (mayFillDay), so the builder reads the day closed instead of an editor whose
+ * saves would fail. The server's mark wins over a phone clock running late.
+ */
+internal fun isClosedForFilling(unlockAt: Instant, now: Instant, isEmpty: Boolean): Boolean =
+    isEmpty || hasPassed(unlockAt, now)
+
+/**
+ * Whether a drawn surprise opens in the editor: only while the recipient has not
+ * [seen] it and its day is not [closed] ([isClosedForFilling]). From either on,
+ * `firestore.rules` refuse any change but a seen voucher's redemption, so it
+ * shows as it was sent instead of in an editor whose saves would fail.
+ */
+internal fun showsEditor(seen: Boolean, closed: Boolean): Boolean = !seen && !closed
+
+private val SeenState.isSeen: Boolean
+    get() = (this as? SeenState.Loaded)?.open != null
 
 private suspend fun fetchSeen(calendarId: String, dayId: String): SeenState =
     try {
@@ -141,23 +173,31 @@ private suspend fun fetchSeen(calendarId: String, dayId: String): SeenState =
         SeenState.Error
     }
 
-/** A seen surprise, final: what was sent, plus the voucher's redemption or the challenge's proof. */
+/**
+ * A final surprise: what was sent, plus the voucher's redemption or the
+ * challenge's proof. Not yet [seen] (its midnight passed first), it says nothing
+ * about being seen, and the voucher cannot be redeemed yet: the rules redeem
+ * only a seen one.
+ */
 @Composable
 private fun SeenSurprise(
     calendarId: String,
     dayId: String,
     surprise: Surprise,
+    seen: Boolean,
     onRedeemed: (Instant) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "Ya la vio: la sorpresa queda tal como la enviaste.",
-            style = MaterialTheme.typography.bodySmall,
-        )
+        if (seen) {
+            Text(
+                "Ya la vio: la sorpresa queda tal como la enviaste.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         SurpriseContent(surprise)
         // The phone's clock only hides the button: the rules refuse an expired voucher on the server clock.
         val expired = hasPassed(surprise.expiresAt, Instant.now())
-        if (surprise.type == SurpriseType.VOUCHER && surprise.redeemedAt == null && !expired) {
+        if (seen && surprise.type == SurpriseType.VOUCHER && surprise.redeemedAt == null && !expired) {
             RedeemVoucherButton(calendarId, dayId, onRedeemed)
         }
         if (surprise.type == SurpriseType.CHALLENGE) {

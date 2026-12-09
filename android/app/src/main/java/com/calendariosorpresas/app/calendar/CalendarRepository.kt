@@ -5,6 +5,7 @@ import com.calendariosorpresas.app.couple.loadPairedCouple
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -33,12 +34,17 @@ data class Calendar(
     val palette: String?,
 )
 
-/** One day of the month grid. [id] is the two-digit day number, "01" to "31". */
+/**
+ * One day of the month grid. [id] is the two-digit day number, "01" to "31".
+ * [emptyAt]: set when the day was left empty for good, at the cost of an X to
+ * its builder (answer 29); null for every other day.
+ */
 data class CalendarDay(
     val id: String,
     val number: Int,
     val date: LocalDate,
     val unlockAt: Instant,
+    val emptyAt: Instant? = null,
 )
 
 data class LoadedCalendar(
@@ -65,33 +71,40 @@ data class UserCalendars(
  * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when
  * Firestore fails.
  */
-suspend fun loadUserCalendars(uid: String): UserCalendars {
-    val calendars = FirebaseFirestore.getInstance().collection("calendars")
-        .whereArrayContains("memberUids", uid)
-        .get()
-        .await()
-        .documents
-        .mapNotNull(::toCalendar)
+suspend fun loadUserCalendars(uid: String): UserCalendars =
+    splitByRole(
+        uid,
+        FirebaseFirestore.getInstance().collection("calendars")
+            .whereArrayContains("memberUids", uid)
+            .get()
+            .await()
+            .documents
+            .mapNotNull(::toCalendar),
+    )
+
+/** [calendars] of [uid], split into the ones they build and the ones they open. */
+internal fun splitByRole(uid: String, calendars: List<Calendar>): UserCalendars {
     val (building, opening) = calendars.partition { it.builderUid == uid }
     return UserCalendars(building = building, opening = opening)
 }
 
 /**
- * The day documents of [calendar], by day number.
+ * The day documents of [calendar], by day number. [source] [Source.CACHE]
+ * answers at once from the phone, without waiting for the network.
  *
  * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when
  * Firestore fails.
  */
-suspend fun loadStoredDays(calendar: Calendar): Map<Int, StoredDay> =
+suspend fun loadStoredDays(calendar: Calendar, source: Source = Source.DEFAULT): Map<Int, StoredDay> =
     FirebaseFirestore.getInstance()
         .collection("calendars").document(calendar.id).collection("days")
-        .get()
+        .get(source)
         .await()
         .documents
         .mapNotNull { day ->
             val number = day.getLong("number")?.toInt() ?: return@mapNotNull null
             val unlockAt = day.getTimestamp("unlockAt")?.toInstant() ?: return@mapNotNull null
-            number to StoredDay(id = day.id, unlockAt = unlockAt)
+            number to StoredDay(id = day.id, unlockAt = unlockAt, emptyAt = day.getTimestamp("emptyAt")?.toInstant())
         }
         .toMap()
 
@@ -106,26 +119,49 @@ suspend fun loadStoredDays(calendar: Calendar): Map<Int, StoredDay> =
 suspend fun loadMonth(calendar: Calendar): List<CalendarDay> = monthDays(calendar, loadStoredDays(calendar))
 
 /**
- * For each role the user has, the calendar to show now (see [currentAt]) with
- * its whole month. A role without calendars is absent from the map.
- *
- * Once the user is paired, it first creates the calendars they build that do
- * not exist yet, and writes the day documents missing from the one they build
- * and see (a creation cut short). Those writes never block the load: a failure
- * is logged and the existing calendars still show.
+ * The ids of the days of [calendarId] the recipient has seen: those with a seen
+ * mark in `opens`. A member who owes their partner can still open only these.
  *
  * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when
- * loading fails.
+ * Firestore fails.
  */
-suspend fun loadShownCalendars(uid: String, now: Instant): Map<Role, LoadedCalendar> = coroutineScope {
-    val found = loadUserCalendars(uid)
-    val calendars = found.copy(building = found.building + createOwnCalendars(uid, found.building, now))
+suspend fun loadSeenDayIds(calendarId: String): Set<String> =
+    FirebaseFirestore.getInstance()
+        .collection("calendars").document(calendarId).collection("opens")
+        .get()
+        .await()
+        .documents
+        .map { it.id }
+        .toSet()
+
+/**
+ * For each role in [calendars], the calendar to show now (see [currentAt]) with
+ * its whole month. A role without calendars is absent from the map.
+ *
+ * [verdict] says where [calendars] came from (see [loadVerdict]). Until the
+ * server has confirmed them, the days come from the cache alone, so this never
+ * waits for the network; a day the cache lacks shows with its cosmetic opening
+ * time. Only with the server's word does it read the days from the server and
+ * write the day documents missing from the calendar the user builds (a
+ * creation cut short): a write never fails the load, it is logged.
+ *
+ * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when the
+ * server's days fail to load.
+ */
+suspend fun loadShownCalendars(
+    calendars: UserCalendars,
+    now: Instant,
+    verdict: LoadVerdict,
+): Map<Role, LoadedCalendar> = coroutineScope {
     Role.entries
         .mapNotNull { role -> calendars.of(role).currentAt(now)?.let { role to it } }
         .map { (role, calendar) ->
             async {
-                val stored = loadStoredDays(calendar)
-                if (role == Role.BUILDER) writeMissingDays(calendar, stored)
+                val stored = if (verdict.mayWrite) {
+                    loadStoredDays(calendar).also { if (role == Role.BUILDER) writeMissingDays(calendar, it) }
+                } else {
+                    cachedDays(calendar)
+                }
                 role to LoadedCalendar(calendar, monthDays(calendar, stored))
             }
         }
@@ -133,7 +169,20 @@ suspend fun loadShownCalendars(uid: String, now: Instant): Map<Role, LoadedCalen
         .toMap()
 }
 
-private suspend fun createOwnCalendars(uid: String, building: List<Calendar>, now: Instant): List<Calendar> =
+private suspend fun cachedDays(calendar: Calendar): Map<Int, StoredDay> = try {
+    loadStoredDays(calendar, Source.CACHE)
+} catch (e: FirebaseFirestoreException) {
+    Log.w("CalendarRepository", "No cached days for ${calendar.id}", e)
+    emptyMap()
+}
+
+/**
+ * Once the user is paired, creates the calendars they build that do not exist
+ * yet ([building] must be the server's complete list: anything missing from it
+ * is created). A failure is logged, never thrown: the screen shows each new
+ * calendar through its listener as it is written.
+ */
+suspend fun createOwnCalendars(uid: String, building: List<Calendar>, now: Instant): List<Calendar> =
     try {
         loadPairedCouple(uid)?.let { createMissingCalendars(uid, it, building, now) }.orEmpty()
     } catch (e: FirebaseFirestoreException) {
@@ -153,7 +202,7 @@ private suspend fun writeMissingDays(calendar: Calendar, stored: Map<Int, Stored
     }
 }
 
-private fun toCalendar(doc: DocumentSnapshot): Calendar? {
+internal fun toCalendar(doc: DocumentSnapshot): Calendar? {
     // Without a target date there is no month to draw.
     val targetDate = doc.getTimestamp("targetDate")?.toInstant() ?: run {
         Log.w("CalendarRepository", "Calendar ${doc.id} has no targetDate; skipped")

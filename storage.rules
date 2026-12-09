@@ -6,15 +6,17 @@ rules_version = '2';
 //
 // The same lock as firestore.rules: the recipient reads a day's files only from
 // the surprise's unlockAt, measured with the server clock (request.time).
+// firestore.rules keeps that unlockAt equal to the day's, which the builder
+// cannot choose, so a file opens with its day and not earlier.
 //
 // What keeps a seen surprise's files in place: the surprise document names its
 // current files, in media.path (a video or an audio) or in the photos list (up
-// to 15 photos), and firestore.rules freezes both once the recipient has seen
-// the day. Here, a surprise file can only be created, never overwritten, and a
-// file the surprise names cannot be deleted. The builder can
-// still delete the whole surprise document (firestore.rules allows it; the app
-// never does, and the seed deletes and rewrites its test surprises): that is the
-// builder's own content.
+// to 15 photos), and firestore.rules freezes both once the day has opened. Here,
+// a surprise file can only be created, never overwritten, and a file the
+// surprise names cannot be deleted. The builder can still delete the whole
+// surprise document while its day is still ahead (firestore.rules allows it; the
+// app never does, and the seed deletes and rewrites its test surprises): that is
+// the builder's own content.
 //
 // A Storage request may read at most two Firestore documents: the calendar and
 // the surprise of the day. Each rule reads the calendar once, through let.
