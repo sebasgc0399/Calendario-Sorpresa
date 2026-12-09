@@ -4,7 +4,7 @@
 // seen (until every unlocked day has a mark), rewrites the reaction of the
 // first unlocked day and always ends it with the same 200-character text,
 // rewrites the type of the first surprise with the type it already has, and
-// writes back the notice tokens it read from the recipient's users/{uid}.
+// writes back the push IDs it read from the recipient's users/{uid}.
 import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth'
 import {
@@ -50,12 +50,12 @@ async function expectWrite(label, write, expected) {
 const userRef = (uid) => doc(db, 'users', uid)
 
 // Records whether the signed-in user may read their own users/{uid}, and
-// returns the notice tokens stored there so a later write can put them back.
-async function readOwnTokens(label) {
+// returns the push IDs (fcmIds) stored there so a later write can put them back.
+async function readOwnPushIds(label) {
   try {
     const snapshot = await getDoc(userRef(auth.currentUser.uid))
     results.push({ label, ok: true })
-    return snapshot.data()?.fcmTokens ?? []
+    return snapshot.data()?.fcmIds ?? []
   } catch (error) {
     if (error.code !== 'permission-denied') throw error
     results.push({ label, ok: false })
@@ -96,17 +96,17 @@ const unmarked = openDays.filter((_, index) => !marked[index])
 results.push({ label: `the recipient reads the grid (${days.size} days)`, ok: days.size > 0 })
 
 // The denied writes go first and the allowed one last: if a denial ever let a
-// write through, the last write still restores the tokens the app registered.
+// write through, the last write still restores the IDs the app registered.
 const recipientUid = auth.currentUser.uid
-const recipientTokens = await readOwnTokens('the recipient reads its own notice tokens')
-const elevenTokens = Array.from({ length: 11 }, (_, index) => `check-lock-${index}`)
-await expectWrite('the recipient cannot store 11 notice tokens', () => setDoc(userRef(recipientUid), { fcmTokens: elevenTokens }), 'denied')
+const recipientPushIds = await readOwnPushIds('the recipient reads its own push IDs')
+const elevenPushIds = Array.from({ length: 11 }, (_, index) => `check-lock-${index}`)
+await expectWrite('the recipient cannot store 11 push IDs', () => setDoc(userRef(recipientUid), { fcmIds: elevenPushIds }), 'denied')
 await expectWrite(
   'the recipient cannot add another field to its user document',
   () => setDoc(userRef(recipientUid), { other: true }, { merge: true }),
   'denied',
 )
-await expectWrite('the recipient writes back its own notice tokens', () => setDoc(userRef(recipientUid), { fcmTokens: recipientTokens }), 'allowed')
+await expectWrite('the recipient writes back its own push IDs', () => setDoc(userRef(recipientUid), { fcmIds: recipientPushIds }), 'allowed')
 
 if (openDay) {
   await expectRead(`the recipient opens day ${openDay.data().number}, already unlocked`, `${calendarPath}/surprises/${openDay.id}`, 'allowed')
@@ -143,10 +143,10 @@ if (openDay) {
 await signOut(auth)
 await signInWithEmailAndPassword(auth, requireEnv('TEST_BUILDER_EMAIL'), requireEnv('TEST_BUILDER_PASSWORD'))
 // The same document and value the recipient was just allowed: only the identity differs.
-await expectRead("the builder cannot read the recipient's notice tokens", `users/${recipientUid}`, 'denied')
+await expectRead("the builder cannot read the recipient's push IDs", `users/${recipientUid}`, 'denied')
 await expectWrite(
-  "the builder cannot write the recipient's notice tokens",
-  () => setDoc(userRef(recipientUid), { fcmTokens: recipientTokens }),
+  "the builder cannot write the recipient's push IDs",
+  () => setDoc(userRef(recipientUid), { fcmIds: recipientPushIds }),
   'denied',
 )
 if (lockedDay) {

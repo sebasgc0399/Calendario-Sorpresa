@@ -110,7 +110,9 @@ service cloud.firestore {
       }
     }
 
-    // users/{uid}   fcmTokens   (the phones where this person's push notices go)
+    // users/{uid}   fcmIds   (the Firebase Installation IDs of the phones where
+    //                         this person's push notices go; FCM now targets FIDs
+    //                         instead of the deprecated registration tokens)
     // Only its owner reads or writes it; the Cloud Functions read it with the
     // Admin SDK, which skips these rules. The cap bounds what one notice fans out to.
     match /users/{uid} {
@@ -121,9 +123,9 @@ service cloud.firestore {
       allow read, delete: if isOwner();
 
       allow create, update: if isOwner()
-        && request.resource.data.keys().hasOnly(['fcmTokens'])
-        && request.resource.data.fcmTokens is list
-        && request.resource.data.fcmTokens.size() <= 10;
+        && request.resource.data.keys().hasOnly(['fcmIds'])
+        && request.resource.data.fcmIds is list
+        && request.resource.data.fcmIds.size() <= 10;
     }
   }
 }
