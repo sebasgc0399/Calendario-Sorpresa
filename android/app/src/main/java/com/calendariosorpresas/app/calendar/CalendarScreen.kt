@@ -50,6 +50,7 @@ import com.calendariosorpresas.app.couple.buildBlockedNotice
 import com.calendariosorpresas.app.couple.rememberLedger
 import com.calendariosorpresas.app.notifications.WaitingSurpriseWindow
 import com.calendariosorpresas.app.surprises.SurpriseDialog
+import com.calendariosorpresas.app.ui.NoticeSoundAction
 import com.calendariosorpresas.app.ui.PaletteAction
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.google.firebase.auth.FirebaseUser
@@ -310,7 +311,11 @@ private fun rememberMinuteClock(): State<Instant> = produceState(Instant.now()) 
 internal fun debtBlocksDay(owesDebt: Boolean, seen: Boolean, emptyAt: Instant?): Boolean =
     owesDebt && !seen && emptyAt == null
 
-/** The title, the album's entry once a month has ended ([onAlbum]), and signing out. */
+/**
+ * The title, the album's entry once a month has ended ([onAlbum]), this phone's
+ * midnight notice ("Avisos", answer 55: each one decides on their own phone, so
+ * it shows in both roles), and signing out.
+ */
 @Composable
 private fun Header(title: String, onAlbum: (() -> Unit)?) {
     Row(
@@ -326,6 +331,7 @@ private fun Header(title: String, onAlbum: (() -> Unit)?) {
             modifier = Modifier.weight(1f),
         )
         onAlbum?.let { TextButton(onClick = it) { Text("Álbum") } }
+        NoticeSoundAction()
         SignOutButton()
     }
 }

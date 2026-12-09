@@ -17,9 +17,6 @@ const val X_FOR_DEBT = 3
 /** The longest payment account the rules accept. */
 const val MAX_ACCOUNT_LENGTH = 100
 
-/** The largest amount the rules accept, in pesos. */
-const val MAX_DEBT_AMOUNT = 100_000_000L
-
 /**
  * One member's open debt, opened by the server at their third X (answers 27-28).
  * The X keep adding while it is open, and every three more add the amount
@@ -82,19 +79,23 @@ fun listenToPairedLedger(uid: String, onChange: (Ledger?) -> Unit): ListenerRegi
         }
 
 /**
- * Saves what changed of the user's own settings: [account], where they get
- * paid, and [amount], the couple's amount in pesos. A null value stays as it is.
+ * The write that saves [uid]'s own [account]: that entry of `payAccounts`, and
+ * nothing else. The amount is not the app's to write: the developer sets
+ * `debtAmount` from the console ("no lo pondré yo", answer 43), and the rules
+ * refuse a client write that changes it.
+ */
+internal fun ledgerSettingsWrite(uid: String, account: String): Map<String, Any> =
+    // Firebase Auth uids hold no dots, so "payAccounts.<uid>" names one map entry.
+    mapOf("payAccounts.$uid" to account)
+
+/**
+ * Saves [account], where the user gets paid ([ledgerSettingsWrite]).
  *
  * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when
  * Firestore fails or the rules reject the write.
  */
-suspend fun saveLedgerSettings(coupleId: String, uid: String, account: String?, amount: Long?) {
-    // Firebase Auth uids hold no dots, so "payAccounts.<uid>" names one map entry.
-    val changes = buildMap<String, Any> {
-        account?.let { put("payAccounts.$uid", it) }
-        amount?.let { put("debtAmount", it) }
-    }
-    if (changes.isNotEmpty()) coupleRef(coupleId).update(changes).await()
+suspend fun saveLedgerSettings(coupleId: String, uid: String, account: String) {
+    coupleRef(coupleId).update(ledgerSettingsWrite(uid, account)).await()
 }
 
 /**

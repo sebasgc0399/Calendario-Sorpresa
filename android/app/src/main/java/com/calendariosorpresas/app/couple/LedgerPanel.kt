@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +27,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
@@ -47,6 +45,9 @@ private fun owedText(amount: Long?): String =
     amount?.let { "Le debes ${formatPesos(it)} a tu pareja" } ?: "Le debes a tu pareja"
 
 private const val NO_PARTNER_ACCOUNT = "Tu pareja aún no anotó su cuenta para recibir el pago."
+
+// The amount is not set in the app ("no lo pondré yo", answer 43), so nobody is told to set it here.
+private const val NO_AMOUNT = "Todavía no hay un monto definido."
 
 /**
  * Why a member who owes cannot build ("no puede armar ni abrir, hasta pagar",
@@ -80,7 +81,8 @@ fun rememberLedger(uid: String, reloadKey: Any?): Ledger? {
 /**
  * The X and the debt of the couple, above the grid: the debtor's banner with the
  * partner's account, the creditor's "Ya me pagó", both X counts, and the
- * settings (each one's account and the shared amount).
+ * settings (each one's account; the shared amount, read-only, since only the
+ * developer sets it, from the console).
  */
 @Composable
 fun LedgerPanel(uid: String, ledger: Ledger, modifier: Modifier = Modifier) {
@@ -173,39 +175,38 @@ private fun DebtBanner(amount: Long?, partnerAccount: String?) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(text = owedText(amount), style = MaterialTheme.typography.titleMedium)
             Text(text = partnerAccount?.let { "Págale a: $it" } ?: NO_PARTNER_ACCOUNT)
-            if (amount == null) Text("Todavía no anotan el monto: pónganlo en «Cuenta y monto».")
+            if (amount == null) Text(NO_AMOUNT)
             Text("No puedes armar ni abrir días hasta que tu pareja toque «Ya me pagó».")
             Text("Mientras tanto, cada día que quede vacío te suma otra X, y cada tres X la deuda crece.")
         }
     }
 }
 
-/** Where the user gets paid, and the couple's amount; either can be left as it is. */
+/**
+ * Where the user gets paid. The couple's amount shows read-only: the developer sets it from the
+ * Firebase console (answer 43), and the rules refuse a client write that changes it.
+ */
 @Composable
 private fun LedgerSettingsDialog(uid: String, ledger: Ledger, onDone: () -> Unit) {
     val savedAccount = ledger.payAccounts[uid].orEmpty()
-    val savedAmount = ledger.debtAmount?.toString().orEmpty()
     var account by rememberSaveable { mutableStateOf(savedAccount) }
-    var amount by rememberSaveable { mutableStateOf(savedAmount) }
     var saving by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun save() {
         val newAccount = account.trim().takeIf { it.isNotEmpty() && it != savedAccount }
-        val newAmount = amount.takeIf { it.isNotEmpty() && it != savedAmount }?.toLongOrNull()
-        problem = when {
-            account.isBlank() && savedAccount.isNotEmpty() -> "Escribe tu cuenta, o cancela para dejarla como está."
-            amount.isNotEmpty() && amount != savedAmount && (newAmount ?: 0L) !in 1L..MAX_DEBT_AMOUNT ->
-                "El monto va de ${formatPesos(1)} a ${formatPesos(MAX_DEBT_AMOUNT)}."
-            else -> null
+        problem = if (account.isBlank() && savedAccount.isNotEmpty()) {
+            "Escribe tu cuenta, o cancela para dejarla como está."
+        } else {
+            null
         }
         if (problem != null) return
-        if (newAccount == null && newAmount == null) return onDone()
+        if (newAccount == null) return onDone()
         saving = true
         scope.launch {
             try {
-                saveLedgerSettings(ledger.coupleId, uid, newAccount, newAmount)
+                saveLedgerSettings(ledger.coupleId, uid, newAccount)
                 onDone()
             } catch (e: FirebaseFirestoreException) {
                 Log.w(TAG, "Could not save the ledger settings", e)
@@ -222,23 +223,15 @@ private fun LedgerSettingsDialog(uid: String, ledger: Ledger, onDone: () -> Unit
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Cada día que queda vacío suma una X a quien arma. A la tercera X debe este monto a su pareja, " +
+                    "Cada día que queda vacío suma una X a quien arma. A la tercera X debe el monto a su pareja, " +
                         "y cada tres X más se le suma otra vez, hasta que pague.",
                 )
+                Text(ledger.debtAmount?.let { "Monto: ${formatPesos(it)}." } ?: NO_AMOUNT)
                 OutlinedTextField(
                     value = account,
                     onValueChange = { account = it.take(MAX_ACCOUNT_LENGTH) },
                     label = { Text("Tu cuenta para recibir el pago") },
                     supportingText = { Text("Nequi o número de cuenta") },
-                    singleLine = true,
-                    enabled = !saving,
-                )
-                OutlinedTextField(
-                    value = amount,
-                    onValueChange = { typed -> amount = typed.filter(Char::isDigit).take(9) },
-                    label = { Text("Monto, en pesos") },
-                    supportingText = { Text("Lo pueden cambiar los dos; cuenta desde la próxima tercera X") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     enabled = !saving,
                 )

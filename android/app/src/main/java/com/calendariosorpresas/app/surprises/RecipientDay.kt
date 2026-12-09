@@ -22,10 +22,13 @@ private sealed interface RecipientState {
     data object Loading : RecipientState
     data object Error : RecipientState
 
-    /** Nothing to read: not open yet, or open with nothing stored; [isEmpty] once the server marked it empty. */
+    /**
+     * Nothing to read: not open yet, or open with nothing stored or nothing filled;
+     * [isEmpty] once the server marked it empty.
+     */
     data class Locked(val isEmpty: Boolean) : RecipientState
 
-    /** The type is drawn but the builder has not filled it yet. */
+    /** The type is drawn but the builder has not filled it yet, and the server has not marked the day empty. */
     data object Waiting : RecipientState
     data class Ready(val surprise: Surprise) : RecipientState
 }
@@ -42,8 +45,12 @@ internal fun RecipientDay(calendarId: String, dayId: String, unlockAt: Instant) 
     LaunchedEffect(calendarId, dayId) {
         state = try {
             when (val result = fetchSurprise(calendarId, dayId)) {
-                is SurpriseResult.Ready ->
-                    if (result.surprise.isFilled) RecipientState.Ready(result.surprise) else RecipientState.Waiting
+                // Drawn but never filled: once the server marked it empty, it says so.
+                is SurpriseResult.Ready -> when {
+                    result.surprise.isFilled -> RecipientState.Ready(result.surprise)
+                    isDayEmpty(calendarId, dayId) -> RecipientState.Locked(isEmpty = true)
+                    else -> RecipientState.Waiting
+                }
                 // The rules deny a day with nothing stored, so it reads as locked;
                 // a day the server judged at its midnight has emptyAt.
                 SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked(isDayEmpty(calendarId, dayId))

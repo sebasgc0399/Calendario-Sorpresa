@@ -50,7 +50,7 @@ private sealed interface BuilderState {
     /** No type yet: the roulette, or the picker on a special day. */
     data object Empty : BuilderState
 
-    /** The server marked the day empty (emptyAt) at its midnight: it can no longer be filled. */
+    /** A day without content that can no longer be filled: see [isClosedForFilling]. */
     data object EmptyForGood : BuilderState
     data class Typed(val surprise: Surprise, val seen: SeenState) : BuilderState
 }
@@ -78,15 +78,16 @@ internal fun BuilderDay(
 ) {
     var state by remember(calendarId, dayId) { mutableStateOf<BuilderState>(BuilderState.Loading) }
     LaunchedEffect(calendarId, dayId) {
+        // Asked only of a day without content: a filled one keeps its editor or its seen view.
+        suspend fun closed(): Boolean = isClosedForFilling(unlockAt, Instant.now(), isDayEmpty(calendarId, dayId))
         state = try {
             when (val result = fetchSurprise(calendarId, dayId)) {
-                is SurpriseResult.Ready -> if (result.surprise.type == null) {
-                    BuilderState.Empty
-                } else {
-                    BuilderState.Typed(result.surprise, fetchSeen(calendarId, dayId))
+                is SurpriseResult.Ready -> when {
+                    !result.surprise.isFilled && closed() -> BuilderState.EmptyForGood
+                    result.surprise.type == null -> BuilderState.Empty
+                    else -> BuilderState.Typed(result.surprise, fetchSeen(calendarId, dayId))
                 }
-                // The server sets emptyAt only on a day with no surprise document.
-                SurpriseResult.Empty -> if (isDayEmpty(calendarId, dayId)) BuilderState.EmptyForGood else BuilderState.Empty
+                SurpriseResult.Empty -> if (closed()) BuilderState.EmptyForGood else BuilderState.Empty
                 // The rules always let the builder read; a denial here is a failure.
                 SurpriseResult.Locked -> BuilderState.Error
             }
@@ -132,6 +133,16 @@ internal fun BuilderDay(
         }
     }
 }
+
+/**
+ * Whether a day without content can no longer be filled: the server marked it
+ * empty ([isEmpty], emptyAt), or its midnight ([unlockAt]) has passed on the
+ * phone's clock. `firestore.rules` refuse a fill from that midnight on
+ * (mayFillDay), so the builder reads the day closed instead of an editor whose
+ * saves would fail. The server's mark wins over a phone clock running late.
+ */
+internal fun isClosedForFilling(unlockAt: Instant, now: Instant, isEmpty: Boolean): Boolean =
+    isEmpty || hasPassed(unlockAt, now)
 
 private suspend fun fetchSeen(calendarId: String, dayId: String): SeenState =
     try {
