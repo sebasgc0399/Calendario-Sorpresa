@@ -67,12 +67,18 @@ data class IdeasLine(val text: String, val isCap: Boolean)
 
 private fun nowMs(): Long = SystemClock.elapsedRealtime()
 
-/** The ideas of one day's editor, for surprises of [type]. */
+/**
+ * The ideas of one day's editor, for surprises of [type]. [clock] (elapsed
+ * milliseconds) and [callOtherIdeas] are the device's clock and the
+ * otherIdeas function, replaced in the JVM tests.
+ */
 @Stable
 class EditorIdeasState internal constructor(
     private val calendarId: String,
     private val dayId: String,
     val type: SurpriseType,
+    private val clock: () -> Long = ::nowMs,
+    private val callOtherIdeas: suspend () -> Int = { requestOtherIdeas(calendarId, dayId, type) },
 ) {
     internal var ideas by mutableStateOf<DayIdeas?>(null)
     internal var available by mutableStateOf(true)
@@ -105,7 +111,7 @@ class EditorIdeasState internal constructor(
 
     internal fun onIdeas(next: DayIdeas) {
         ideas = next
-        update { it.onLines(next.linesFor(type), nowMs()) }
+        update { it.onLines(next.linesFor(type), clock()) }
     }
 
     internal fun update(step: (IdeasRequest) -> IdeasRequest) {
@@ -123,7 +129,7 @@ class EditorIdeasState internal constructor(
      * through the day's document. A cap already reached today shows its line
      * at once, with no eraser and no request (C1).
      */
-    internal fun requestOtherIdeas(scope: CoroutineScope) {
+    internal fun startOtherIdeas(scope: CoroutineScope) {
         clearLine()
         val today = LocalDate.now()
         if (OtherIdeasCap.isReached(today)) {
@@ -132,25 +138,32 @@ class EditorIdeasState internal constructor(
         }
         if (writing) return
         val baseline = lines
-        request = IdeasRequest.start(baseline, nowMs())
+        val seq = ++requestSeq
+        request = IdeasRequest.start(baseline, clock())
         erase = baseline.isNotEmpty()
         phase++
         scope.launch {
+            // The server may answer long after the 8 s wait gave up; a newer
+            // request is not this call's to end or to count.
             try {
-                val count = requestOtherIdeas(calendarId, dayId, type)
-                update { it.onCallReturned(count, nowMs()) }
+                val count = callOtherIdeas()
+                if (seq == requestSeq) update { it.onCallReturned(count, clock()) }
             } catch (e: IdeasCallFailed) {
                 if (e.failure == IdeasFailure.MISSING) {
                     // No AI here: the list goes, with no line blaming the connection.
                     available = false
-                    request = null
+                    if (seq == requestSeq) request = null
                     return@launch
                 }
+                if (seq != requestSeq) return@launch
                 if (e.failure == IdeasFailure.CAP) OtherIdeasCap.reached(today)
                 update { it.onCallFailed(e.failure) }
             }
         }
     }
+
+    /** Which «Otras ideas» request is the newest; a call answers only its own. */
+    private var requestSeq = 0
 
     /**
      * Point 1 for this day: asks the server to prepare it (then the month, in
@@ -244,7 +257,7 @@ fun EditorIdeasList(
         phase = state.phase,
         erase = state.erase,
         enabled = enabled,
-        onOtherIdeas = { state.requestOtherIdeas(scope) },
+        onOtherIdeas = { state.startOtherIdeas(scope) },
         target = target,
         insertionOffset = { idea -> ideaOffset(current, idea) },
         onChosen = { idea ->
