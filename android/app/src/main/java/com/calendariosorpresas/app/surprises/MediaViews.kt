@@ -953,16 +953,18 @@ internal fun PhotoThumbnails(
         Column {
             ThumbnailGrid(columns, Modifier.padding(vertical = 4.dp)) {
                 thumbnailSlots(paths.size, upload != null, columns, max).forEach { slot ->
-                    when (slot) {
-                        is ThumbnailSlot.Photo -> {
-                            val path = paths[slot.index]
-                            // Keyed by the photo, so taking one out keeps the others' pictures.
-                            key(path) {
+                    // Keyed outermost, by the photo or the kind of slot, so each keeps its state when it moves:
+                    // taking a photo out keeps the others' pictures, and the upload keeps its live region.
+                    // A key inside one branch of the `when` could not move out of that branch's place.
+                    key(if (slot is ThumbnailSlot.Photo) paths[slot.index] else slot) {
+                        when (slot) {
+                            is ThumbnailSlot.Photo -> {
+                                val path = paths[slot.index]
                                 PhotoThumbnail(path, "$description, ${slot.index + 1} de ${paths.size}", removeEnabled) { onRemove(path) }
                             }
+                            ThumbnailSlot.Upload -> if (upload != null) UploadThumbnail(upload, inCell)
+                            is ThumbnailSlot.Room -> RoomThumbnail(roomAlpha(slot.rank))
                         }
-                        ThumbnailSlot.Upload -> if (upload != null) UploadThumbnail(upload, inCell)
-                        is ThumbnailSlot.Room -> RoomThumbnail(roomAlpha(slot.rank))
                     }
                 }
             }
