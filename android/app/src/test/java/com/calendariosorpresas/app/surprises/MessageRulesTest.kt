@@ -47,12 +47,6 @@ class MessageRulesTest {
     }
 
     @Test
-    fun aQuickMessageGoesAfterTheDraft() {
-        assertEquals("Hola. Gracias, Ana.", withQuickMessage("Hola. ", "Gracias, Ana."))
-        assertEquals("Gracias, Ana.", withQuickMessage("  ", "Gracias, Ana."))
-    }
-
-    @Test
     fun theConversationIsOpenOnlyThatDay() {
         assertFalse(isConversationOpen(unlockAt, unlockAt.minusSeconds(1)))
         assertTrue(isConversationOpen(unlockAt, unlockAt))

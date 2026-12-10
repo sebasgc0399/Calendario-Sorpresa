@@ -15,14 +15,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.calendariosorpresas.app.surprises.ideas.IdeaTarget
 import com.calendariosorpresas.app.surprises.ideas.PencilIdeasList
 import com.calendariosorpresas.app.surprises.ideas.QuickRepliesState
+import com.calendariosorpresas.app.surprises.ideas.ideaOffset
 import com.calendariosorpresas.app.surprises.ideas.ideasHeading
 import com.calendariosorpresas.app.surprises.ideas.ideasHeadingSpoken
+import com.calendariosorpresas.app.surprises.ideas.insertIdea
 import com.calendariosorpresas.app.surprises.ideas.quickRepliesLine
+import com.calendariosorpresas.app.surprises.ideas.withIdea
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 
 /*
@@ -119,8 +123,8 @@ private class QuickReplyPages {
  * The quick replies in pencil, above the reply field: «MENSAJES RÁPIDOS»
  * (read «Mensajes rápidos») with «Escribiendo…» on its right while they come
  * and are written, the replies' rows, and under them the failure's or the
- * cap's line, read out. A chosen reply flies to where it is appended to
- * [draft] in the field laid out through [target], and [onPick] gets it when
+ * cap's line, read out. A chosen reply flies to [draft]'s cursor in the field
+ * laid out through [target] ([quickMessageOffset]), and [onPick] gets it when
  * its ink lands; [onFlying] follows the flight. Nothing shows with nothing to
  * answer, or with no AI. Give it a higher `zIndex` than the field below.
  */
@@ -128,7 +132,7 @@ private class QuickReplyPages {
 internal fun QuickMessageList(
     replies: QuickRepliesState,
     enabled: Boolean,
-    draft: () -> String,
+    draft: () -> TextFieldValue,
     target: IdeaTarget,
     onFlying: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -171,9 +175,15 @@ internal fun QuickMessageList(
     }
 }
 
-/** [draft] with [quick] added: alone when the draft is empty, after a space otherwise. */
-internal fun withQuickMessage(draft: String, quick: String): String =
-    if (draft.isBlank()) quick else "${draft.trimEnd()} $quick"
+/**
+ * [draft] with the chosen [quick] reply at its cursor, as the editor puts an
+ * idea ([withIdea], [insertIdea]): "La idea se inserta en el cursor; nunca
+ * reemplaza lo que ya está escrito" (answer 15), a space where the
+ * neighbouring character is not one (answer 4), the cursor just after it.
+ * With no limit: the conversation never cuts text, and its count line flags
+ * a message too long.
+ */
+internal fun withQuickMessage(draft: TextFieldValue, quick: String): TextFieldValue = draft.withIdea(quick, max = Int.MAX_VALUE)
 
-/** Where [quick] starts once [withQuickMessage] adds it to [draft]: where its copy flies. */
-internal fun quickMessageOffset(draft: String, quick: String): Int = withQuickMessage(draft, quick).length - quick.length
+/** Where [quick] starts once [withQuickMessage] puts it in [draft]: where its copy flies. */
+internal fun quickMessageOffset(draft: TextFieldValue, quick: String): Int = ideaOffset(draft, quick)

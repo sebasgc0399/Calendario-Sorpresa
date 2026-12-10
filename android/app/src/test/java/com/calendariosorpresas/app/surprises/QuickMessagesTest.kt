@@ -1,5 +1,7 @@
 package com.calendariosorpresas.app.surprises
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import com.calendariosorpresas.app.surprises.ideas.CAP_LINE
 import com.calendariosorpresas.app.surprises.ideas.QuickRepliesState
 import org.junit.Assert.assertEquals
@@ -151,14 +153,51 @@ class QuickMessagesTest {
         assertEquals(3, third.phase)
     }
 
+    /*
+     * A chosen reply goes in at the cursor (answer 15, verbatim: "La idea se
+     * inserta en el cursor; nunca reemplaza lo que ya está escrito"), with a
+     * space where the neighbouring character is not one (answer 4), and the
+     * cursor just after it. Nothing the person wrote is removed or cut.
+     */
+
+    private val reply = "Gracias por el plan."
+
+    private fun draft(text: String, cursor: Int = text.length) = TextFieldValue(text, TextRange(cursor))
+
+    /** Lands [reply] in [field], checking its copy flew to where it went in. */
+    private fun landed(field: TextFieldValue): TextFieldValue {
+        val next = withQuickMessage(field, reply)
+        val at = quickMessageOffset(field, reply)
+        assertEquals(reply, next.text.substring(at, at + reply.length))
+        return next
+    }
+
     @Test
-    fun aChosenReplyLandsWhereItIsAppended() {
-        assertEquals(0, quickMessageOffset("", "Gracias."))
-        assertEquals(0, quickMessageOffset("   ", "Gracias."))
-        assertEquals(5, quickMessageOffset("Hola", "Gracias."))
-        assertEquals(5, quickMessageOffset("Hola  ", "Gracias."))
-        // The same place withQuickMessage puts it.
-        val draft = "Hola. "
-        assertEquals("Gracias.", withQuickMessage(draft, "Gracias.").substring(quickMessageOffset(draft, "Gracias.")))
+    fun withTheCursorAtTheEndTheReplyGoesAfterTheDraft() {
+        assertEquals(draft(reply), landed(draft("")))
+        assertEquals(draft("Hola $reply"), landed(draft("Hola")))
+        assertEquals(draft("Hola. $reply"), landed(draft("Hola. ")))
+    }
+
+    @Test
+    fun theDraftsTrailingLineBreakAndSpacesStay() {
+        // Appending trimmed the draft's end: "Mi amor:\n" lost its line break.
+        assertEquals(draft("Mi amor:\n$reply"), landed(draft("Mi amor:\n")))
+        assertEquals(draft("Hola  $reply"), landed(draft("Hola  ")))
+        assertEquals(draft("   $reply"), landed(draft("   ")))
+    }
+
+    @Test
+    fun withTheCursorInTheMiddleTheReplyGoesThereAndTheRestMovesAfterIt() {
+        assertEquals(draft("Hola $reply amor", cursor = 5 + reply.length), landed(draft("Hola amor", cursor = 5)))
+        assertEquals(draft("Hola $reply amor", cursor = 5 + reply.length), landed(draft("Holaamor", cursor = 4)))
+        // A selected range stays: the reply goes after it.
+        assertEquals("Hola $reply amor", withQuickMessage(TextFieldValue("Hola amor", TextRange(0, 4)), reply).text)
+    }
+
+    @Test
+    fun aLongDraftIsNeverCutTheCountLineFlagsIt() {
+        val long = "a".repeat(MESSAGE_MAX)
+        assertEquals(draft("$long $reply"), landed(draft(long)))
     }
 }

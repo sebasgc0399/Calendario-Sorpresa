@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -245,8 +244,8 @@ private fun MessageBubble(message: DayMessage, isMine: Boolean) {
 /**
  * The box to write a message (board Abrir-Mensaje): the first reply's line,
  * the quick [replies] in pencil, the notebook's ruled field, then the count
- * beside «Enviar». A chosen reply flies into the field and is appended to the
- * draft when it lands. [send] throws [FirebaseFirestoreException]; the box is
+ * beside «Enviar». A chosen reply flies to the field's cursor and goes in
+ * there when it lands ([withQuickMessage]). [send] throws [FirebaseFirestoreException]; the box is
  * emptied once the message is stored. The draft survives a configuration change.
  */
 @Composable
@@ -277,14 +276,13 @@ private fun MessageComposer(
         QuickMessageList(
             replies = replies,
             enabled = status != SendStatus.Sending,
-            draft = { text.text },
+            draft = { text },
             target = target,
             onFlying = { flying = it },
             // The chosen reply's copy flies over the field below.
             modifier = Modifier.zIndex(1f),
         ) { quick ->
-            val next = withQuickMessage(text.text, quick)
-            text = TextFieldValue(next, TextRange(next.length))
+            text = withQuickMessage(text, quick)
             status = SendStatus.Idle
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
