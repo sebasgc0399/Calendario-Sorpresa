@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -235,7 +236,7 @@ internal fun NotebookField(
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         interactionSource = interaction,
         modifier = modifier.notebookField(),
-        decorationBox = { field -> NotebookPaper(label, ruled, focused, field) },
+        decorationBox = { field -> NotebookPaper(label, ruled, focused, field = field) },
     )
 }
 
@@ -244,6 +245,8 @@ internal fun NotebookField(
  * inserts a chosen idea where the cursor is (otras-ideas, answer 15). While
  * it is empty it shows [placeholder] in the muted role; [onTextLayout] and
  * [onTextPositioned] give the text's layout and place, where the idea flies.
+ * [isError] draws its border and label in the error color and tells a screen
+ * reader the field is in error, with [errorText] as what is wrong.
  */
 @Suppress("DEPRECATION")
 @Composable
@@ -257,6 +260,8 @@ internal fun NotebookField(
     placeholder: String? = null,
     onTextLayout: (TextLayoutResult) -> Unit = {},
     onTextPositioned: (LayoutCoordinates) -> Unit = {},
+    isError: Boolean = false,
+    errorText: String = "",
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -271,9 +276,11 @@ internal fun NotebookField(
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         interactionSource = interaction,
         onTextLayout = onTextLayout,
-        modifier = modifier.notebookField(),
+        modifier = modifier
+            .notebookField()
+            .then(if (isError) Modifier.semantics { error(errorText) } else Modifier),
         decorationBox = { field ->
-            NotebookPaper(label, ruled, focused) {
+            NotebookPaper(label, ruled, focused, isError) {
                 Box(Modifier.onGloballyPositioned(onTextPositioned)) {
                     if (placeholder != null && value.text.isEmpty()) Text(placeholder, style = text.copy(color = muted))
                     field()
@@ -302,20 +309,26 @@ private fun Modifier.notebookField(): Modifier =
  * ([notebookTextTop]); above the paper there is room for the label's upper
  * half. Laid out from the label's measured height, so at a larger font size
  * the label grows and moves with its text instead of printing over the field's.
+ * In error ([isError]) the border and the label take the error color.
  */
 @Composable
-private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, field: @Composable () -> Unit) {
+private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, isError: Boolean = false, field: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val palette = LocalPalette.current
     val tones = palette.almanac
     var labelSize by remember { mutableStateOf(IntSize.Zero) }
+    val accent = when {
+        isError -> scheme.error
+        focused -> scheme.primary
+        else -> null
+    }
     Layout(
         content = {
             Box(contentAlignment = Alignment.CenterStart) { field() }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(lineHeight = 18.sp),
-                color = if (focused) scheme.primary else palette.muted,
+                color = accent ?: palette.muted,
                 modifier = Modifier
                     .onSizeChanged { labelSize = it }
                     .padding(horizontal = 6.dp),
@@ -341,7 +354,7 @@ private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, field
                             }
                         }
                         drawRoundRect(
-                            color = if (focused) scheme.primary else palette.muted.copy(alpha = 0.45f),
+                            color = accent ?: palette.muted.copy(alpha = 0.45f),
                             topLeft = Offset(border / 2, border / 2),
                             size = Size(paper.width - border, paper.height - border),
                             cornerRadius = corner,

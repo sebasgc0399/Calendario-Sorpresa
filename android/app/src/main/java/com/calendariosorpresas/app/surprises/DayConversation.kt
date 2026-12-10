@@ -264,6 +264,7 @@ private fun MessageComposer(
     val message = text.text.trim()
     val problem = messageProblem(message, isFirstReply)
     val max = if (isFirstReply) FIRST_REPLY_MAX else MESSAGE_MAX
+    val hint = composerHint(message, problem, isFirstReply, max)
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = modifier) {
         if (isFirstReply) {
@@ -300,13 +301,16 @@ private fun MessageComposer(
                 minLines = if (isFirstReply) 4 else 1,
                 onTextLayout = target::onTextLayout,
                 onTextPositioned = target::onTextPositioned,
+                // Too long or emoji only, as the count line says (the old field's isError).
+                isError = hint.isError,
+                errorText = hint.text,
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                ComposerHintText(composerHint(message, problem, isFirstReply, max), Modifier.weight(1f))
+                ComposerHintText(hint, Modifier.weight(1f))
                 EditorPrimaryButton(
                     text = "Enviar",
                     enabled = canSend(problem, sending = status == SendStatus.Sending, flying = flying),
