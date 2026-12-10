@@ -31,6 +31,29 @@ class NotebookRulesTest {
     }
 
     @Test
+    fun atTheDefaultFontSizeTheTextStartsWhereItDid() {
+        // labelMedium's 18 sp line on the phone: 67.5 px, laid out as 68.
+        assertEquals(34, labelHalf(68))
+        // A ruled field: 12 under the paper's top; one line: 14, where 52 centered its 24.
+        assertEquals(with(phone) { 12.dp.roundToPx() }, phone.notebookTextTop(labelHeight = 68, ruled = true))
+        assertEquals(53, phone.notebookTextTop(labelHeight = 68, ruled = false))
+    }
+
+    @Test
+    fun withALargerFontTheTextStartsBelowTheLabelsLowerHalf() {
+        // At 200 % the label's line is about twice as tall: its lower half reaches further into the paper.
+        val tall = 135
+        val half = labelHalf(tall)
+        assertEquals(68, half)
+        val ruledGap = phone.notebookTextTop(labelHeight = tall, ruled = true) - half
+        val lineGap = phone.notebookTextTop(labelHeight = tall, ruled = false) - half
+        // The same gap under the label as at 100 %.
+        assertEquals(phone.notebookTextTop(68, ruled = true) - labelHalf(68), ruledGap)
+        assertEquals(phone.notebookTextTop(68, ruled = false) - labelHalf(68), lineGap)
+        assertTrue(ruledGap > 0 && lineGap > 0)
+    }
+
+    @Test
     fun noRuleFallsInThePapersLastFour() {
         val rules = phone.notebookRules(paperHeight = 600f)
         val end = 600f - 4 * 3.75f

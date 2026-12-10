@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,7 +23,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +38,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -49,7 +50,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
@@ -64,9 +68,8 @@ import com.calendariosorpresas.app.ui.theme.LocalPalette
 private val ButtonShape = RoundedCornerShape(6.dp)
 private val FieldShape = RoundedCornerShape(4.dp)
 
-/** Where a field's label sits: from this far in, centered on the top border, 18 high. */
+/** Where a field's label sits: from this far in, centered on the top border. */
 private val LabelInset = 12.dp
-private val LabelHalf = 9.dp
 
 /**
  * The boards' filled button: Alfa Slab One on the primary, with a soft shadow
@@ -166,22 +169,38 @@ internal val NotebookLine = 28.sp
 
 /**
  * Where a ruled [NotebookField]'s rules go, down from the top of its paper,
- * [paperHeight] high: the first 12 under the top plus 21 into the first line,
- * then one every [NotebookLine], none in the paper's last 4. The text's lines
- * are sp, so the part inside them is sp too: with a larger font the rules
- * spread with the lines instead of cutting through the letters.
+ * [paperHeight] high: 21 into the first line, which starts [textTop] under the
+ * top (12 at the default font size, [notebookTextTop]), then one every
+ * [NotebookLine], none in the paper's last 4. The text's lines are sp, so the
+ * part inside them is sp too: with a larger font the rules spread with the
+ * lines instead of cutting through the letters.
  */
-internal fun Density.notebookRules(paperHeight: Float): List<Float> {
+internal fun Density.notebookRules(paperHeight: Float, textTop: Float = 12.dp.toPx()): List<Float> {
     val rules = mutableListOf<Float>()
     val end = paperHeight - 4.dp.toPx()
     val line = NotebookLine.toPx()
-    var y = 12.dp.toPx() + 21.sp.toPx()
+    var y = textTop + 21.sp.toPx()
     while (y < end) {
         rules += y
         y += line
     }
     return rules
 }
+
+/** How far a field's label, [labelHeight] px high and centered on the top border, reaches into the paper. */
+internal fun labelHalf(labelHeight: Int): Int = (labelHeight + 1) / 2
+
+/**
+ * Where a [NotebookField]'s text starts under its paper's top: below the
+ * label's lower half ([labelHalf] of [labelHeight] px), by the gap it has at
+ * the default font size, 3 for a [ruled] field (12 under the top) and 5 for
+ * one line (14, where the 52-high field centered its 24-high line). The label
+ * is measured, not computed from its sp: with nonlinear font scaling its line
+ * does not grow as its size does, and with a larger font the label never
+ * prints over the text.
+ */
+internal fun Density.notebookTextTop(labelHeight: Int, ruled: Boolean): Int =
+    labelHalf(labelHeight) + (if (ruled) 3.dp else 5.dp).roundToPx()
 
 /**
  * A text field on the notebook's paper (boards Armar-Mensaje and Armar-Vale):
@@ -271,61 +290,83 @@ private fun notebookText(ruled: Boolean): TextStyle =
         .let { if (ruled) it.copy(lineHeight = NotebookLine) else it }
         .copy(color = MaterialTheme.colorScheme.onSurface)
 
-/** A [NotebookField]'s place: the whole width, under its label's top half; one node for a screen reader. */
+/** A [NotebookField]'s place: the whole width; one node for a screen reader. */
 private fun Modifier.notebookField(): Modifier =
     fillMaxWidth()
-        .padding(top = LabelHalf)
         .semantics(mergeDescendants = true) {}
 
-/** The paper around a [NotebookField]'s [field]: the notebook, its rules when [ruled], the border and [label]. */
+/**
+ * The paper around a [NotebookField]'s [field]: the notebook, its rules when
+ * [ruled], the border and [label]. The label sits on the top border, its
+ * middle on the line whatever its height, and the text starts below it
+ * ([notebookTextTop]); above the paper there is room for the label's upper
+ * half. Laid out from the label's measured height, so at a larger font size
+ * the label grows and moves with its text instead of printing over the field's.
+ */
 @Composable
 private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, field: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val palette = LocalPalette.current
     val tones = palette.almanac
-    var labelWidth by remember { mutableIntStateOf(0) }
-    Box(
+    var labelSize by remember { mutableStateOf(IntSize.Zero) }
+    Layout(
+        content = {
+            Box(contentAlignment = Alignment.CenterStart) { field() }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(lineHeight = 18.sp),
+                color = if (focused) scheme.primary else palette.muted,
+                modifier = Modifier
+                    .onSizeChanged { labelSize = it }
+                    .padding(horizontal = 6.dp),
+            )
+        },
         modifier = Modifier
             .fillMaxWidth()
             .drawBehind {
+                val half = labelHalf(labelSize.height).toFloat()
+                val paper = Size(size.width, size.height - half)
                 val border = (if (focused) 2.dp else 1.dp).toPx()
                 val inset = LabelInset.toPx()
-                // The label's gap: the border and the paper stop under it.
-                clipRect(inset, -border, inset + labelWidth, LabelHalf.toPx(), ClipOp.Difference) {
-                    val corner = CornerRadius(4.dp.toPx())
-                    drawRoundRect(tones.notebook, cornerRadius = corner)
-                    if (ruled) {
-                        val rule = 1.dp.toPx()
-                        for (y in notebookRules(size.height)) {
-                            drawRect(tones.notebookRule, Offset(rule, y), Size(size.width - 2 * rule, rule))
+                translate(top = half) {
+                    // The label's gap: the border and the paper stop under it.
+                    clipRect(inset, -border, inset + labelSize.width, half, ClipOp.Difference) {
+                        val corner = CornerRadius(4.dp.toPx())
+                        drawRoundRect(tones.notebook, size = paper, cornerRadius = corner)
+                        if (ruled) {
+                            val rule = 1.dp.toPx()
+                            val textTop = notebookTextTop(labelSize.height, ruled = true).toFloat()
+                            for (y in notebookRules(paper.height, textTop)) {
+                                drawRect(tones.notebookRule, Offset(rule, y), Size(paper.width - 2 * rule, rule))
+                            }
                         }
+                        drawRoundRect(
+                            color = if (focused) scheme.primary else palette.muted.copy(alpha = 0.45f),
+                            topLeft = Offset(border / 2, border / 2),
+                            size = Size(paper.width - border, paper.height - border),
+                            cornerRadius = corner,
+                            style = Stroke(border),
+                        )
                     }
-                    drawRoundRect(
-                        color = if (focused) scheme.primary else palette.muted.copy(alpha = 0.45f),
-                        topLeft = Offset(border / 2, border / 2),
-                        size = Size(size.width - border, size.height - border),
-                        cornerRadius = corner,
-                        style = Stroke(border),
-                    )
                 }
             },
-    ) {
-        Box(
-            contentAlignment = Alignment.CenterStart,
-            modifier = if (ruled) {
-                Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 8.dp)
-            } else {
-                Modifier.heightIn(min = 52.dp).padding(horizontal = 14.dp)
-            },
-        ) { field() }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(lineHeight = 18.sp),
-            color = if (focused) scheme.primary else palette.muted,
-            modifier = Modifier
-                .offset(x = LabelInset, y = -LabelHalf)
-                .onSizeChanged { labelWidth = it.width }
-                .padding(horizontal = 6.dp),
-        )
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val inset = LabelInset.roundToPx()
+        val labelPlaceable = measurables[1].measure(Constraints(maxWidth = (width - 2 * inset).coerceAtLeast(0)))
+        val half = labelHalf(labelPlaceable.height)
+        val side = (if (ruled) 12.dp else 14.dp).roundToPx()
+        val textTop = notebookTextTop(labelPlaceable.height, ruled)
+        val fieldPlaceable = measurables[0].measure(Constraints(maxWidth = (width - 2 * side).coerceAtLeast(0)))
+        // Under the text: 8 on the ruled paper; 14 on one line, at least 52 high in all.
+        val paper = if (ruled) {
+            textTop + fieldPlaceable.height + 8.dp.roundToPx()
+        } else {
+            maxOf(52.dp.roundToPx(), textTop + fieldPlaceable.height + 14.dp.toPx().toInt())
+        }
+        layout(width, constraints.constrainHeight(half + paper)) {
+            fieldPlaceable.place(side, half + textTop)
+            labelPlaceable.place(inset, 0)
+        }
     }
 }
