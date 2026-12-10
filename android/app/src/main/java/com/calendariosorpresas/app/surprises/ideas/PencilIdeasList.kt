@@ -215,6 +215,30 @@ internal class Pen(lines: List<String>) {
     var rowsBox: LayoutCoordinates? = null
     val slots = mutableMapOf<Int, LayoutCoordinates>()
 
+    /** The newest phase's number: only that phase may put the pencil down. */
+    private var turn = 0
+
+    /** A phase takes the pencil; its number, for [putDown]. */
+    fun takeUp(): Int {
+        busy = true
+        return ++turn
+    }
+
+    /**
+     * Phase [turn] ended or was cancelled: the pencil goes down (no tip, no
+     * dots, no eraser running), unless a newer phase has taken it since. A
+     * cancelled phase's cleanup can run after the next one began, and the
+     * newer request's state is its own (as b4705ba keeps a late answer to its
+     * own request).
+     */
+    fun putDown(turn: Int) {
+        if (turn != this.turn) return
+        wiping = false
+        tipAlpha = 0f
+        dots = emptyList()
+        busy = false
+    }
+
     /** Slot [k]'s top in the rows' box. */
     fun slotTop(k: Int, density: Density): Float {
         val box = rowsBox?.takeIf { it.isAttached }
@@ -674,9 +698,20 @@ internal fun undoesEraser(erased: List<String>, written: Int): Boolean = erased.
  * ([writing] false and none left). With nothing written after an erase, the
  * old lines fade back as the tip goes (E2, E3); with some, they stay and the
  * empty rows keep the smudge (P3). At scale 0, cuts only (section 5).
+ * Cancelled (a newer phase, or the list leaving), it still puts the pencil
+ * down, unless a newer phase has taken it ([Pen.putDown]).
  */
 internal suspend fun Pen.runPhase(erase: Boolean, density: Density, lines: () -> List<String>, writing: () -> Boolean) {
-    busy = true
+    val turn = takeUp()
+    try {
+        writePhase(turn, erase, density, lines, writing)
+    } finally {
+        putDown(turn)
+    }
+}
+
+/** [runPhase]'s steps, for the phase numbered [turn]. */
+private suspend fun Pen.writePhase(turn: Int, erase: Boolean, density: Density, lines: () -> List<String>, writing: () -> Boolean) {
     underline = 0f
     val scale = motionScale()
     val cuts = scale == 0f
@@ -717,8 +752,7 @@ internal suspend fun Pen.runPhase(erase: Boolean, density: Density, lines: () ->
         if (!cuts && tipAlpha > 0f) launch { Animatable(tipAlpha).animateTo(0f, tween(150, easing = Leave)) { tipAlpha = value } }
         if (undoesEraser(erased, written = k)) restoreLines(lines(), cuts)
     }
-    tipAlpha = 0f
-    busy = false
+    putDown(turn)
     if (cuts) {
         underline = 1f
     } else {
