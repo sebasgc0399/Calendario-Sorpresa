@@ -427,11 +427,19 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // once. Read again, the last reading still shown, on a switch, when the
     // surprise dialog closes (the builder may have just filled a day), when a day
     // opens, is left empty or, for the recipient, is opened, and for the
-    // recipient when the debt changes.
+    // recipient when the debt changes. The complete readings are also kept for
+    // the process ([FillCache], L69): a page composed again after a
+    // configuration change starts from them, so its first switch shows them at
+    // once too; signing out clears them.
     val fillSource = current?.let { FillSource(it.calendar.id, isBuilderShown) }
     val fillDays = current?.let { fillDayIds(it, isBuilderShown, now, openedDayIds) }.orEmpty()
-    val loadedFills by produceState(ShownFills(), fillSource, fillDays, owesDebt && !isBuilderShown, fillReads) {
-        fillSource?.let { source -> value = value.with(source, loadDayFillReading(source.calendarId, fillDays)) }
+    val keptFills = remember(user.uid) { FillCache.process.screen(user.uid) }
+    val loadedFills by produceState(keptFills.first, fillSource, fillDays, owesDebt && !isBuilderShown, fillReads) {
+        fillSource?.let { source ->
+            val reading = loadDayFillReading(source.calendarId, fillDays)
+            keptFills.keep(source, reading)
+            value = value.with(source, reading)
+        }
     }
     val fills = loadedFills.of(fillSource)
 
@@ -774,7 +782,8 @@ internal data class FillSource(val calendarId: String, val isBuilder: Boolean)
  * The day fills the page read: the last reading of each source, for as long as the screen lives
  * (L55, F1). Switching calendars or roles shows the source's last reading at once while it is read
  * again; only before a source's first reading is there none ([of] is null), so the grid shows its
- * neutral look. Another source's reading never stands in.
+ * neutral look. Another source's reading never stands in. A page composed again starts from the
+ * complete readings [FillCache] kept for the process.
  */
 internal class ShownFills(private val bySource: Map<FillSource, DayFillReading> = emptyMap()) {
     /** The last reading of [source], or null before its first one. */

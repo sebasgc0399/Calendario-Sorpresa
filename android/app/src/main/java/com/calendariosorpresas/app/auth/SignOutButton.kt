@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.calendariosorpresas.app.calendar.FillCache
 import kotlinx.coroutines.launch
 
 /** The sign-out button's words: "Saliendo…" while it signs out. */
@@ -41,14 +42,28 @@ class SignOut internal constructor(private val run: () -> Unit) {
 /**
  * A [SignOut] that runs [signOut] in this composition's scope. It signs out of
  * Firebase last: that last step removes the screen and cancels the scope, with
- * nothing left to do. Remember it where it outlives the button that starts it,
- * so closing a dialog does not cancel a sign-out half done.
+ * nothing left to do but forget the day fills the calendar page kept for the
+ * process ([FillCache.clear]), which runs at once, before the screen goes, and
+ * also if the sign-out fails or is cancelled. Remember it where it outlives the
+ * button that starts it, so closing a dialog does not cancel a sign-out half
+ * done.
  */
 @Composable
 fun rememberSignOut(): SignOut {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    return remember(context, scope) { SignOut { scope.launch { signOut(context) } } }
+    return remember(context, scope) {
+        SignOut {
+            scope.launch {
+                try {
+                    signOut(context)
+                } finally {
+                    // Keying the readings by user does not free the old user's (L69, F1).
+                    FillCache.process.clear()
+                }
+            }
+        }
+    }
 }
 
 /** "Salir" for the signed-in screens; the account sheet asks first (board Cuenta-Salir). */
