@@ -48,7 +48,7 @@ private val LineIn = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 internal data class QuickReplyPage(
     /** Whether the list shows: not with nothing to answer, nor with no AI. */
     val visible: Boolean = false,
-    /** The replies the pencil writes or shows; none while a request runs or after it failed. */
+    /** The replies the pencil writes or shows; none while a request runs; after a failure, the ones its eraser wiped. */
     val lines: List<String> = emptyList(),
     /** True while a request runs. */
     val writing: Boolean = false,
@@ -93,9 +93,11 @@ internal data class QuickReplyPage(
             visible -> copy(lines = state.replies, line = null)
             else -> copy(visible = true, lines = state.replies, phase = 0, erasing = emptyList(), line = null)
         }
-        // The running phase ends with nothing written: no replies, and the line says why.
+        // The running phase ends with nothing written: the eraser is undone, so the replies it
+        // wiped come back (otras-ideas E3, SPEC.md:348), and the line says why. A missing
+        // function is not a failure: it comes as Hidden, and the list goes with no line.
         QuickRepliesState.Failed, QuickRepliesState.Cap ->
-            copy(visible = true, writing = false, lines = emptyList(), line = quickRepliesLine(state))
+            copy(visible = true, writing = false, lines = if (writing) erasing else lines, line = quickRepliesLine(state))
     }
 }
 

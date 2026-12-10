@@ -92,20 +92,42 @@ class QuickMessagesTest {
     }
 
     @Test
-    fun aFailureOrTheCapShowsItsLineWithNoReplies() {
-        val failed = pageAfter(QuickRepliesState.Loading, QuickRepliesState.Ready(a), QuickRepliesState.Hidden, QuickRepliesState.Loading, QuickRepliesState.Failed)
+    fun aFailureOnABlankPageShowsItsLineWithNoReplies() {
+        val failed = pageAfter(QuickRepliesState.Loading, QuickRepliesState.Failed)
         assertTrue(failed.visible)
         assertFalse(failed.writing)
         assertEquals(emptyList<String>(), failed.lines)
         assertEquals("No llegaron ideas nuevas. Revisa tu conexión.", failed.line)
         // The running phase ends on its own: its number stays.
-        assertEquals(2, failed.phase)
+        assertEquals(1, failed.phase)
         assertEquals(CAP_LINE, pageAfter(QuickRepliesState.Loading, QuickRepliesState.Cap).line)
-        // The next request takes the line away and has nothing left to erase.
+        // The next request takes the line away and has nothing to erase.
         val again = failed.next(QuickRepliesState.Hidden).next(QuickRepliesState.Loading)
         assertNull(again.line)
         assertFalse(again.erase)
     }
+
+    @Test
+    fun aFailureOrTheCapAfterTheEraserBringsTheWipedRepliesBack() {
+        // "if (written < 5) showError(undoEraser = written == 0)" (otras-ideas SPEC.md:348): E3.
+        val erased = pageAfter(QuickRepliesState.Loading, QuickRepliesState.Ready(a), QuickRepliesState.Hidden, QuickRepliesState.Loading)
+        listOf(QuickRepliesState.Failed, QuickRepliesState.Cap).forEach { end ->
+            val failed = erased.next(end)
+            assertTrue(failed.visible)
+            assertFalse(failed.writing)
+            assertEquals(a, failed.lines)
+            assertEquals(a, failed.paper)
+            assertEquals(quickRepliesLineFor(end), failed.line)
+            assertEquals(2, failed.phase)
+            // They are on the paper again: the next request erases them.
+            val again = failed.next(QuickRepliesState.Hidden).next(QuickRepliesState.Loading)
+            assertNull(again.line)
+            assertEquals(a, again.erasing)
+        }
+    }
+
+    private fun quickRepliesLineFor(end: QuickRepliesState): String =
+        if (end == QuickRepliesState.Cap) CAP_LINE else "No llegaron ideas nuevas. Revisa tu conexión."
 
     @Test
     fun eachRequestGetsANewPhase() {

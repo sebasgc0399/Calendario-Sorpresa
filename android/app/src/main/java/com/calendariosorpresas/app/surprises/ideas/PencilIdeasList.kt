@@ -164,7 +164,7 @@ class IdeaTarget {
 
 /** One line of the list as the pencil draws it. */
 @Stable
-private class PenRow(val text: String, whole: Boolean) {
+internal class PenRow(val text: String, whole: Boolean) {
     /** How far the writing is, in ms into the line; null once the line is whole. */
     var writtenMs by mutableStateOf(if (whole) null else 0.0)
     var alpha by mutableFloatStateOf(1f)
@@ -177,7 +177,7 @@ private class PenRow(val text: String, whole: Boolean) {
 }
 
 /** A copy of an idea on its way to the field, in the list's coordinates. */
-private class IdeaFlight(val text: String, val from: Offset, val fromBaseline: Float, val to: Rect) {
+internal class IdeaFlight(val text: String, val from: Offset, val fromBaseline: Float, val to: Rect) {
     val progress = Animatable(0f)
 }
 
@@ -186,7 +186,7 @@ private class IdeaFlight(val text: String, val from: Offset, val fromBaseline: F
  * rows' box ([rowsBox]); the flight is in the whole list's ([list]).
  */
 @Stable
-private class Pen(lines: List<String>) {
+internal class Pen(lines: List<String>) {
     val rows = mutableStateListOf<PenRow>().apply { addAll(lines.map { PenRow(it, whole = true) }) }
 
     /** True from a phase's start until its tip has gone. */
@@ -636,18 +636,51 @@ private fun DrawScope.drawFlight(flight: IdeaFlight, measurer: TextMeasurer, sty
     }
 }
 
+/** What the pencil does next on a row: write [line], wait for it, or stop. */
+internal sealed interface PencilStep {
+    data class Write(val line: String) : PencilStep
+
+    data object Wait : PencilStep
+
+    data object Stop : PencilStep
+}
+
+/**
+ * The pencil's next step on row [k] of a phase that erased the lines
+ * [erased], with [lines] shown and [writing] true while ideas are on their
+ * way. Once they stop, lines that begin with the erased ones are those old
+ * lines back, not new ideas (the editor shows its stored lines again; the
+ * conversation, the replies it wiped): nothing is written, and the phase
+ * undoes its eraser instead ([undoesEraser]).
+ */
+internal fun pencilStep(k: Int, lines: List<String>, writing: Boolean, erased: List<String>): PencilStep = when {
+    !writing && erased.isNotEmpty() && lines.take(erased.size) == erased -> PencilStep.Stop
+    lines.size > k -> PencilStep.Write(lines[k])
+    writing -> PencilStep.Wait
+    else -> PencilStep.Stop
+}
+
+/**
+ * Whether a phase that erased [erased] and then wrote [written] lines undoes
+ * its eraser, verbatim "if (written < 5) showError(undoEraser = written ==
+ * 0) // E3 only when nothing was written; P3 otherwise" (SPEC.md:348).
+ */
+internal fun undoesEraser(erased: List<String>, written: Int): Boolean = erased.isNotEmpty() && written == 0
+
 /**
  * One writing phase (otras-ideas SPEC, section 1): the eraser if [erase], the
  * tip, then for each idea in turn the waiting taps until it arrives, its
  * writing and the arc to the next row; the tip goes when the ideas stop
  * ([writing] false and none left). With nothing written after an erase, the
- * old lines come back (E3). At scale 0, cuts only (section 5).
+ * old lines fade back as the tip goes (E2, E3); with some, they stay and the
+ * empty rows keep the smudge (P3). At scale 0, cuts only (section 5).
  */
-private suspend fun Pen.runPhase(erase: Boolean, density: Density, lines: () -> List<String>, writing: () -> Boolean) {
+internal suspend fun Pen.runPhase(erase: Boolean, density: Density, lines: () -> List<String>, writing: () -> Boolean) {
     busy = true
     underline = 0f
     val scale = motionScale()
     val cuts = scale == 0f
+    val erased = if (erase) rows.map { it.text } else emptyList()
     if (erase && rows.isNotEmpty()) {
         erasedWidths = rows.map { it.layout?.size?.width?.toFloat() ?: 0f }
         if (cuts) {
@@ -667,9 +700,9 @@ private suspend fun Pen.runPhase(erase: Boolean, density: Density, lines: () -> 
     }
     var k = 0
     while (k < IDEAS_PER_LIST) {
-        val ready = if (cuts) awaitLine(k, lines, writing) else waitForLine(k, density, scale, lines, writing)
-        if (!ready) break
-        val row = PenRow(lines()[k], whole = cuts)
+        val line = if (cuts) awaitLine(k, erased, lines, writing) else waitForLine(k, erased, density, scale, lines, writing)
+        line ?: break
+        val row = PenRow(line, whole = cuts)
         rows.add(row)
         if (!cuts) {
             writeLine(row, density, scale)
@@ -680,9 +713,11 @@ private suspend fun Pen.runPhase(erase: Boolean, density: Density, lines: () -> 
         if (!cuts && k < IDEAS_PER_LIST && (writing() || lines().size > k)) arcTo(k, density)
     }
     dots = emptyList()
-    if (!cuts && tipAlpha > 0f) Animatable(tipAlpha).animateTo(0f, tween(150, easing = Leave)) { tipAlpha = value }
+    coroutineScope {
+        if (!cuts && tipAlpha > 0f) launch { Animatable(tipAlpha).animateTo(0f, tween(150, easing = Leave)) { tipAlpha = value } }
+        if (undoesEraser(erased, written = k)) restoreLines(lines(), cuts)
+    }
     tipAlpha = 0f
-    if (rows.isEmpty() && lines().isNotEmpty()) restoreLines(lines(), cuts)
     busy = false
     if (cuts) {
         underline = 1f
@@ -711,19 +746,33 @@ private suspend fun Pen.restoreLines(lines: List<String>, cuts: Boolean) {
     erasedWidths = emptyList()
 }
 
-/** At scale 0: waits until line [k] is there (true) or the ideas stopped (false). */
-private suspend fun awaitLine(k: Int, lines: () -> List<String>, writing: () -> Boolean): Boolean {
-    snapshotFlow { lines().size > k || !writing() }.first { it }
-    return lines().size > k
+/** At scale 0: waits until line [k] is there (it) or the ideas stopped (null); [pencilStep] decides. */
+private suspend fun awaitLine(k: Int, erased: List<String>, lines: () -> List<String>, writing: () -> Boolean): String? {
+    val step = snapshotFlow { pencilStep(k, lines(), writing(), erased) }.first { it != PencilStep.Wait }
+    return (step as? PencilStep.Write)?.line
 }
 
-/** The tip taps and leaves its dots on slot [k] until line [k] arrives (true) or the ideas stop (false). */
-private suspend fun Pen.waitForLine(k: Int, density: Density, scale: Float, lines: () -> List<String>, writing: () -> Boolean): Boolean {
+/** The tip taps and leaves its dots on slot [k] until line [k] arrives (it) or the ideas stop (null); [pencilStep] decides. */
+private suspend fun Pen.waitForLine(
+    k: Int,
+    erased: List<String>,
+    density: Density,
+    scale: Float,
+    lines: () -> List<String>,
+    writing: () -> Boolean,
+): String? {
     val start = withFrameMillis { it }
-    while (lines().size <= k) {
-        if (!writing()) {
-            dots = emptyList()
-            return false
+    while (true) {
+        when (val step = pencilStep(k, lines(), writing(), erased)) {
+            is PencilStep.Write -> {
+                dots = emptyList()
+                return step.line
+            }
+            PencilStep.Stop -> {
+                dots = emptyList()
+                return null
+            }
+            PencilStep.Wait -> Unit
         }
         val now = withFrameMillis { it }
         val pose = waitCycle(((now - start) / scale.toDouble()) % WAIT_PERIOD_MS)
@@ -734,8 +783,6 @@ private suspend fun Pen.waitForLine(k: Int, density: Density, scale: Float, line
             dots = pose.dots.mapIndexed { i, alpha -> Offset(origin.x + (i * 5).dp.toPx(), baseline) to alpha.toFloat() }
         }
     }
-    dots = emptyList()
-    return true
 }
 
 /** Writes [row] at its rhythm, the tip leading the edge; a tap completes it at once. */
