@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -78,6 +78,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -366,7 +367,8 @@ fun PencilIdeasList(
                 pen.flight?.let { drawFlight(it, measurer, fieldStyle, graphite, scheme.onSurface) }
             },
     ) {
-        Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
+        // At least the board's 24, and as tall as its text at a larger font size.
+        Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = heading,
                 style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
@@ -451,6 +453,20 @@ private fun WritingLabel() {
     )
 }
 
+/**
+ * The board's overhang (Armar-Mensaje: a 48-high button in the 24-high heading
+ * row, `margin: -12px -8px -12px 0`): the link keeps its whole 48 dp, drawn and
+ * touched, but takes [LinkOverhang] less above and below in the row, so the
+ * row stays as tall as its text.
+ */
+private fun Modifier.overhangsRow(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+    val overhang = LinkOverhang.roundToPx()
+    layout(placeable.width, (placeable.height - 2 * overhang).coerceAtLeast(0)) { placeable.place(0, -overhang) }
+}
+
+private val LinkOverhang = 12.dp
+
 /** «Otras ideas»: the primary label over its pencil underline ([underline], drawn on 0 to 1), a 48 dp tall target. */
 @Composable
 private fun OtherIdeasLink(enabled: Boolean, underline: () -> Float, haptics: Haptics, onClick: () -> Unit) {
@@ -463,8 +479,9 @@ private fun OtherIdeasLink(enabled: Boolean, underline: () -> Float, haptics: Ha
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
+            .overhangsRow()
             .padding(start = 8.dp)
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             // The press veil: a pill 36 dp high across the link (otras-ideas 2a).
             .clickable(
                 interactionSource = source,
