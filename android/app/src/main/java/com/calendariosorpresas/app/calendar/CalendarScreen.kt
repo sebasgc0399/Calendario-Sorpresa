@@ -10,7 +10,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -1809,8 +1812,9 @@ private fun WeekdayHeader() {
  * number fills and drops into its place (U2).
  *
  * A press (abrir-dia O1-O2) shows the batch's veil and scales the content to
- * 0.95, held while the finger stays; a day that [opens] gives `VIRTUAL_KEY`
- * on the touch-down and `VIRTUAL_KEY_RELEASE` at the lift. [numberFlight] and
+ * 0.95 from the touch-down, held while the finger stays, and cancelled once
+ * the page scrolls; a day that [opens] gives `VIRTUAL_KEY` on the touch-down
+ * and `VIRTUAL_KEY_RELEASE` at a tap's lift ([cellPressEnd]). [numberFlight] and
  * [glyphFlight] go on its number and its type glyph, the open's shared
  * elements.
  */
@@ -1849,6 +1853,8 @@ private fun DayCell(
         drawStyle = if (outlined) outline else null,
     )
     val progress: (Int) -> Float = ink?.let { { stroke -> it.progress(stroke) } } ?: { 1f }
+    // The press is read from the touch-down, not from the click: inside the page's scroll a
+    // click holds its press back for the tap timeout, and on a quick tap sends it with the lift.
     val press = remember { MutableInteractionSource() }
     val pressScale = remember { Animatable(1f) }
     val haptics = rememberHaptics()
@@ -1863,14 +1869,27 @@ private fun DayCell(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
+            // The press is the batch's veil, a 48 dp ink disc behind the number (abrir-dia O1).
+            .indication(press, rememberPressVeil(CircleShape, PressVeilMotion.DISC))
+            // Seen before the scroll and the click (the Initial pass): pressed from the touch-down,
+            // released at a lift inside, cancelled once the page scrolls or the finger leaves.
+            .pointerInput(press) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val pressing = PressInteraction.Press(down.position)
+                    press.tryEmit(pressing)
+                    var lifted = false
+                    try {
+                        lifted = waitForUpOrCancellation(PointerEventPass.Initial) != null
+                    } finally {
+                        press.tryEmit(cellPressEnd(pressing, lifted))
+                    }
+                }
+            }
             // As the baseline's tiles: no role, so a screen reader says the day without «botón»,
             // and a touch target at least 48 dp wide, past the 45.7 dp a 360 dp phone gives a cell.
-            // The press is the batch's veil, a 48 dp ink disc behind the number (abrir-dia O1).
-            .clickable(
-                interactionSource = press,
-                indication = rememberPressVeil(CircleShape, PressVeilMotion.DISC),
-                onClick = onClick,
-            )
+            // The click opens and speaks; the press above draws and buzzes.
+            .clickable(interactionSource = null, indication = null, onClick = onClick)
             .semantics { contentDescription = description }
             .minimumInteractiveComponentSize()
             .then(if (look.tinted) Modifier.background(colors.primary.copy(alpha = 0.07f)) else Modifier),

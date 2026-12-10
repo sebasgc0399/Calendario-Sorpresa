@@ -205,6 +205,14 @@ internal fun cellPress(interaction: Interaction): PressStep? = when (interaction
 }
 
 /**
+ * How a cell's [press], read from the touch-down, ends: a release when the
+ * finger [lifted] inside the cell (a tap), else a cancel (the page scrolled,
+ * the finger left the cell, or the gesture was taken away).
+ */
+internal fun cellPressEnd(press: PressInteraction.Press, lifted: Boolean): PressInteraction =
+    if (lifted) PressInteraction.Release(press) else PressInteraction.Cancel(press)
+
+/**
  * The haptic of each [interaction] of a cell's press (abrir-dia, "Haptics"):
  * `VIRTUAL_KEY` on the touch-down and `VIRTUAL_KEY_RELEASE` at the lift
  * inside, for a cell that [opens]; a cancelled tap gives none.
