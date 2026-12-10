@@ -314,8 +314,8 @@ private fun MessageComposer(
                     text = next
                     status = nextStatus
                 },
-                // Read-only, not disabled: the field keeps its focus while the message goes.
-                readOnly = status == SendStatus.Sending,
+                // Not read-only while sending: a focused field that stops being writeable ends the
+                // keyboard session. editedDraft already keeps the text as sent until the send ends.
                 label = if (isFirstReply) "Tu respuesta" else "Escribe un mensaje",
                 ruled = true,
                 minLines = if (isFirstReply) 4 else 1,
