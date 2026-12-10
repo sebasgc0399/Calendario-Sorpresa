@@ -18,6 +18,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.annotation.DrawableRes
 import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -30,10 +31,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -85,6 +88,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -209,12 +213,81 @@ private class CaptureVideoUpTo(private val max: Duration) : ActivityResultContra
         super.createIntent(context, input).putExtra(MediaStore.EXTRA_DURATION_LIMIT, max.seconds.toInt())
 }
 
+/** One of the buttons that get a photo or a video. */
+internal enum class VisualSource(@DrawableRes val icon: Int) {
+    Gallery(R.drawable.media_gallery),
+    Photo(R.drawable.media_camera),
+    Video(R.drawable.media_video_camera),
+}
+
+/** The buttons [kinds] asks for, in the boards' order: the gallery, the camera's photo, then its video. */
+internal fun visualSources(kinds: Set<MediaKind>): List<VisualSource> {
+    val wantsPhoto = MediaKind.PHOTO in kinds
+    val wantsVideo = MediaKind.VIDEO in kinds
+    return listOfNotNull(
+        VisualSource.Gallery.takeIf { wantsPhoto || wantsVideo },
+        VisualSource.Photo.takeIf { wantsPhoto },
+        VisualSource.Video.takeIf { wantsVideo },
+    )
+}
+
+/** Whether the gallery picks several photos at once: only photos wanted, with room for more than one. */
+internal fun galleryPicksMany(kinds: Set<MediaKind>, maxPhotos: Int): Boolean =
+    MediaKind.PHOTO in kinds && MediaKind.VIDEO !in kinds && maxPhotos > 1
+
+/** A source button's words. */
+internal fun visualSourceLabel(source: VisualSource, manyPhotos: Boolean): String = when (source) {
+    VisualSource.Gallery -> if (manyPhotos) "Elegir fotos de la galería" else "Elegir de la galería"
+    VisualSource.Photo -> "Tomar una foto"
+    VisualSource.Video -> "Grabar un vídeo"
+}
+
+/** How the photo and video buttons are drawn. */
+internal enum class SourceStyle {
+    /** The recipient's proof (board Abrir-Reto): tiles side by side, the icon over the label. */
+    Tiles,
+
+    /** The builder's photo and video days (board Armar-Fotos): buttons side by side, the icon beside the label. */
+    Inline,
+}
+
+/** The buttons' arrangement: [columns] side by side, drawn as tiles when [tiles], else with the icon beside the label. */
+internal data class SourceLayout(val columns: Int, val tiles: Boolean)
+
+/** The gap between the buttons, on both boards. */
+private const val SOURCE_GAP_DP = 10f
+
+/**
+ * The narrowest a button can be at 100 % font: its padding and icon (fixed),
+ * plus room for its label's longest words (that part grows with the font).
+ */
+private const val TILE_FIXED_DP = 12f
+private const val TILE_LABEL_DP = 72f
+private const val INLINE_FIXED_DP = 48f
+private const val INLINE_LABEL_DP = 96f
+
+/**
+ * How [count] buttons of [style] fit [widthDp] with their labels at
+ * [fontScale]: all side by side when each keeps room for its label, else one
+ * under the other across the whole width, with the icon beside the label
+ * (a narrow tile would wrap its label word by word, or break a word).
+ */
+internal fun sourceLayout(style: SourceStyle, count: Int, widthDp: Float, fontScale: Float): SourceLayout {
+    val narrowest = when (style) {
+        SourceStyle.Tiles -> TILE_FIXED_DP + TILE_LABEL_DP * fontScale
+        SourceStyle.Inline -> INLINE_FIXED_DP + INLINE_LABEL_DP * fontScale
+    }
+    val sideBySide = count > 1 && count * narrowest + (count - 1) * SOURCE_GAP_DP <= widthDp
+    return if (sideBySide) SourceLayout(columns = count, tiles = style == SourceStyle.Tiles) else SourceLayout(columns = 1, tiles = false)
+}
+
 /**
  * The buttons that get files: the system photo picker, the camera app, the
  * in-app audio recorder or a file picker, depending on [kinds]. [videoMax]
  * stops the camera app's recording. With [maxPhotos] over 1 and only photos
  * wanted, the gallery picks up to that many at once; [onPicked] always gets at
- * least one file.
+ * least one file. The photo and video buttons are drawn in [style]: the
+ * proof's tiles unless a caller asks for the builder's buttons.
  */
 @Composable
 internal fun MediaSources(
@@ -222,6 +295,7 @@ internal fun MediaSources(
     enabled: Boolean,
     videoMax: Duration,
     maxPhotos: Int = 1,
+    style: SourceStyle = SourceStyle.Tiles,
     onPicked: (List<Uri>) -> Unit,
 ) {
     val context = LocalContext.current
@@ -258,31 +332,27 @@ internal fun MediaSources(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val wantsPhoto = MediaKind.PHOTO in kinds
-        val wantsVideo = MediaKind.VIDEO in kinds
-        if (wantsPhoto || wantsVideo) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val sources = visualSources(kinds)
+        if (sources.isNotEmpty()) {
+            val wantsPhoto = MediaKind.PHOTO in kinds
+            val wantsVideo = MediaKind.VIDEO in kinds
             val visualType = when {
                 wantsPhoto && wantsVideo -> PickVisualMedia.ImageAndVideo
                 wantsPhoto -> PickVisualMedia.ImageOnly
                 else -> PickVisualMedia.VideoOnly
             }
-            val manyPhotos = wantsPhoto && !wantsVideo && maxPhotos > 1
-            OutlinedButton(
-                enabled = enabled,
-                onClick = {
-                    val request = PickVisualMediaRequest(visualType)
-                    if (manyPhotos) pickPhotos.launch(request) else pickVisual.launch(request)
-                },
-            ) {
-                Text(if (manyPhotos) "Elegir fotos de la galería" else "Elegir de la galería")
+            val manyPhotos = galleryPicksMany(kinds, maxPhotos)
+            SourceButtons(sources, style, enabled, manyPhotos) { source ->
+                when (source) {
+                    VisualSource.Gallery -> {
+                        val request = PickVisualMediaRequest(visualType)
+                        if (manyPhotos) pickPhotos.launch(request) else pickVisual.launch(request)
+                    }
+                    VisualSource.Photo -> capture("jpg", takePicture)
+                    VisualSource.Video -> capture("mp4", captureVideo)
+                }
             }
-        }
-        if (wantsPhoto) {
-            OutlinedButton(enabled = enabled, onClick = { capture("jpg", takePicture) }) { Text("Tomar una foto") }
-        }
-        if (wantsVideo) {
-            OutlinedButton(enabled = enabled, onClick = { capture("mp4", captureVideo) }) { Text("Grabar un vídeo") }
         }
         if (MediaKind.AUDIO in kinds) {
             // Only the builder's audio day asks for audio (board Armar-Especial).
@@ -294,6 +364,108 @@ internal fun MediaSources(
             }
         }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+/** The labels' size on both boards. */
+private val SourceLabelSize = 13.sp
+
+/**
+ * The photo and video buttons, side by side or one under the other as
+ * [sourceLayout] decides for the width and the font size. Side by side they
+ * share the tallest one's height, so a label that wraps does not leave them
+ * uneven.
+ */
+@Composable
+private fun SourceButtons(
+    sources: List<VisualSource>,
+    style: SourceStyle,
+    enabled: Boolean,
+    manyPhotos: Boolean,
+    onClick: (VisualSource) -> Unit,
+) {
+    // The labels' own scale: with Android 14's nonlinear font scaling, small text grows less than the setting.
+    val fontScale = with(LocalDensity.current) { SourceLabelSize.toDp().value } / SourceLabelSize.value
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val layout = sourceLayout(style, sources.size, maxWidth.value, fontScale)
+        if (layout.columns > 1) {
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(SOURCE_GAP_DP.dp),
+            ) {
+                sources.forEach { source ->
+                    SourceButton(
+                        source,
+                        visualSourceLabel(source, manyPhotos),
+                        tile = layout.tiles,
+                        enabled = enabled,
+                        onClick = { onClick(source) },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(SOURCE_GAP_DP.dp)) {
+                sources.forEach { source ->
+                    SourceButton(
+                        source,
+                        visualSourceLabel(source, manyPhotos),
+                        tile = false,
+                        enabled = enabled,
+                        onClick = { onClick(source) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One photo or video button on the notebook's paper inside a muted border: a
+ * [tile] 84 high with the icon over the label (board Abrir-Reto), or 48 high
+ * with the icon beside it (board Armar-Fotos). Either grows when its label
+ * wraps at a large font; TalkBack reads the label as a button.
+ */
+@Composable
+private fun SourceButton(
+    source: VisualSource,
+    label: String,
+    tile: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalPalette.current
+    val paper = palette.almanac.notebook
+    val labelStyle = MaterialTheme.typography.labelLarge.copy(fontSize = SourceLabelSize, lineHeight = 16.sp)
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RecorderShape,
+        border = BorderStroke(1.dp, palette.muted.copy(alpha = if (enabled) 0.55f else 0.25f)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = paper,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContainerColor = paper,
+        ),
+        contentPadding = if (tile) PaddingValues(horizontal = 6.dp, vertical = 10.dp) else PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        modifier = modifier.heightIn(min = if (tile) 84.dp else 48.dp),
+    ) {
+        if (tile) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(painterResource(source.icon), contentDescription = null, modifier = Modifier.size(26.dp))
+                Text(label, style = labelStyle, textAlign = TextAlign.Center)
+            }
+        } else {
+            Icon(painterResource(source.icon), contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            // Takes only the room it needs, so the pair stays centered; wraps when the room runs out.
+            Text(label, style = labelStyle, modifier = Modifier.weight(1f, fill = false))
+        }
     }
 }
 

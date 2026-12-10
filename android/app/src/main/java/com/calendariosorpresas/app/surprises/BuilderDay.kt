@@ -609,7 +609,14 @@ private fun PhotoAlbumEditor(
             is MediaWork.Failed -> EditorStatus(current.message, failed = true)
         }
         if (room > 0) {
-            MediaSources(kinds = setOf(MediaKind.PHOTO), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX, maxPhotos = room) { uris ->
+            // The gallery and the camera side by side (board Armar-Fotos).
+            MediaSources(
+                kinds = setOf(MediaKind.PHOTO),
+                enabled = !work.isBusy,
+                videoMax = MediaLimits.VIDEO_MAX,
+                maxPhotos = room,
+                style = SourceStyle.Inline,
+            ) { uris ->
                 scope.launch {
                     var current = photos
                     val picked = uris.take(room)
@@ -659,7 +666,9 @@ private fun SurpriseMediaEditor(
         )
         current?.let { RemoteMedia(it, description = "El archivo de tu sorpresa") }
         MediaWorkStatus(work, doneText = "Archivo guardado.")
-        MediaSources(kinds = setOf(kind), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX) { uris ->
+        // A video day draws its gallery and camera as the photo day does (no board draws the builder's
+        // video day); the audio day keeps its recorder and file button (board Armar-Especial).
+        MediaSources(kinds = setOf(kind), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX, style = SourceStyle.Inline) { uris ->
             val uri = uris.first()
             scope.launch {
                 prepareAndUpload(
