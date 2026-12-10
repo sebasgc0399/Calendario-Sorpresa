@@ -261,31 +261,17 @@ internal fun CassettePlayer(playback: Playback, title: String, special: Boolean,
                 iconSize = 22.dp,
                 onClick = playback::playOrPause,
             )
-            Column(Modifier.weight(1f)) {
-                val known = playback.durationMs > 0
-                val stateText by remember(playback) { derivedStateOf { playerPositionText(shownPosition(), playback.durationMs) } }
-                PlayerSeekBar(
-                    fraction = dragging ?: playbackFraction(playback.positionMs, playback.durationMs),
-                    enabled = known,
-                    label = "Posición del audio",
-                    stateText = stateText,
-                    inactive = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
-                    onDrag = { dragging = it },
-                    onDragEnd = {
-                        dragging?.let(playback::seekTo)
-                        dragging = null
-                    },
-                )
-                val elapsed by remember(playback) { derivedStateOf { playerTime(shownPosition()) } }
-                // The slider already says both times to TalkBack.
-                Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
-                    Text(elapsed, style = playerClockStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.weight(1f))
-                    if (known) {
-                        Text(playerTime(playback.durationMs), style = playerClockStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+            CassetteSeekBar(
+                playback = playback,
+                dragging = dragging,
+                shownPosition = ::shownPosition,
+                onDrag = { dragging = it },
+                onDragEnd = {
+                    dragging?.let(playback::seekTo)
+                    dragging = null
+                },
+                modifier = Modifier.weight(1f),
+            )
         }
         if (playback.failed) {
             Text(
@@ -293,6 +279,44 @@ internal fun CassettePlayer(playback: Playback, title: String, special: Boolean,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
+        }
+    }
+}
+
+/**
+ * The cassette's slider and its two times. The playing position is read here,
+ * every frame while it plays, so only this bar redraws, not the cassette and
+ * its button (the verifier's advisory 4, doc L65).
+ */
+@Composable
+private fun CassetteSeekBar(
+    playback: Playback,
+    dragging: Float?,
+    shownPosition: () -> Long,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        val known = playback.durationMs > 0
+        val stateText by remember(playback) { derivedStateOf { playerPositionText(shownPosition(), playback.durationMs) } }
+        PlayerSeekBar(
+            fraction = dragging ?: playbackFraction(playback.positionMs, playback.durationMs),
+            enabled = known,
+            label = "Posición del audio",
+            stateText = stateText,
+            inactive = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+            onDrag = onDrag,
+            onDragEnd = onDragEnd,
+        )
+        val elapsed by remember(playback) { derivedStateOf { playerTime(shownPosition()) } }
+        // The slider already says both times to TalkBack.
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
+            Text(elapsed, style = playerClockStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            if (known) {
+                Text(playerTime(playback.durationMs), style = playerClockStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
