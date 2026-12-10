@@ -57,12 +57,13 @@ class StaleDebtXTest {
      * arriving one at a time: the ledger's answers, the end of the page's wait
      * (MOTION_WAIT_MS), the card's dates (complete). Each step adds a frame. The
      * debt has three X and «Tú» counts the answer's X. [restored]: the server's
-     * confirmation the page's saved state held when it was recreated.
+     * confirmation the page's saved state held when it was recreated. [animate]:
+     * false with "Quitar animaciones", when every mark is whole from the start.
      */
-    private class Opening(private val seen: PencilSeen, restored: String? = null) {
-        private val queue = MarkQueue("ana", seen, animate = true)
+    private class Opening(private val seen: PencilSeen, restored: String? = null, animate: Boolean = true) {
+        private val queue = MarkQueue("ana", seen, animate)
         private val keeper = DebtCardKeeper(seen, "ana")
-        private val waitingInk = MarkInk(PencilDraw.X, drawn = false)
+        private val waitingInk = MarkInk(PencilDraw.X, drawn = !animate)
         private var answer: Answer? = null
 
         /** The saved state's confirmation, which a recreated page restores. */
@@ -198,6 +199,30 @@ class StaleDebtXTest {
             .xDraw()
         // «Tú»: 0, 0, 0, 0, 3; never 1 before the 0.
         assertEquals(listOf(blank, blank, blank, blank, whole), opening.frames)
+    }
+
+    @Test
+    fun `with five X, the cache's count and then the server's same count, «Tú» goes 0, 2, 5 and never down (L67)`() {
+        val seen = PencilSeen(MemoryPreferences())
+        val opening = Opening(seen)
+            .ledger(Answer(december, decemberX, fromCache = true, xCount = 5))
+            .datesLoad()
+            .ledger(Answer(december, decemberX, fromCache = false, xCount = 5))
+            .xDraw()
+        // While provisional «Las X» waits for all five; then for the card's three as they draw.
+        assertEquals(listOf(blank, blank, blank.copy(mine = 2), whole.copy(mine = 5)), opening.frames)
+        assertEquals(opening.frames.map { it.mine }.sorted(), opening.frames.map { it.mine })
+    }
+
+    @Test
+    fun `with animations off «Tú» shows the ledger's own count from the first frame and the card is whole (L67)`() {
+        val seen = PencilSeen(MemoryPreferences())
+        val opening = Opening(seen, animate = false)
+            .ledger(Answer(december, decemberX, fromCache = true, xCount = 5))
+            .datesLoad()
+            .ledger(Answer(december, decemberX, fromCache = false, xCount = 5))
+        assertEquals(List(3) { whole.copy(mine = 5) }, opening.frames)
+        assertEquals(0, opening.toDraw())
     }
 
     @Test
