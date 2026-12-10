@@ -218,8 +218,13 @@ internal class Pen(lines: List<String>) {
     /** The newest phase's number: only that phase may put the pencil down. */
     private var turn = 0
 
-    /** A phase takes the pencil; its number, for [putDown]. */
+    /**
+     * A phase takes the pencil, clean: what a phase it cancelled left in the
+     * air (its tip, its dots, its eraser's mask) goes, since that phase's own
+     * cleanup may come later and must leave this one alone. Its number, for [putDown].
+     */
     fun takeUp(): Int {
+        settle()
         busy = true
         return ++turn
     }
@@ -233,10 +238,14 @@ internal class Pen(lines: List<String>) {
      */
     fun putDown(turn: Int) {
         if (turn != this.turn) return
+        settle()
+        busy = false
+    }
+
+    private fun settle() {
         wiping = false
         tipAlpha = 0f
         dots = emptyList()
-        busy = false
     }
 
     /** Slot [k]'s top in the rows' box. */

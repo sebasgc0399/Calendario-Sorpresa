@@ -59,6 +59,18 @@ class QuickMessagesTest {
     }
 
     @Test
+    fun aNewPartnerMessageWithNoHiddenFrameKeepsTheListAndErasesItsReplies() {
+        // The source starts the new message in Loading: the list never leaves.
+        val shown = pageAfter(QuickRepliesState.Loading, QuickRepliesState.Ready(a))
+        val erasing = shown.next(QuickRepliesState.Loading)
+        assertTrue(erasing.visible)
+        assertTrue(erasing.erase)
+        assertEquals(a, erasing.erasing)
+        assertEquals(2, erasing.phase)
+        assertEquals(b, erasing.next(QuickRepliesState.Ready(b)).lines)
+    }
+
+    @Test
     fun repliesAlreadyKnownShowAtRestWithNoPhase() {
         val cached = pageAfter(QuickRepliesState.Ready(a))
         assertTrue(cached.visible)

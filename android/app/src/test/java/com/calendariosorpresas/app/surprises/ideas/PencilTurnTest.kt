@@ -94,4 +94,36 @@ class PencilTurnTest {
         assertEquals(new, pen.rows.map { it.text })
         assertTrue(pen.atRest())
     }
+
+    /**
+     * The conversation keeps its list through a new message to answer (no
+     * hidden frame, no new pencil): the new phase starts on the same pencil,
+     * cancelling one still writing, before that one's cleanup runs.
+     */
+    @Test
+    fun aPhaseStartedWhileOneWritesTakesThePencilCleanAndWritesItsOwn() = runBlocking(FrameClock() + Normal) {
+        val pen = Pen(emptyList())
+        val first = Source(old, writing = false)
+        val one = launch { pen.runPhase(erase = false, density, { first.lines }, { first.writing }) }
+        // The first reply is being written, the tip at its edge.
+        framesUntil { pen.rows.size == 1 && pen.rows[0].writtenMs != null && pen.tipAlpha == 1f }
+        one.cancel()
+        val second = Source(emptyList(), writing = true)
+        val two = launch(start = CoroutineStart.UNDISPATCHED) {
+            pen.runPhase(erase = true, density, { second.lines }, { second.writing })
+        }
+        one.join()
+        // The eraser wipes what the first phase wrote; no tip hangs where it stopped.
+        assertTrue(pen.wiping)
+        assertEquals(0f, pen.tipAlpha)
+        assertTrue(pen.dots.isEmpty())
+        assertTrue(pen.busy)
+        framesUntil { !pen.wiping && pen.rows.isEmpty() && pen.tipAlpha == 1f }
+        second.lines = new
+        second.writing = false
+        two.join()
+        assertEquals(new, pen.rows.map { it.text })
+        assertTrue(pen.rows.all { it.writtenMs == null })
+        assertTrue(pen.atRest())
+    }
 }
