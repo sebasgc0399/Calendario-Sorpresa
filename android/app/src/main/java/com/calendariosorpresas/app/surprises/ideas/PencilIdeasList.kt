@@ -243,6 +243,12 @@ private suspend fun motionScale(): Float = coroutineContext[MotionDurationScale]
  * field's placeholder leaves with it). Without a target, it goes in at once.
  * The copy flies over what comes after the list, so give the list a higher
  * `zIndex` than its siblings.
+ *
+ * The conversation's quick replies have no «Otras ideas»: [showsWriting]
+ * puts «Escribiendo…» in its place while the ideas are on their way or being
+ * written, and [startLines] are the lines already on the paper when the list
+ * first shows (the replies a new request's eraser wipes); null starts it from
+ * [lines]. The editor leaves both at their defaults.
  */
 @Composable
 fun PencilIdeasList(
@@ -259,6 +265,8 @@ fun PencilIdeasList(
     onChosen: (String) -> Unit,
     modifier: Modifier = Modifier,
     onFlying: (Boolean) -> Unit = {},
+    showsWriting: Boolean = false,
+    startLines: List<String>? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = LocalPalette.current
@@ -267,7 +275,7 @@ fun PencilIdeasList(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val pen = remember { Pen(lines) }
+    val pen = remember { Pen(startLines ?: lines) }
     val currentLines by rememberUpdatedState(lines)
     val stillWriting by rememberUpdatedState(writing)
     val currentOnChosen by rememberUpdatedState(onChosen)
@@ -339,18 +347,17 @@ fun PencilIdeasList(
             if (onOtherIdeas != null) {
                 Crossfade(targetState = writing || pen.busy, animationSpec = tween(120), label = "otrasIdeas") { busy ->
                     if (busy) {
-                        Text(
-                            text = WRITING_LABEL,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.muted,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
+                        WritingLabel()
                     } else {
                         OtherIdeasLink(enabled, { pen.underline }, haptics) {
                             haptics.perform(Haptic.RELEASE)
                             onOtherIdeas()
                         }
                     }
+                }
+            } else if (showsWriting) {
+                Crossfade(targetState = writing || pen.busy, animationSpec = tween(120), label = "escribiendo") { busy ->
+                    if (busy) WritingLabel()
                 }
             }
         }
@@ -397,6 +404,17 @@ fun PencilIdeasList(
             }
         }
     }
+}
+
+/** «Escribiendo…» in the muted role, read out when it shows. */
+@Composable
+private fun WritingLabel() {
+    Text(
+        text = WRITING_LABEL,
+        style = MaterialTheme.typography.bodyMedium,
+        color = LocalPalette.current.muted,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 /** «Otras ideas»: the primary label over its pencil underline ([underline], drawn on 0 to 1), a 48 dp tall target. */

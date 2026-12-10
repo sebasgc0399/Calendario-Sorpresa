@@ -28,13 +28,17 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.calendariosorpresas.app.auth.rememberCurrentUser
+import com.calendariosorpresas.app.surprises.ideas.IdeaTarget
 import com.calendariosorpresas.app.surprises.ideas.QuickRepliesState
 import com.calendariosorpresas.app.surprises.ideas.rememberQuickReplies
 import com.calendariosorpresas.app.surprises.ideas.replyTarget
@@ -94,6 +98,13 @@ internal data class ComposerHint(val count: Int?, val words: String, val isError
     /** The whole line, as it reads. */
     val text: String get() = if (count == null) words else "$count$words"
 }
+
+/**
+ * Whether «Enviar» works: the message has no [problem], none is [sending], and
+ * no chosen quick reply is [flying] (it is not in the draft until its ink lands).
+ */
+internal fun canSend(problem: MessageProblem?, sending: Boolean, flying: Boolean): Boolean =
+    problem == null && !sending && !flying
 
 /** The line beside «Enviar» for [message] (trimmed) and its [problem], up to [max]. */
 internal fun composerHint(message: String, problem: MessageProblem?, isFirstReply: Boolean, max: Int): ComposerHint {
@@ -233,9 +244,10 @@ private fun MessageBubble(message: DayMessage, isMine: Boolean) {
 
 /**
  * The box to write a message (board Abrir-Mensaje): the first reply's line,
- * the quick [replies], the notebook's ruled field, then the count beside
- * «Enviar». [send] throws [FirebaseFirestoreException]; the box is emptied
- * once the message is stored. The draft survives a configuration change.
+ * the quick [replies] in pencil, the notebook's ruled field, then the count
+ * beside «Enviar». A chosen reply flies into the field and is appended to the
+ * draft when it lands. [send] throws [FirebaseFirestoreException]; the box is
+ * emptied once the message is stored. The draft survives a configuration change.
  */
 @Composable
 private fun MessageComposer(
@@ -245,9 +257,11 @@ private fun MessageComposer(
     send: suspend (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var text by rememberSaveable { mutableStateOf("") }
+    var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var status by remember { mutableStateOf(SendStatus.Idle) }
-    val message = text.trim()
+    var flying by remember { mutableStateOf(false) }
+    val target = remember { IdeaTarget() }
+    val message = text.text.trim()
     val problem = messageProblem(message, isFirstReply)
     val max = if (isFirstReply) FIRST_REPLY_MAX else MESSAGE_MAX
 
@@ -259,8 +273,17 @@ private fun MessageComposer(
                 color = LocalPalette.current.muted,
             )
         }
-        QuickMessageChips(replies, enabled = status != SendStatus.Sending) { quick ->
-            text = withQuickMessage(text, quick)
+        QuickMessageList(
+            replies = replies,
+            enabled = status != SendStatus.Sending,
+            draft = { text.text },
+            target = target,
+            onFlying = { flying = it },
+            // The chosen reply's copy flies over the field below.
+            modifier = Modifier.zIndex(1f),
+        ) { quick ->
+            val next = withQuickMessage(text.text, quick)
+            text = TextFieldValue(next, TextRange(next.length))
             status = SendStatus.Idle
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -268,12 +291,15 @@ private fun MessageComposer(
             NotebookField(
                 value = text,
                 onValueChange = {
+                    // A moved cursor is not an edit: only new text clears a failed send.
+                    if (it.text != text.text) status = SendStatus.Idle
                     text = it
-                    status = SendStatus.Idle
                 },
                 label = if (isFirstReply) "Tu respuesta" else "Escribe un mensaje",
                 ruled = true,
                 minLines = if (isFirstReply) 4 else 1,
+                onTextLayout = target::onTextLayout,
+                onTextPositioned = target::onTextPositioned,
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -283,7 +309,7 @@ private fun MessageComposer(
                 ComposerHintText(composerHint(message, problem, isFirstReply, max), Modifier.weight(1f))
                 EditorPrimaryButton(
                     text = "Enviar",
-                    enabled = problem == null && status != SendStatus.Sending,
+                    enabled = canSend(problem, sending = status == SendStatus.Sending, flying = flying),
                     modifier = Modifier.height(48.dp),
                     compact = true,
                 ) {
@@ -291,7 +317,7 @@ private fun MessageComposer(
                     scope.launch {
                         status = try {
                             send(message)
-                            text = ""
+                            text = TextFieldValue("")
                             SendStatus.Idle
                         } catch (e: FirebaseFirestoreException) {
                             Log.w("MessageComposer", "Could not send the message", e)

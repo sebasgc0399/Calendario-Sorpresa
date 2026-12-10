@@ -83,6 +83,15 @@ class DayConversationTest {
     }
 
     @Test
+    fun enviarWaitsForAReplyInFlightToLand() {
+        assertTrue(canSend(problem = null, sending = false, flying = false))
+        // The chosen reply is not in the draft until its ink lands.
+        assertFalse(canSend(problem = null, sending = false, flying = true))
+        assertFalse(canSend(problem = null, sending = true, flying = false))
+        assertFalse(canSend(problem = MessageProblem.TOO_SHORT, sending = false, flying = false))
+    }
+
+    @Test
     fun onlyTheRecipientsFirstReplyHasItsLengthRule() {
         val none = emptyList<DayMessage>()
         assertEquals(ConversationFooter.Write("ana", none, isFirstReply = true), conversationFooter(true, none, "ana", isRecipient = true))

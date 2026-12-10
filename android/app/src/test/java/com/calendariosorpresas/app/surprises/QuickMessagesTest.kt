@@ -1,0 +1,130 @@
+package com.calendariosorpresas.app.surprises
+
+import com.calendariosorpresas.app.surprises.ideas.CAP_LINE
+import com.calendariosorpresas.app.surprises.ideas.QuickRepliesState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The conversation's quick replies in pencil (the judge's verdict on B4, from
+ * otras-ideas SPEC.md:14-15): when the pencil list writes, erases or rests,
+ * and where a chosen reply lands in the draft.
+ */
+class QuickMessagesTest {
+    private val a = listOf("Gracias por el plan.", "Yo llevo las palomitas.")
+    private val b = listOf("Ya quiero que sea de noche.")
+
+    private fun pageAfter(vararg states: QuickRepliesState): QuickReplyPage =
+        states.fold(QuickReplyPage()) { page, state -> page.next(state) }
+
+    @Test
+    fun aFirstRequestWritesOnABlankPage() {
+        val waiting = pageAfter(QuickRepliesState.Hidden, QuickRepliesState.Loading)
+        assertTrue(waiting.visible)
+        assertTrue(waiting.writing)
+        assertEquals(1, waiting.phase)
+        assertFalse(waiting.erase)
+        assertEquals(emptyList<String>(), waiting.lines)
+        assertEquals(emptyList<String>(), waiting.paper)
+
+        // The running phase writes them: same phase, no longer waiting.
+        val written = waiting.next(QuickRepliesState.Ready(a))
+        assertEquals(a, written.lines)
+        assertFalse(written.writing)
+        assertEquals(1, written.phase)
+        assertNull(written.line)
+    }
+
+    @Test
+    fun aNewPartnerMessageErasesTheRepliesOnThePageThenWritesItsOwn() {
+        val shown = pageAfter(QuickRepliesState.Loading, QuickRepliesState.Ready(a))
+        // My message hides the list; the partner's next one asks again.
+        val hidden = shown.next(QuickRepliesState.Hidden)
+        assertFalse(hidden.visible)
+        val erasing = hidden.next(QuickRepliesState.Loading)
+        assertTrue(erasing.visible)
+        assertTrue(erasing.erase)
+        assertEquals(2, erasing.phase)
+        // The list comes back with the old replies on its paper, for the eraser to wipe.
+        assertEquals(a, erasing.paper)
+        assertEquals(emptyList<String>(), erasing.lines)
+
+        val rewritten = erasing.next(QuickRepliesState.Ready(b))
+        assertEquals(b, rewritten.lines)
+        assertEquals(b, rewritten.paper)
+        assertEquals(2, rewritten.phase)
+    }
+
+    @Test
+    fun repliesAlreadyKnownShowAtRestWithNoPhase() {
+        val cached = pageAfter(QuickRepliesState.Ready(a))
+        assertTrue(cached.visible)
+        assertEquals(a, cached.lines)
+        assertEquals(a, cached.paper)
+        assertEquals(0, cached.phase)
+        assertFalse(cached.writing)
+    }
+
+    @Test
+    fun aListAlreadyShowingKeepsItsPhaseWhenOtherRepliesArriveAtRest() {
+        // Changing the phase would cancel a phase still writing.
+        val shown = pageAfter(QuickRepliesState.Loading, QuickRepliesState.Ready(a))
+        val swapped = shown.next(QuickRepliesState.Ready(b))
+        assertEquals(1, swapped.phase)
+        assertEquals(b, swapped.lines)
+        assertTrue(swapped.visible)
+    }
+
+    @Test
+    fun nothingToAnswerOrNoAiHidesTheList() {
+        val hidden = pageAfter(QuickRepliesState.Hidden)
+        assertFalse(hidden.visible)
+        assertEquals(0, hidden.phase)
+        val missing = pageAfter(QuickRepliesState.Loading, QuickRepliesState.Hidden)
+        assertFalse(missing.visible)
+        assertFalse(missing.writing)
+        assertNull(missing.line)
+        // The eraser had begun: the next request has nothing to erase.
+        assertFalse(missing.next(QuickRepliesState.Loading).erase)
+    }
+
+    @Test
+    fun aFailureOrTheCapShowsItsLineWithNoReplies() {
+        val failed = pageAfter(QuickRepliesState.Loading, QuickRepliesState.Ready(a), QuickRepliesState.Hidden, QuickRepliesState.Loading, QuickRepliesState.Failed)
+        assertTrue(failed.visible)
+        assertFalse(failed.writing)
+        assertEquals(emptyList<String>(), failed.lines)
+        assertEquals("No llegaron ideas nuevas. Revisa tu conexión.", failed.line)
+        // The running phase ends on its own: its number stays.
+        assertEquals(2, failed.phase)
+        assertEquals(CAP_LINE, pageAfter(QuickRepliesState.Loading, QuickRepliesState.Cap).line)
+        // The next request takes the line away and has nothing left to erase.
+        val again = failed.next(QuickRepliesState.Hidden).next(QuickRepliesState.Loading)
+        assertNull(again.line)
+        assertFalse(again.erase)
+    }
+
+    @Test
+    fun eachRequestGetsANewPhase() {
+        val third = pageAfter(
+            QuickRepliesState.Loading, QuickRepliesState.Ready(a), QuickRepliesState.Hidden,
+            QuickRepliesState.Loading, QuickRepliesState.Failed, QuickRepliesState.Hidden,
+            QuickRepliesState.Loading,
+        )
+        assertEquals(3, third.phase)
+    }
+
+    @Test
+    fun aChosenReplyLandsWhereItIsAppended() {
+        assertEquals(0, quickMessageOffset("", "Gracias."))
+        assertEquals(0, quickMessageOffset("   ", "Gracias."))
+        assertEquals(5, quickMessageOffset("Hola", "Gracias."))
+        assertEquals(5, quickMessageOffset("Hola  ", "Gracias."))
+        // The same place withQuickMessage puts it.
+        val draft = "Hola. "
+        assertEquals("Gracias.", withQuickMessage(draft, "Gracias.").substring(quickMessageOffset(draft, "Gracias.")))
+    }
+}
