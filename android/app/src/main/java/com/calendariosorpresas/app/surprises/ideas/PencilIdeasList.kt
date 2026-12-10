@@ -431,7 +431,8 @@ fun PencilIdeasList(
                         },
                 ) {
                     pen.rows.getOrNull(slot)?.let { row ->
-                        IdeaLine(row, graphite, enabled && pen.flight == null) { choose(row) }
+                        // A line under the eraser is on its way out: a tap would send an old idea.
+                        IdeaLine(row, graphite, enabled && !pen.wiping && pen.flight == null) { choose(row) }
                     }
                 }
             }
