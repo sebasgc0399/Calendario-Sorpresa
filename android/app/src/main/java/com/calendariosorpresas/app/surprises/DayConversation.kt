@@ -50,7 +50,25 @@ import java.time.format.DateTimeFormatter
 
 private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-private enum class SendStatus { Idle, Sending, Failed }
+/** The box's last send: none, one running, or one that failed. */
+internal enum class SendStatus { Idle, Sending, Failed }
+
+/** The status once new text goes in: it clears a failed send, never a running one. */
+internal fun SendStatus.withNewText(): SendStatus = if (this == SendStatus.Failed) SendStatus.Idle else this
+
+/**
+ * The box and its status after [edit] of [draft]. While a send runs the text stays as it was sent
+ * (a moved cursor still goes through), so «Enviar» can't send it twice; otherwise the edit goes
+ * in, and only new text clears a failed send.
+ */
+internal fun editedDraft(draft: TextFieldValue, edit: TextFieldValue, status: SendStatus): Pair<TextFieldValue, SendStatus> {
+    val newText = edit.text != draft.text
+    return when {
+        status == SendStatus.Sending && newText -> draft to status
+        newText -> edit to status.withNewText()
+        else -> edit to status
+    }
+}
 
 /** A message's corners (boards Abrir-Audio and Abrir-Fotos): the one at its author's side is sharp. */
 private val MineShape = RoundedCornerShape(topStart = 10.dp, topEnd = 2.dp, bottomEnd = 10.dp, bottomStart = 10.dp)
@@ -245,8 +263,9 @@ private fun MessageBubble(message: DayMessage, isMine: Boolean) {
  * The box to write a message (board Abrir-Mensaje): the first reply's line,
  * the quick [replies] in pencil, the notebook's ruled field, then the count
  * beside «Enviar». A chosen reply flies to the field's cursor and goes in
- * there when it lands ([withQuickMessage]). [send] throws [FirebaseFirestoreException]; the box is
- * emptied once the message is stored. The draft survives a configuration change.
+ * there when it lands ([withQuickMessage]). [send] throws [FirebaseFirestoreException]; while it
+ * runs the box is read-only ([editedDraft]), and it is emptied once the message is stored. The
+ * draft survives a configuration change.
  */
 @Composable
 private fun MessageComposer(
@@ -283,17 +302,20 @@ private fun MessageComposer(
             modifier = Modifier.zIndex(1f),
         ) { quick ->
             text = withQuickMessage(text, quick)
-            status = SendStatus.Idle
+            status = status.withNewText()
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // No truncation while typing: cutting at the maximum could split an emoji in half.
             NotebookField(
                 value = text,
-                onValueChange = {
-                    // A moved cursor is not an edit: only new text clears a failed send.
-                    if (it.text != text.text) status = SendStatus.Idle
-                    text = it
+                onValueChange = { edit ->
+                    // A moved cursor is not an edit; while a send runs the text stays as sent.
+                    val (next, nextStatus) = editedDraft(text, edit, status)
+                    text = next
+                    status = nextStatus
                 },
+                // Read-only, not disabled: the field keeps its focus while the message goes.
+                readOnly = status == SendStatus.Sending,
                 label = if (isFirstReply) "Tu respuesta" else "Escribe un mensaje",
                 ruled = true,
                 minLines = if (isFirstReply) 4 else 1,
@@ -319,6 +341,7 @@ private fun MessageComposer(
                     scope.launch {
                         status = try {
                             send(message)
+                            // The box held still while it went, so it holds just what was sent.
                             text = TextFieldValue("")
                             SendStatus.Idle
                         } catch (e: FirebaseFirestoreException) {

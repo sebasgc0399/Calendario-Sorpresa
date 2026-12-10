@@ -1,5 +1,7 @@
 package com.calendariosorpresas.app.surprises
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -98,5 +100,43 @@ class DayConversationTest {
         assertEquals(ConversationFooter.Write("beto", none, isFirstReply = false), conversationFooter(true, none, "beto", isRecipient = false))
         val replied = listOf(message(FIRST_REPLY_ID, "ana"), message("b1", "beto"))
         assertEquals(ConversationFooter.Write("ana", replied, isFirstReply = false), conversationFooter(true, replied, "ana", isRecipient = true))
+    }
+
+    @Test
+    fun typingWhileASendRunsLeavesTheBoxAsSentAndTheSendRunning() {
+        val sent = TextFieldValue("Hola", TextRange(4))
+        val typed = TextFieldValue("Hola!", TextRange(5))
+        // «Enviar» stays off, so the same message can't go twice.
+        assertEquals(sent to SendStatus.Sending, editedDraft(sent, typed, SendStatus.Sending))
+    }
+
+    @Test
+    fun aMovedCursorWhileASendRunsGoesThrough() {
+        val sent = TextFieldValue("Hola", TextRange(4))
+        val moved = TextFieldValue("Hola", TextRange(1))
+        assertEquals(moved to SendStatus.Sending, editedDraft(sent, moved, SendStatus.Sending))
+    }
+
+    @Test
+    fun onlyNewTextClearsAFailedSend() {
+        val failed = TextFieldValue("Hola", TextRange(4))
+        val typed = TextFieldValue("Hola!", TextRange(5))
+        val moved = TextFieldValue("Hola", TextRange(1))
+        assertEquals(typed to SendStatus.Idle, editedDraft(failed, typed, SendStatus.Failed))
+        assertEquals(moved to SendStatus.Failed, editedDraft(failed, moved, SendStatus.Failed))
+    }
+
+    @Test
+    fun typingWithNoSendRunningIsAnEdit() {
+        val draft = TextFieldValue("Hol", TextRange(3))
+        val typed = TextFieldValue("Hola", TextRange(4))
+        assertEquals(typed to SendStatus.Idle, editedDraft(draft, typed, SendStatus.Idle))
+    }
+
+    @Test
+    fun aPickedReplyClearsOnlyAFailedSend() {
+        assertEquals(SendStatus.Idle, SendStatus.Failed.withNewText())
+        assertEquals(SendStatus.Sending, SendStatus.Sending.withNewText())
+        assertEquals(SendStatus.Idle, SendStatus.Idle.withNewText())
     }
 }

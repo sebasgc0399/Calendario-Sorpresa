@@ -246,7 +246,8 @@ internal fun NotebookField(
  * it is empty it shows [placeholder] in the muted role; [onTextLayout] and
  * [onTextPositioned] give the text's layout and place, where the idea flies.
  * [isError] draws its border and label in the error color and tells a screen
- * reader the field is in error, with [errorText] as what is wrong.
+ * reader the field is in error, with [errorText] as what is wrong. When
+ * [readOnly] the text can't change, but the field keeps its focus and cursor.
  */
 @Suppress("DEPRECATION")
 @Composable
@@ -262,6 +263,7 @@ internal fun NotebookField(
     onTextPositioned: (LayoutCoordinates) -> Unit = {},
     isError: Boolean = false,
     errorText: String = "",
+    readOnly: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -270,6 +272,7 @@ internal fun NotebookField(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
+        readOnly = readOnly,
         singleLine = !ruled,
         minLines = minLines,
         textStyle = text,
