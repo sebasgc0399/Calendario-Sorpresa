@@ -5,32 +5,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The page's wait for its data (MOTION_WAIT_MS), kept in saved state as this
- * process's token (L70, Q1): it runs once a calendar shows, not again after a
- * configuration change in the same process, and again after a process death,
- * when the phone's cache may be stale.
+ * The page's wait for its data (MOTION_WAIT_MS). The page runs it each time it
+ * is composed, so its motion never starts before its data after a
+ * configuration change (P2-B1). Its end is also kept in saved state as this
+ * process's token (L70, Q1), only for a debt the phone's cache gives: it does
+ * not wait again after a configuration change, and waits again after a process
+ * death, when the cache may be stale.
  */
 class PageWaitTest {
     @Test
-    fun `a page with a calendar that has not waited yet waits`() {
-        assertTrue(pageWaits(hasCalendar = true, waitedBy = null, process = "process-a"))
+    fun `a cached debt waits until the page's wait ends`() {
+        assertFalse(debtWaited(waited = false, waitedBy = null, process = "process-a"))
     }
 
     @Test
-    fun `a page with no calendar does not wait`() {
-        assertFalse(pageWaits(hasCalendar = false, waitedBy = null, process = "process-a"))
-        assertFalse(pageWaits(hasCalendar = false, waitedBy = "process-b", process = "process-a"))
+    fun `once this page's wait ends the cached debt is trusted`() {
+        assertTrue(debtWaited(waited = true, waitedBy = null, process = "process-a"))
+        assertTrue(debtWaited(waited = true, waitedBy = "process-b", process = "process-a"))
     }
 
     @Test
-    fun `after a configuration change the page that waited in this process does not wait again`() {
-        assertFalse(pageWaits(hasCalendar = true, waitedBy = "process-a", process = "process-a"))
-        assertFalse(pageWaits(hasCalendar = true, waitedBy = ThisProcess.token))
+    fun `after a configuration change a cached debt does not wait again, while the page's own wait runs again`() {
+        assertTrue(debtWaited(waited = false, waitedBy = "process-a", process = "process-a"))
+        assertTrue(debtWaited(waited = false, waitedBy = ThisProcess.token))
     }
 
     @Test
-    fun `after a process death the page waits again`() {
-        assertTrue(pageWaits(hasCalendar = true, waitedBy = "process-b", process = "process-a"))
-        assertTrue(pageWaits(hasCalendar = true, waitedBy = "an earlier process"))
+    fun `after a process death a cached debt waits again`() {
+        assertFalse(debtWaited(waited = false, waitedBy = "process-b", process = "process-a"))
+        assertFalse(debtWaited(waited = false, waitedBy = "an earlier process"))
     }
 }

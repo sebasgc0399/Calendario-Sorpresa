@@ -57,17 +57,19 @@ class StaleDebtXTest {
     /**
      * One opening of the debtor's page, as CalendarScreen wires it, its inputs
      * arriving one at a time: the ledger's answers, the end of the page's wait
-     * (MOTION_WAIT_MS), the card's dates (complete). Each step adds a frame. The
-     * debt has three X and «Tú» counts the answer's X. [restored] and
-     * [restoredWait]: the server's confirmation and the end of the page's wait,
-     * as the page's saved state held them when it was recreated. [animate]:
-     * false with "Quitar animaciones", when every mark is whole from the start.
+     * (MOTION_WAIT_MS), the seen days, the card's dates (complete). Each step
+     * adds a frame. The debt has three X and «Tú» counts the answer's X.
+     * [restored] and [restoredWait]: the server's confirmation and the end of the
+     * page's wait, as the page's saved state held them when it was recreated.
+     * [animate]: false with "Quitar animaciones", when every mark is whole from
+     * the start. [seenLoaded]: whether the seen days are in from the start.
      */
     private class Opening(
         private val seen: PencilSeen,
         restored: String? = null,
         animate: Boolean = true,
         restoredWait: String? = null,
+        seenLoaded: Boolean = true,
     ) {
         private val queue = MarkQueue("ana", seen, animate)
         private val keeper = DebtCardKeeper(seen, "ana")
@@ -82,9 +84,15 @@ class StaleDebtXTest {
         /** The saved state's end of the wait, which a recreated page restores (L70, Q1). */
         var waitedBy: String? = restoredWait
             private set
-        private val waited get() = savedInThisProcess(waitedBy)
+
+        /** This page's own wait, which every composition runs again (P2-B1). */
+        private var waited = false
+        private var seenIn = seenLoaded
         private var datesIn = false
-        private var started = false
+
+        /** Whether the motion's t = 0 has come. */
+        var started = false
+            private set
         val frames = mutableListOf<Frame>()
 
         /** The ledger answers; a new debt's card dates are read again (DebtKey). */
@@ -95,15 +103,20 @@ class StaleDebtXTest {
             frame()
         }
 
-        /** The page's wait ends; it runs only when the page starts one ([pageWaits]). */
+        /** The page's wait ends: this page's, saved as this process's token too. */
         fun waitEnds() = apply {
-            check(pageWaits(hasCalendar = true, waitedBy = waitedBy)) { "This page does not wait" }
+            waited = true
             waitedBy = ThisProcess.token
             frame()
         }
 
-        /** Whether the page starts its wait when its calendar shows. */
-        fun waits(): Boolean = pageWaits(hasCalendar = true, waitedBy = waitedBy)
+        /** Whether a debt the cache gives still waits for the page's wait ([debtWaited]). */
+        fun debtWaits(): Boolean = !debtWaited(waited, waitedBy)
+
+        fun seenLoad() = apply {
+            seenIn = true
+            frame()
+        }
 
         fun datesLoad() = apply {
             datesIn = true
@@ -122,7 +135,19 @@ class StaleDebtXTest {
         /** How many of the card's X the queue would draw now. */
         fun toDraw(): Int = planned(view()).count { (_, ink) -> !ink.startedDrawn }
 
-        private fun provisional() = debtProvisional(owesDebt = true, fromCache = answer!!.fromCache, confirmed = confirmed, waited = waited)
+        /** Whether the ledger's debt is still the cache's guess. */
+        fun provisional() =
+            debtProvisional(owesDebt = true, fromCache = answer!!.fromCache, confirmed = confirmed, waited = debtWaited(waited, waitedBy))
+
+        /** Whether the page's motion may start now: it waits for this page's own wait, not the process's. */
+        fun ready(): Boolean = motionReady(
+            hasCalendar = true,
+            ledgerAnswered = answer != null && !provisional(),
+            owesDebt = true,
+            seenKnown = seenIn,
+            debtDatesKnown = datesIn,
+            waited = waited,
+        )
 
         private fun view(): DebtCardView =
             debtCardView(queue, answer!!.since, 3, answer!!.dates.takeIf { datesIn }, "ana", provisional(), xCount = answer!!.xCount)
@@ -131,16 +156,13 @@ class StaleDebtXTest {
             view.slots.orEmpty().filterNotNull().map { it to queue.ink(it) }
 
         private fun frame() {
-            val view = view()
             // The motion's t = 0, and from then on the card as it becomes known.
-            val ready = motionReady(
-                hasCalendar = true,
-                ledgerAnswered = !provisional(),
-                owesDebt = true,
-                seenKnown = true,
-                debtDatesKnown = datesIn,
-                waited = waited,
-            )
+            val ready = ready()
+            if (answer == null) {
+                started = started || ready
+                return
+            }
+            val view = view()
             if (started || ready) {
                 started = true
                 keeper.keep(debtCardKnown(answered = true, owesDebt = true, view = view, complete = datesIn), answer!!.since.takeIf { datesIn })
@@ -279,14 +301,14 @@ class StaleDebtXTest {
     }
 
     @Test
-    fun `offline, after a configuration change the page does not wait again, so the cached debt's seen X stay whole and «Tú» at 3 (L70, Q1)`() {
+    fun `offline, after a configuration change the cached debt does not wait again, so its seen X stay whole and «Tú» at 3 (L70, Q1)`() {
         val seen = PencilSeen(MemoryPreferences())
         seen.sawDebtCard(december, decemberX)
         val first = Opening(seen).ledger(Answer(december, decemberX, fromCache = true)).waitEnds().datesLoad()
         assertEquals(listOf(blank, whole, whole), first.frames)
         // Recreated in the same process (a rotation, dark mode), still offline: the cache answers again.
         val recreated = Opening(seen, restoredWait = first.waitedBy)
-        assertFalse(recreated.waits())
+        assertFalse(recreated.debtWaits())
         recreated.ledger(Answer(december, decemberX, fromCache = true)).datesLoad()
         // «Tú» 3, 3; never 3 → 0 → 3.
         assertEquals(listOf(whole, whole), recreated.frames)
@@ -294,11 +316,36 @@ class StaleDebtXTest {
     }
 
     @Test
-    fun `after a process death a restored end of the wait does not count, so the page waits again (L70, Q1)`() {
+    fun `after a configuration change the motion still waits for the ledger, the seen days and the debt's dates, or the page's own wait (P2-B1)`() {
+        val seen = PencilSeen(MemoryPreferences())
+        seen.sawDebtCard(december, decemberX)
+        val first = Opening(seen).ledger(Answer(december, decemberX, fromCache = true)).waitEnds().datesLoad()
+        // Recreated in the same process: the calendar shows before anything else is in.
+        val recreated = Opening(seen, restoredWait = first.waitedBy, seenLoaded = false)
+        assertFalse(recreated.ready())
+        recreated.ledger(Answer(december, decemberX, fromCache = true))
+        // The cached debt is trusted at once (L70, Q1), but the seen days and the dates are still out.
+        assertFalse(recreated.provisional())
+        assertFalse(recreated.ready())
+        recreated.seenLoad()
+        assertFalse(recreated.ready())
+        recreated.datesLoad()
+        assertTrue(recreated.ready())
+        assertEquals(listOf(whole, whole, whole), recreated.frames)
+        assertEquals(0, recreated.toDraw())
+        // With none of it in, only the recreated page's own wait starts the motion.
+        val waiting = Opening(seen, restoredWait = first.waitedBy, seenLoaded = false)
+        assertFalse(waiting.ready())
+        assertTrue(waiting.waitEnds().ready())
+        assertTrue(waiting.started)
+    }
+
+    @Test
+    fun `after a process death a restored end of the wait does not count, so the cached debt waits again (L70, Q1)`() {
         val seen = PencilSeen(MemoryPreferences())
         seen.sawDebtCard(december, decemberX)
         val restarted = Opening(seen, restoredWait = "an earlier process's token")
-        assertTrue(restarted.waits())
+        assertTrue(restarted.debtWaits())
         restarted.ledger(Answer(december, decemberX, fromCache = true)).waitEnds().datesLoad()
         assertEquals(listOf(blank, whole, whole), restarted.frames)
         assertEquals(0, restarted.toDraw())

@@ -377,17 +377,19 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         value = debtKey?.let { loadDebtDates(it, building) }
     }
     val debtDates = loadedDebtDates?.takeIf { it.key == debtKey }
-    // The page waits this long for its data, the server's word on a debt included:
-    // once per process ([pageWaits], L70, Q1). Its end is saved as this process's
-    // token ([savedInThisProcess]), so after a configuration change, which
-    // re-attaches the ledger's listener, an offline debtor's cached debt is
-    // trusted at once (no «Tú» 3 → 0 → 3); after a process death it waits again.
-    val hasCalendar = current != null
+    // The page waits this long for its data, the server's word on a debt included,
+    // each time it is composed: after a configuration change too, so its motion's
+    // t = 0 never comes before the ledger, the seen days and the debt's dates
+    // (P2-B1). The wait's end is also saved as this process's token
+    // ([savedInThisProcess]), for the debt alone ([debtWaited], L70, Q1): after a
+    // configuration change, which re-attaches the ledger's listener, an offline
+    // debtor's cached debt is trusted at once (no «Tú» 3 → 0 → 3); after a
+    // process death it waits again.
     var waitedBy by rememberSaveable(user.uid) { mutableStateOf<String?>(null) }
-    val waited = savedInThisProcess(waitedBy)
-    LaunchedEffect(user.uid, hasCalendar) {
-        if (pageWaits(hasCalendar, waitedBy)) {
+    val waited by produceState(false, current != null) {
+        if (current != null) {
             delay(MOTION_WAIT_MS)
+            value = true
             waitedBy = ThisProcess.token
         }
     }
@@ -403,7 +405,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val ledgerConfirmed = savedInThisProcess(ledgerConfirmedBy)
     val serverLedger = ledger?.fromCache == false
     LaunchedEffect(serverLedger) { if (serverLedger) ledgerConfirmedBy = ThisProcess.token }
-    val provisionalDebt = debtProvisional(owesDebt, ledger?.fromCache == true, ledgerConfirmed, waited)
+    val provisionalDebt = debtProvisional(owesDebt, ledger?.fromCache == true, ledgerConfirmed, debtWaited(waited, waitedBy))
     // The card's X ([debtCardView]): each place's mark once its dates are in; while
     // they load, the X seen of this very debt whole, the oldest first (A3); while
     // the debt is provisional, none whole nor drawn. «Las X» waits for the rest.
@@ -950,22 +952,23 @@ internal fun debtXUnplaced(marks: Int, seen: Int): Int = (marks - seen).coerceAt
 /**
  * Whether the person's debt is still the cache's guess (T4b2's recheck, blocker 2): they owe on a
  * ledger the phone's cache gave ([com.calendariosorpresas.app.couple.Ledger.fromCache]), the server has
- * not [confirmed] one on this screen yet, and the page still waits for its data ([waited],
- * [MOTION_WAIT_MS]). The cache may hold a debt paid since, whose X would show whole and then give way
- * to the new debt's (x-lapiz: "never drawn complete and then redrawn"). Offline, once the wait ends,
- * the cache is trusted.
+ * not [confirmed] one on this screen yet, and the page has not [waited] for its data yet
+ * ([debtWaited], [MOTION_WAIT_MS]). The cache may hold a debt paid since, whose X would show whole
+ * and then give way to the new debt's (x-lapiz: "never drawn complete and then redrawn"). Offline,
+ * once the wait ends, the cache is trusted.
  */
 internal fun debtProvisional(owesDebt: Boolean, fromCache: Boolean, confirmed: Boolean, waited: Boolean): Boolean =
     owesDebt && fromCache && !confirmed && !waited
 
 /**
- * Whether the page starts its wait for its data ([MOTION_WAIT_MS]) as it shows: with a calendar,
- * unless this [process]'s page already waited ([waitedBy], the token its saved state holds; L70,
- * Q1). So a configuration change does not wait again, and a process death, after which the phone's
- * cache may be stale, does.
+ * Whether the page has waited for its data ([MOTION_WAIT_MS]) as far as a debt the phone's cache
+ * gives is concerned ([debtProvisional]): this page's own wait has ended ([waited]), or a page of
+ * this [process] ended its own before a configuration change ([waitedBy], the token its saved state
+ * holds; L70, Q1). After a process death, when the cache may be stale, the debt waits again. The
+ * page's motion waits for this page's own wait only, after every recreation (P2-B1).
  */
-internal fun pageWaits(hasCalendar: Boolean, waitedBy: String?, process: String = ThisProcess.token): Boolean =
-    hasCalendar && !savedInThisProcess(waitedBy, process)
+internal fun debtWaited(waited: Boolean, waitedBy: String?, process: String = ThisProcess.token): Boolean =
+    waited || savedInThisProcess(waitedBy, process)
 
 /**
  * The debt card's X as the page shows them now: once its dates are in, each place's mark ([slots],
