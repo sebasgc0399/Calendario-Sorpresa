@@ -1,7 +1,9 @@
 package com.calendariosorpresas.app.surprises
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneId
@@ -61,5 +63,15 @@ class ChallengeProofTest {
         val dueAt = deadline("2026-12-14")
         assertEquals("Plazo: hasta el 14 de diciembre.", deadlineLine(dueAt, now = dueAt.minusSeconds(1), zone = zone))
         assertEquals("El plazo era hasta el 14 de diciembre.", deadlineLine(dueAt, now = dueAt, zone = zone))
+    }
+
+    @Test
+    fun theSentLineShowsOnlyWhileTheProofCanStillBeSent() {
+        // «¡Prueba enviada!» beside the stamp after an upload, while the proof can still change.
+        assertTrue(showsProofSent(MediaWork.Done, closed = false))
+        // Closed just after the upload (the deadline or the month passed): the closed text alone.
+        assertFalse(showsProofSent(MediaWork.Done, closed = true))
+        assertFalse(showsProofSent(MediaWork.Idle, closed = false))
+        assertFalse(showsProofSent(MediaWork.Uploading(0.5f), closed = false))
     }
 }

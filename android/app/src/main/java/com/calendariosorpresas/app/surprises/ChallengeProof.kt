@@ -290,6 +290,13 @@ internal fun proofClosedText(unlockAt: Instant, dueAt: Instant?, now: Instant): 
     else -> "Este mes ya se cerró: la prueba ya no se puede enviar."
 }
 
+/**
+ * Whether «¡Prueba enviada!» shows beside the stamp: after an upload, and only
+ * while the proof can still be sent, as the rest of [ProofUpload] (a deadline
+ * that passes just after the upload leaves the closed text alone).
+ */
+internal fun showsProofSent(work: MediaWork, closed: Boolean): Boolean = work == MediaWork.Done && !closed
+
 /** A proof section's title (board Abrir-Reto: Alfa Slab One, 18 sp). */
 @Composable
 private fun ProofTitle(text: String) {
@@ -334,7 +341,7 @@ internal fun ProofUpload(calendarId: String, dayId: String, unlockAt: Instant, d
                 key(revision) { RemoteMedia(proof.media, description = "Tu prueba del reto") }
                 // «¡Prueba enviada!» stands over the timing, beside the stamp.
                 ProofTiming(proof, dueAt, canChange = closedText == null) {
-                    if (work == MediaWork.Done) MediaWorkStatus(work, doneText = PROOF_SENT)
+                    if (showsProofSent(work, closed = closedText != null)) MediaWorkStatus(work, doneText = PROOF_SENT)
                 }
             }
         }

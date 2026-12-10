@@ -119,4 +119,31 @@ class BuilderEditorTest {
         assertEquals(List(15) { 1f }, photoSlotFills(count = 15, max = 15, uploading = 0.5f))
         assertEquals(List(3) { 0f }, photoSlotFills(count = 0, max = 3, uploading = null))
     }
+
+    @Test
+    fun takingAPhotoOutKeepsTheBuilderBusyAsAnUploadDoes() {
+        // The other ✕ and the upload buttons wait until the list is back (removeEnabled and enabled are !isBusy).
+        assertTrue(MediaWork.Removing.isBusy)
+        assertTrue(MediaWork.Preparing(null).isBusy)
+        assertTrue(MediaWork.Uploading(0.5f).isBusy)
+        assertFalse(MediaWork.Idle.isBusy)
+        assertFalse(MediaWork.Done.isBusy)
+        assertFalse(MediaWork.Failed("No se pudo quitar la foto. Inténtalo de nuevo.").isBusy)
+    }
+
+    @Test
+    fun onlyAPhotoGoingUpHasItsSlotAndARemovalShowsNone() {
+        assertEquals(PhotoUpload(2, 3, null), photoUploadSlot(2 to 3, MediaWork.Preparing(null)))
+        // A photo's preparation has no upload progress to show yet.
+        assertEquals(PhotoUpload(2, 3, null), photoUploadSlot(2 to 3, MediaWork.Preparing(0.5f)))
+        assertEquals(PhotoUpload(2, 3, 0.64f), photoUploadSlot(2 to 3, MediaWork.Uploading(0.64f)))
+        // A removal adds no words: no slot, so no «No cierres esta ventana…» either, which comes with it.
+        assertNull(photoUploadSlot(null, MediaWork.Removing))
+        assertNull(photoUploadSlot(2 to 3, MediaWork.Removing))
+        // Nothing going up, nothing in the slot.
+        assertNull(photoUploadSlot(null, MediaWork.Uploading(0.5f)))
+        assertNull(photoUploadSlot(1 to 1, MediaWork.Idle))
+        assertNull(photoUploadSlot(1 to 1, MediaWork.Done))
+        assertNull(photoUploadSlot(1 to 1, MediaWork.Failed("No se aceptó la foto. Prueba con otra.")))
+    }
 }

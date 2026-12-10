@@ -1,9 +1,6 @@
 package com.calendariosorpresas.app.surprises
 
 import android.util.Log
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,9 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,14 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -300,6 +289,19 @@ internal fun photoSlotFills(count: Int, max: Int, uploading: Float?): List<Float
         slot < count -> 1f
         slot == count && uploading != null -> uploading.coerceIn(0f, 1f)
         else -> 0f
+    }
+}
+
+/**
+ * The [batch]'s photo going up, for its slot in the grid (number, total):
+ * only while it is prepared or uploaded, so a removal, busy too, shows
+ * neither the slot nor the reminder that comes with it.
+ */
+internal fun photoUploadSlot(batch: Pair<Int, Int>?, work: MediaWork): PhotoUpload? = batch?.let { (number, total) ->
+    when (work) {
+        is MediaWork.Preparing -> PhotoUpload(number, total, progress = null)
+        is MediaWork.Uploading -> PhotoUpload(number, total, work.progress)
+        else -> null
     }
 }
 
@@ -575,10 +577,11 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
 }
 
 /**
- * The photos of a photo surprise: the album so far, the button to take the
- * photo on screen out, and the buttons to add more, up to
+ * The photos of a photo surprise: the grid so far, each photo with its button
+ * to take it out, and the buttons to add more, up to
  * [MediaLimits.PHOTOS_MAX]. Several picked at once go up one by one; a failure
- * stops the rest and keeps the ones already added.
+ * stops the rest and keeps the ones already added. Taking one out keeps the
+ * others and the buttons waiting until the new list is back.
  */
 @Composable
 private fun PhotoAlbumEditor(
@@ -615,27 +618,48 @@ private fun PhotoAlbumEditor(
             )
         }
         PhotoFillBar(photoSlotFills(photos.size, MediaLimits.PHOTOS_MAX, (work as? MediaWork.Uploading)?.progress))
-        PhotoAlbum(photos, description = "Una foto de tu sorpresa") { path ->
-            EditorOutlinedButton("Quitar esta foto", enabled = !work.isBusy) {
-                scope.launch {
-                    work = try {
-                        onChanged(removeSurprisePhoto(calendarId, dayId, photos, path))
-                        MediaWork.Idle
-                    } catch (e: FirebaseFirestoreException) {
-                        Log.w("PhotoAlbumEditor", "Could not take a photo out of $dayId", e)
-                        MediaWork.Failed("No se pudo quitar la foto. Inténtalo de nuevo.")
-                    }
+        // The grid of thumbnails (board Armar-Fotos): the batch's photo going up shows in the next
+        // slot with its «Foto N de M» and progress, or under the grid when they don't fit the slot,
+        // with «No cierres esta ventana…»; each photo has its own button to take it out.
+        PhotoThumbnails(
+            paths = photos,
+            listName = "Las fotos de la sorpresa",
+            description = "Una foto de tu sorpresa",
+            upload = photoUploadSlot(batch, work),
+            removeEnabled = !work.isBusy,
+            max = MediaLimits.PHOTOS_MAX,
+        ) { path ->
+            // One change to the list at a time: removeSurprisePhoto writes the whole list from `photos`,
+            // so the other ✕ and the upload buttons wait until it is back. Read here as well, for a
+            // second tap that lands before the buttons are drawn disabled.
+            if (work.isBusy) return@PhotoThumbnails
+            work = MediaWork.Removing
+            scope.launch {
+                work = try {
+                    // The new list is set before the builder is idle again, so the next change starts from it.
+                    onChanged(removeSurprisePhoto(calendarId, dayId, photos, path))
+                    MediaWork.Idle
+                } catch (e: FirebaseFirestoreException) {
+                    Log.w("PhotoAlbumEditor", "Could not take a photo out of $dayId", e)
+                    MediaWork.Failed("No se pudo quitar la foto. Inténtalo de nuevo.")
                 }
             }
         }
-        batch?.let { (number, total) ->
-            if (total > 1) {
-                Text("Foto $number de $total", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
-            }
+        // How it went, under the grid; while it works, the grid says it (PhotoThumbnails); a removal says nothing.
+        when (val current = work) {
+            MediaWork.Idle, is MediaWork.Preparing, is MediaWork.Uploading, MediaWork.Removing -> Unit
+            MediaWork.Done -> EditorStatus("Fotos guardadas.", failed = false)
+            is MediaWork.Failed -> EditorStatus(current.message, failed = true)
         }
-        MediaWorkStatus(work, doneText = "Fotos guardadas.")
         if (room > 0) {
-            MediaSources(kinds = setOf(MediaKind.PHOTO), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX, maxPhotos = room) { uris ->
+            // The gallery and the camera side by side (board Armar-Fotos).
+            MediaSources(
+                kinds = setOf(MediaKind.PHOTO),
+                enabled = !work.isBusy,
+                videoMax = MediaLimits.VIDEO_MAX,
+                maxPhotos = room,
+                style = SourceStyle.Inline,
+            ) { uris ->
                 scope.launch {
                     var current = photos
                     val picked = uris.take(room)
@@ -685,7 +709,9 @@ private fun SurpriseMediaEditor(
         )
         current?.let { RemoteMedia(it, description = "El archivo de tu sorpresa") }
         MediaWorkStatus(work, doneText = "Archivo guardado.")
-        MediaSources(kinds = setOf(kind), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX) { uris ->
+        // A video day draws its gallery and camera as the photo day does (no board draws the builder's
+        // video day); the audio day keeps its recorder and file button (board Armar-Especial).
+        MediaSources(kinds = setOf(kind), enabled = !work.isBusy, videoMax = MediaLimits.VIDEO_MAX, style = SourceStyle.Inline) { uris ->
             val uri = uris.first()
             scope.launch {
                 prepareAndUpload(
