@@ -1888,10 +1888,11 @@ private fun DayCell(
             // The press is the batch's veil, a 48 dp ink disc behind the number (abrir-dia O1).
             .indication(press, rememberPressVeil(CircleShape, PressVeilMotion.DISC))
             // Seen before the scroll and the click (the Initial pass): pressed from the touch-down,
-            // released at a lift inside, cancelled once the page scrolls or the finger leaves.
+            // released at a lift inside, cancelled once the page scrolls or the finger leaves. A down
+            // a parent already took (the touch that stops a fling, the leaving page's) presses nothing.
             .pointerInput(press) {
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Initial)
                     val pressing = PressInteraction.Press(down.position)
                     press.tryEmit(pressing)
                     var lifted = false
