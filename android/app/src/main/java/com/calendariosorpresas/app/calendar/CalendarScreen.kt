@@ -1309,14 +1309,18 @@ internal fun dayNumberSp(cellWidthDp: Float, fontScale: Float): Float =
 /**
  * The title, with the [account] button on its row at the right edge, top-aligned (T8, board
  * Cuenta-Hoja: the single entry for the album, the notices, the colors and signing out). A long
- * title wraps beside it.
+ * title wraps beside it. As board Cal-Armo spaces them under the status bar: the row 8 dp down
+ * ([HEADER_TOP]), the title 6 more ([TITLE_TOP]), so the title and the button's 36 dp circle,
+ * centered in its 48 dp, both start 14 dp below the bar (L69, FAIL 2).
  */
 @Composable
 private fun Header(title: String, account: @Composable () -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = HEADER_TOP),
     ) {
         Text(
             text = title,
@@ -1324,11 +1328,18 @@ private fun Header(title: String, account: @Composable () -> Unit) {
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier
                 .weight(1f)
+                .padding(top = TITLE_TOP)
                 .semantics { heading() },
         )
         account()
     }
 }
+
+/** Board Cal-Armo's header padding above the title's row. */
+private val HEADER_TOP = 8.dp
+
+/** Board Cal-Armo's title margin inside the header: (48 - 36) / 2, where the account circle starts. */
+private val TITLE_TOP = 6.dp
 
 /** While the screen shows the phone's cache: something may still be missing. */
 @Composable
