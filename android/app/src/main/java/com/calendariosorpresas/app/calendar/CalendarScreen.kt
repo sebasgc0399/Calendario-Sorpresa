@@ -93,7 +93,7 @@ import com.calendariosorpresas.app.couple.debtCardMarks
 import com.calendariosorpresas.app.couple.debtXDates
 import com.calendariosorpresas.app.couple.rememberLedgerWatch
 import com.calendariosorpresas.app.notifications.WaitingSurpriseWindow
-import com.calendariosorpresas.app.surprises.SurpriseDialog
+import com.calendariosorpresas.app.surprises.DayScreen
 import com.calendariosorpresas.app.surprises.SurpriseType
 import com.calendariosorpresas.app.surprises.glyph
 import com.calendariosorpresas.app.surprises.hasPassed
@@ -230,6 +230,12 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     var chosenRole by rememberSaveable(user.uid) { mutableStateOf<Role?>(null) }
     // The open day survives a configuration change as its ids (an editor's draft with it).
     var openDayKey by rememberSaveable(user.uid) { mutableStateOf<String?>(null) }
+    // Where the open day came from; a day brought back by a configuration change snaps in.
+    var openSource by remember(user.uid) { mutableStateOf(if (openDayKey != null) DaySource.RESTORED else DaySource.GRID) }
+    // The sheet's open switches to «El que abro» once the day covers the page, not under the sheet.
+    var roleAfterCover by rememberSaveable(user.uid) { mutableStateOf<Role?>(null) }
+    // The page and the open day over it, in this one window (DayDestination).
+    val dayHost = remember(user.uid) { DayHost() }
     var notice by remember { mutableStateOf<String?>(null) }
     // The builder's palette choices by calendar id, shown before any reload.
     var chosenPalettes by remember(user.uid) { mutableStateOf(emptyMap<String, String>()) }
@@ -267,14 +273,19 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
 
     val shown = (state as? ScreenState.Ready)?.shown.orEmpty()
     val openKey = openDayKey?.let(::decodeOpenDay)
+    // Where a day is looked for: the shown calendars, or those shown before a passing error.
+    val dayCalendars = (state as? ScreenState.Ready)?.shown?.values ?: (state as? ScreenState.Error)?.before?.shown?.values
+    val daysByCalendar = openDayCalendars(
+        ready = (state as? ScreenState.Ready)?.shown?.values,
+        beforeError = (state as? ScreenState.Error)?.before?.shown?.values,
+    )
     val openDay = openKey?.let { key ->
-        openDayCalendars(
-            ready = (state as? ScreenState.Ready)?.shown?.values,
-            beforeError = (state as? ScreenState.Error)?.before?.shown?.values,
-        )
+        daysByCalendar
             ?.let { findOpenDay(key, it) }
             ?.let { OpenDay(key.calendarId, it, key.isBuilder) }
     }
+    // The open day's calendar, from where the day itself was found.
+    val openCalendar = openDay?.let { open -> dayCalendars?.firstOrNull { it.calendar.id == open.calendarId }?.calendar }
     // Once the calendars are in, a saved day that is gone closes quietly; never while
     // loading, nor while an error passes (the day shown before it stays, with its draft).
     val openDayGone = openDayKey != null && openDay == null && state is ScreenState.Ready
@@ -282,7 +293,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // Opening is the daily ritual, so it comes first when the user has both.
     val role = chosenRole?.takeIf { it in shown } ?: listOf(Role.RECIPIENT, Role.BUILDER).firstOrNull { it in shown }
     val current = role?.let { shown[it] }
-    val paletteId = current?.calendar?.let { chosenPalettes[it.id] ?: it.palette }
+    // The open day's calendar's colors while it is open (the sheet's day may be the other role's).
+    val paletteId = (openCalendar ?: current?.calendar)?.let { chosenPalettes[it.id] ?: it.palette }
 
     // The third X (answers 27-28 and 45): a member who owes cannot open a day
     // they have not seen yet, nor build. firestore.rules enforce it; this only
@@ -469,11 +481,12 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             marks.play(effect, clock, later, clock.now() + PENCIL_READ_MS)
         }
     }
-    // While the album, the surprise dialog or another window over the page (the
-    // waiting surprise's sheet: each takes the window's focus) covers it, the
-    // new pencil marks hold and stay new (x-lapiz §1, L28). The queue runs on
-    // under the album, whose early return leaves the effect above in place.
-    val pageCovered = albumShown || openDay != null || !LocalWindowInfo.current.isWindowFocused
+    // While the album, the open day (from its open's first frame until the back
+    // has landed: DayDestination) or another window over the page (the waiting
+    // surprise's sheet takes the window's focus) covers it, the new pencil marks
+    // hold and stay new (x-lapiz §1, L28). The queue runs on under the album,
+    // whose early return leaves the effect above in place.
+    val pageCovered = albumShown || openDay != null || dayHost.coversPage || !LocalWindowInfo.current.isWindowFocused
     SideEffect { marks.covered = pageCovered }
     val touch = rememberCoroutineScope()
 
@@ -487,10 +500,9 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val showsCalendar = state is ScreenState.Ready && current != null
     val page = rememberScrollState()
 
-    // The shown calendar's colors, chosen by its builder, for both members
-    // (requirement 8); the Surface paints its background and text color.
-    CalendarioTheme(paletteId = paletteId) {
-        Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    // The page, under the day's host (DayDestination) below.
+    val mainPage: @Composable () -> Unit = {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -591,6 +603,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                     }
                                 } else {
                                     notice = null
+                                    openSource = DaySource.GRID
                                     openDayKey = encodeOpenDay(OpenDayKey(current.calendar.id, day.id, isBuilder))
                                 }
                             },
@@ -623,46 +636,70 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 }
             }
         }
-
-    // The only call site of the full-screen day (T5's header, L54).
-    openDay?.let { open ->
-        // The open day's calendar, from where the day itself was found: the shown
-        // calendars, or those shown before a passing error.
-        val openCalendar = ((state as? ScreenState.Ready)?.shown?.values
-            ?: (state as? ScreenState.Error)?.before?.shown?.values)
-            ?.firstOrNull { it.calendar.id == open.calendarId }?.calendar
-        // The type the grid already read for this day and role, so the header shows it
-        // before the day's own read. The recipient's reading holds only opened days.
-        val knownType = loadedFills.of(FillSource(open.calendarId, open.isBuilder))?.fills?.get(open.day.id)?.type
-        SurpriseDialog(
-            calendarId = open.calendarId,
-            dayId = open.day.id,
-            dayNumber = open.day.number,
-            unlockAt = open.day.unlockAt,
-            isBuilder = open.isBuilder,
-            isSpecialDay = specialDayOn(open.day.date) != null,
-            onClose = {
-                openDayKey = null
-                // The builder may have just drawn or filled the day.
-                fillReads++
-            },
-            calendarTitle = openCalendar?.title ?: DEFAULT_TITLE,
-            date = open.day.date,
-            isToday = openCalendar?.let { open.day.date == now.atZone(it.timeZone).toLocalDate() } ?: false,
-            isEmptyDay = open.day.emptyAt != null,
-            knownType = knownType,
-        )
     }
 
-    // The half-screen window when a surprise is waiting (front C, requirement 7).
-    // T5: it rises once the ritual is over (decision 1, variant A): wait for
-    // `ritual.ended`, true from the first frame when the ritual does not play.
-    shown[Role.RECIPIENT]?.let { opening ->
-        WaitingSurpriseWindow(opening) { day ->
-            chosenRole = Role.RECIPIENT
-            openDayKey = encodeOpenDay(OpenDayKey(opening.calendar.id, day.id, isBuilder = false))
+    // The sheet's role switch, once the day covers the page (or as it closes, if it never landed).
+    val switchRoleAfterCover: () -> Unit = {
+        roleAfterCover?.let { chosenRole = it }
+        roleAfterCover = null
+    }
+    // The day's back arrow and the system back: the page comes back at once (openDayKey's change).
+    val closeDay: () -> Unit = {
+        switchRoleAfterCover()
+        openDayKey = null
+        // The builder may have just drawn or filled the day.
+        fillReads++
+    }
+    // The only call site of the full-screen day (T5's header, L54), the open one or one still
+    // leaving, each found by its own key. A day that is gone shows nothing as it leaves.
+    val dayPage: @Composable (DayStage.Day) -> Unit = { stage ->
+        val key = stage.key
+        daysByCalendar?.let { findOpenDay(key, it) }?.let { day ->
+            val calendar = dayCalendars?.firstOrNull { it.calendar.id == key.calendarId }?.calendar
+            // The type the grid already read for this day and role, so the header shows it
+            // before the day's own read. The recipient's reading holds only opened days.
+            val knownType = loadedFills.of(FillSource(key.calendarId, key.isBuilder))?.fills?.get(day.id)?.type
+            DayScreen(
+                calendarId = key.calendarId,
+                dayId = day.id,
+                dayNumber = day.number,
+                unlockAt = day.unlockAt,
+                isBuilder = key.isBuilder,
+                isSpecialDay = specialDayOn(day.date) != null,
+                onBack = closeDay,
+                calendarTitle = calendar?.title ?: DEFAULT_TITLE,
+                date = day.date,
+                isToday = calendar?.let { day.date == now.atZone(it.timeZone).toLocalDate() } ?: false,
+                isEmptyDay = day.emptyAt != null,
+                knownType = knownType,
+            )
         }
     }
+
+    // The shown calendar's colors, chosen by its builder, for both members
+    // (requirement 8), or the open day's calendar's; each Surface paints its
+    // background and text color.
+    CalendarioTheme(paletteId = paletteId) {
+        DayDestination(
+            host = dayHost,
+            to = dayStageFor(openKey?.takeIf { openDay != null }, openSource),
+            onLanded = { switchRoleAfterCover() },
+            onBack = closeDay,
+            modifier = modifier.fillMaxSize(),
+            main = mainPage,
+            day = dayPage,
+        )
+
+        // The half-screen window when a surprise is waiting (front C, requirement 7).
+        // T5: it rises once the ritual is over (decision 1, variant A): wait for
+        // `ritual.ended`, true from the first frame when the ritual does not play.
+        shown[Role.RECIPIENT]?.let { opening ->
+            WaitingSurpriseWindow(opening) { day ->
+                roleAfterCover = Role.RECIPIENT
+                openSource = DaySource.SHEET
+                openDayKey = encodeOpenDay(OpenDayKey(opening.calendar.id, day.id, isBuilder = false))
+            }
+        }
     }
 }
 

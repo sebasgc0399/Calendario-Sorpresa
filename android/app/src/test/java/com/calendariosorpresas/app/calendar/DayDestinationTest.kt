@@ -1,0 +1,166 @@
+package com.calendariosorpresas.app.calendar
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The day as a destination in the calendar's window (abrir-dia; T5 unit C1):
+ * which stage the host goes to, how it gets there, when the day covers the
+ * page, and when a day has landed, so a move a later one overtook never does.
+ */
+class DayDestinationTest {
+
+    private val tenth = OpenDayKey(calendarId = "christmas-2026", dayId = "10", isBuilder = false)
+    private val eleventh = tenth.copy(dayId = "11")
+
+    @Test
+    fun `the day is the stage while its key is open, and the page once it closes`() {
+        assertEquals(DayStage.Main, dayStageFor(null, DaySource.GRID))
+        assertEquals(DayStage.Day(tenth, DaySource.GRID), dayStageFor(tenth, DaySource.GRID))
+        assertEquals(DayStage.Day(tenth, DaySource.SHEET), dayStageFor(tenth, DaySource.SHEET))
+        assertEquals(DayStage.Day(tenth, DaySource.RESTORED), dayStageFor(tenth, DaySource.RESTORED))
+    }
+
+    @Test
+    fun `an open or a back animates, a restored day snaps, and without animations everything snaps`() {
+        val grid = DayStage.Day(tenth, DaySource.GRID)
+        val restored = DayStage.Day(tenth, DaySource.RESTORED)
+        // Already there: nothing moves.
+        assertEquals(DayMove.STAY, dayMove(DayStage.Main, DayStage.Main, DayStage.Main, animate = true))
+        assertEquals(DayMove.STAY, dayMove(grid, grid, grid, animate = true))
+        // Opening from the grid, coming back, and a back that overtakes the open.
+        assertEquals(DayMove.ANIMATE, dayMove(DayStage.Main, DayStage.Main, grid, animate = true))
+        assertEquals(DayMove.ANIMATE, dayMove(grid, grid, DayStage.Main, animate = true))
+        assertEquals(DayMove.ANIMATE, dayMove(DayStage.Main, grid, DayStage.Main, animate = true))
+        // A configuration change brings the day back with no flight.
+        assertEquals(DayMove.SNAP, dayMove(DayStage.Main, DayStage.Main, restored, animate = true))
+        // «Quitar animaciones»: cut both ways.
+        assertEquals(DayMove.SNAP, dayMove(DayStage.Main, DayStage.Main, grid, animate = false))
+        assertEquals(DayMove.SNAP, dayMove(grid, grid, DayStage.Main, animate = false))
+    }
+
+    @Test
+    fun `the day covers the page from the open's first frame until the back has landed`() {
+        val day = DayStage.Day(tenth, DaySource.GRID)
+        assertFalse(dayCoversPage(current = DayStage.Main, target = DayStage.Main))
+        // Opening, open, and closing: the pencil queue holds and the grid is hidden from TalkBack.
+        assertTrue(dayCoversPage(current = DayStage.Main, target = day))
+        assertTrue(dayCoversPage(current = day, target = day))
+        assertTrue(dayCoversPage(current = day, target = DayStage.Main))
+    }
+
+    @Test
+    fun `only the stage the host is going to takes touches`() {
+        val day = DayStage.Day(tenth, DaySource.GRID)
+        // Opening: the page that leaves takes no second tap; the day does.
+        assertFalse(takesTouches(DayStage.Main, target = day))
+        assertTrue(takesTouches(day, target = day))
+        // Closing: the day that leaves takes no second tap on its arrow; the page does, so a day can reopen.
+        assertFalse(takesTouches(day, target = DayStage.Main))
+        assertTrue(takesTouches(DayStage.Main, target = DayStage.Main))
+        // The same day, whatever it was opened from, is the same stage.
+        assertTrue(takesTouches(DayStage.Day(tenth, DaySource.RESTORED), target = day))
+        assertFalse(takesTouches(DayStage.Day(eleventh, DaySource.GRID), target = day))
+    }
+
+    /** A transition that moves only when the test lets it ([finish]), as a SeekableTransitionState would. */
+    private class HeldMover : StageMover {
+        override var currentState: DayStage = DayStage.Main
+        override var targetState: DayStage = DayStage.Main
+        val moves = mutableListOf<String>()
+        private var running: CompletableDeferred<Unit>? = null
+
+        override suspend fun snapTo(stage: DayStage) {
+            moves += "snap"
+            currentState = stage
+            targetState = stage
+        }
+
+        override suspend fun animateTo(stage: DayStage) {
+            moves += "animate"
+            // As SeekableTransitionState: an interrupted move's target becomes the current state.
+            if (targetState != currentState) currentState = targetState
+            targetState = stage
+            val done = CompletableDeferred<Unit>().also { running = it }
+            done.await()
+            currentState = stage
+        }
+
+        fun finish() {
+            running?.complete(Unit)
+        }
+    }
+
+    @Test
+    fun `a day lands once its open has run, and the page never lands`() = runBlocking {
+        val mover = HeldMover()
+        val landed = mutableListOf<DayStage.Day>()
+        val day = DayStage.Day(tenth, DaySource.GRID)
+        val open = launch(start = CoroutineStart.UNDISPATCHED) { driveStage(mover, day, animate = true) { landed += it } }
+        // In flight: not landed yet, so a first open's CONFIRM waits for the landing (abrir-dia O6).
+        assertEquals(emptyList<DayStage.Day>(), landed)
+        mover.finish()
+        open.join()
+        assertEquals(listOf(day), landed)
+
+        launch(start = CoroutineStart.UNDISPATCHED) { driveStage(mover, DayStage.Main, animate = true) { landed += it } }
+        mover.finish()
+        yield()
+        assertEquals(listOf(day), landed)
+        assertEquals(listOf("animate", "animate"), mover.moves)
+    }
+
+    @Test
+    fun `a back during the open's flight overtakes it, so the day never lands`() = runBlocking {
+        val mover = HeldMover()
+        val landed = mutableListOf<DayStage.Day>()
+        val day = DayStage.Day(tenth, DaySource.GRID)
+        // The host's effect is keyed on the target: a new target cancels the move in flight.
+        val open = launch(start = CoroutineStart.UNDISPATCHED) { driveStage(mover, day, animate = true) { landed += it } }
+        open.cancel()
+        val back = launch(start = CoroutineStart.UNDISPATCHED) { driveStage(mover, DayStage.Main, animate = true) { landed += it } }
+        mover.finish()
+        back.join()
+        assertEquals(emptyList<DayStage.Day>(), landed)
+        assertEquals(DayStage.Main, mover.currentState)
+    }
+
+    @Test
+    fun `a day reopened during the back's tail lands, and only once`() = runBlocking {
+        val mover = HeldMover()
+        val landed = mutableListOf<DayStage.Day>()
+        val day = DayStage.Day(tenth, DaySource.GRID)
+        launch(start = CoroutineStart.UNDISPATCHED) { driveStage(mover, day, animate = true) { landed += it } }
+        mover.finish()
+        yield()
+        val back = launch(start = CoroutineStart.UNDISPATCHED) { driveStage(mover, DayStage.Main, animate = true) { landed += it } }
+        // The grid is coming back; a tap on the same day opens it again.
+        back.cancel()
+        val reopen = launch(start = CoroutineStart.UNDISPATCHED) { driveStage(mover, day, animate = true) { landed += it } }
+        mover.finish()
+        reopen.join()
+        assertEquals(listOf(day, day), landed)
+        assertEquals(day, mover.currentState)
+    }
+
+    @Test
+    fun `a restored day lands at once, with no animation`() = runBlocking {
+        val mover = HeldMover()
+        val landed = mutableListOf<DayStage.Day>()
+        val restored = DayStage.Day(tenth, DaySource.RESTORED)
+        driveStage(mover, restored, animate = true) { landed += it }
+        assertEquals(listOf(restored), landed)
+        assertEquals(listOf("snap"), mover.moves)
+        // Composed again on the same day (the album closed, say): it stays, and says it has landed.
+        driveStage(mover, restored, animate = true) { landed += it }
+        assertEquals(listOf(restored, restored), landed)
+        assertEquals(listOf("snap"), mover.moves)
+    }
+}
