@@ -1,16 +1,17 @@
 package com.calendariosorpresas.app.surprises
 
 import android.util.Log
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,14 +23,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.auth.rememberCurrentUser
 import com.calendariosorpresas.app.surprises.ideas.QuickRepliesState
 import com.calendariosorpresas.app.surprises.ideas.rememberQuickReplies
 import com.calendariosorpresas.app.surprises.ideas.replyTarget
+import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -39,6 +48,68 @@ import java.time.format.DateTimeFormatter
 private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
 private enum class SendStatus { Idle, Sending, Failed }
+
+/** A message's corners (boards Abrir-Audio and Abrir-Fotos): the one at its author's side is sharp. */
+private val MineShape = RoundedCornerShape(topStart = 10.dp, topEnd = 2.dp, bottomEnd = 10.dp, bottomStart = 10.dp)
+private val TheirsShape = RoundedCornerShape(topStart = 2.dp, topEnd = 10.dp, bottomEnd = 10.dp, bottomStart = 10.dp)
+
+/** What goes under the day's messages (boards Abrir-Mensaje, Abrir-Audio and Abrir-Fotos). */
+internal sealed interface ConversationFooter {
+    /** Whether the day is over: «Cerrada» goes beside the title. */
+    val isClosed: Boolean get() = this == Closed
+
+    /** The day is over: «La conversación de este día ya se cerró.» */
+    data object Closed : ConversationFooter
+
+    /** Nothing yet: the messages are loading, or no one is signed in. */
+    data object None : ConversationFooter
+
+    /** The box to write as [myUid] under [messages]; [isFirstReply] gives it the first reply's 100 to 200 characters (47). */
+    data class Write(val myUid: String, val messages: List<DayMessage>, val isFirstReply: Boolean) : ConversationFooter
+}
+
+/**
+ * What goes under the [messages] (null while they load) for [myUid]: the
+ * phone's clock ([isOpen]) closes the day whatever has loaded; the recipient's
+ * ([isRecipient]) first reply is the message with [FIRST_REPLY_ID].
+ */
+internal fun conversationFooter(
+    isOpen: Boolean,
+    messages: List<DayMessage>?,
+    myUid: String?,
+    isRecipient: Boolean,
+): ConversationFooter = when {
+    !isOpen -> ConversationFooter.Closed
+    messages == null || myUid == null -> ConversationFooter.None
+    else -> ConversationFooter.Write(myUid, messages, isFirstReply = isRecipient && messages.none { it.id == FIRST_REPLY_ID })
+}
+
+/**
+ * The line beside «Enviar» (board Abrir-Mensaje): the [count] and the [words]
+ * after it («98» and « / 200 (mínimo 100)»), the number drawn in ink; or,
+ * with no count, what keeps the message from going. [isError] draws it in the
+ * error color.
+ */
+internal data class ComposerHint(val count: Int?, val words: String, val isError: Boolean) {
+    /** The whole line, as it reads. */
+    val text: String get() = if (count == null) words else "$count$words"
+}
+
+/** The line beside «Enviar» for [message] (trimmed) and its [problem], up to [max]. */
+internal fun composerHint(message: String, problem: MessageProblem?, isFirstReply: Boolean, max: Int): ComposerHint {
+    val count = messageLength(message)
+    // Too short is not an error: the count says how far it is.
+    val isError = message.isNotEmpty() && (problem == MessageProblem.TOO_LONG || problem == MessageProblem.NOT_ENOUGH_TEXT)
+    return when {
+        problem == MessageProblem.NOT_ENOUGH_TEXT && message.isNotEmpty() ->
+            ComposerHint(null, "Más del 60 % tiene que ser texto: no se puede responder solo con emoji.", isError)
+        // The maximum counts UTF-16 units, where many emoji take two or more.
+        problem == MessageProblem.TOO_LONG && count <= max ->
+            ComposerHint(null, "Demasiado largo: algunos emoji ocupan más de un carácter.", isError)
+        isFirstReply -> ComposerHint(count, " / $max (mínimo $FIRST_REPLY_MIN)", isError)
+        else -> ComposerHint(count, " / $max", isError)
+    }
+}
 
 /**
  * The day's conversation ("una conversación con varios mensajes", 31), for
@@ -61,60 +132,118 @@ internal fun DayConversation(calendarId: String, dayId: String, unlockAt: Instan
         }
     }
     val isOpen = isConversationOpen(unlockAt, Instant.now())
+    val current = messages
+    val footer = conversationFooter(isOpen, current, myUid, isRecipient)
+    val muted = LocalPalette.current.muted
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("La conversación del día", style = MaterialTheme.typography.titleSmall)
-        val current = messages
-        when {
-            failed -> Text("No se pudo cargar la conversación.")
-            current == null -> Text("Cargando la conversación…")
-            current.isEmpty() -> Text(if (isOpen) "Todavía no hay mensajes." else "Nadie escribió ese día.")
-            else -> current.forEach { MessageBubble(it, isMine = it.authorUid == myUid) }
+    Column {
+        ConversationTitle(closed = footer.isClosed)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 14.dp)) {
+            val status = MaterialTheme.typography.bodyMedium
+            when {
+                failed -> Text("No se pudo cargar la conversación.", style = status)
+                current == null -> Text("Cargando la conversación…", style = status, color = muted)
+                current.isEmpty() ->
+                    Text(if (isOpen) "Todavía no hay mensajes." else "Nadie escribió ese día.", style = status, color = muted)
+                else -> current.forEach { MessageBubble(it, isMine = it.authorUid == myUid) }
+            }
         }
-        when {
-            !isOpen -> Text(
-                "La conversación de este día ya se cerró.",
-                style = MaterialTheme.typography.bodySmall,
+        when (footer) {
+            ConversationFooter.Closed -> Text(
+                text = "La conversación de este día ya se cerró.",
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.2.sp),
+                color = muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
             )
-            current != null && myUid != null -> {
-                val isFirstReply = isRecipient && current.none { it.id == FIRST_REPLY_ID }
+            ConversationFooter.None -> Unit
+            is ConversationFooter.Write -> {
                 // The AI's quick replies to the partner's last message (to the surprise, before the first reply).
-                val replies = rememberQuickReplies(calendarId, dayId, replyTarget(current, myUid, isRecipient))
-                MessageComposer(isFirstReply, replies) { text -> sendMessage(calendarId, dayId, myUid, text, isFirstReply) }
+                val replies = rememberQuickReplies(calendarId, dayId, replyTarget(footer.messages, footer.myUid, isRecipient))
+                MessageComposer(footer.isFirstReply, replies, Modifier.padding(top = 14.dp)) { text ->
+                    sendMessage(calendarId, dayId, footer.myUid, text, footer.isFirstReply)
+                }
             }
         }
     }
 }
 
+/**
+ * «La conversación del día» in Alfa Slab One, a heading, with «Cerrada» at
+ * the line's end once the day is over (boards Abrir-Audio and Abrir-Fotos).
+ */
+@Composable
+private fun ConversationTitle(closed: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "La conversación del día",
+            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 17.sp, lineHeight = 20.4.sp),
+            modifier = Modifier.weight(1f).alignByBaseline().semantics { heading() },
+        )
+        if (closed) {
+            Text(
+                text = "Cerrada",
+                style = MaterialTheme.typography.labelMedium,
+                color = LocalPalette.current.muted,
+                modifier = Modifier.alignByBaseline(),
+            )
+        }
+    }
+}
+
+/**
+ * A message (boards Abrir-Audio and Abrir-Fotos): who wrote it and when, over
+ * the text; one's own on the paper tinted with the primary, the partner's on
+ * white paper with a muted edge (the notebook's paper on a dark palette).
+ * TalkBack reads the two as one.
+ */
 @Composable
 private fun MessageBubble(message: DayMessage, isMine: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = LocalPalette.current
+    val shape = if (isMine) MineShape else TheirsShape
+    val paper = when {
+        isMine -> lerp(scheme.surface, scheme.primary, 0.1f)
+        palette.isDark -> palette.almanac.notebook
+        else -> Color.White
+    }
     Column(
         horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
-        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
     ) {
-        Surface(
-            color = if (isMine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.widthIn(max = 280.dp),
-        ) {
-            Text(message.text, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-        }
         val time = message.sentAt?.let { timeFormat.format(it.atZone(ZoneId.systemDefault())) }
         Text(
             text = listOfNotNull(if (isMine) "Tú" else "Tu pareja", time).joinToString(" · "),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.muted,
+        )
+        Text(
+            text = message.text,
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+            color = scheme.onSurface,
+            modifier = Modifier
+                .widthIn(max = 300.dp)
+                .background(paper, shape)
+                .then(if (isMine) Modifier else Modifier.border(1.dp, palette.muted.copy(alpha = 0.3f), shape))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         )
     }
 }
 
 /**
- * The box to write a message, with the quick [replies] above it. [send]
- * throws [FirebaseFirestoreException]; the box is emptied once the message is
- * stored.
+ * The box to write a message (board Abrir-Mensaje): the first reply's line,
+ * the quick [replies], the notebook's ruled field, then the count beside
+ * «Enviar». [send] throws [FirebaseFirestoreException]; the box is emptied
+ * once the message is stored. The draft survives a configuration change.
  */
 @Composable
-private fun MessageComposer(isFirstReply: Boolean, replies: QuickRepliesState, send: suspend (String) -> Unit) {
+private fun MessageComposer(
+    isFirstReply: Boolean,
+    replies: QuickRepliesState,
+    modifier: Modifier = Modifier,
+    send: suspend (String) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
     var status by remember { mutableStateOf(SendStatus.Idle) }
@@ -122,62 +251,76 @@ private fun MessageComposer(isFirstReply: Boolean, replies: QuickRepliesState, s
     val problem = messageProblem(message, isFirstReply)
     val max = if (isFirstReply) FIRST_REPLY_MAX else MESSAGE_MAX
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = modifier) {
         if (isFirstReply) {
-            Text("Tu primera respuesta va de $FIRST_REPLY_MIN a $FIRST_REPLY_MAX caracteres. Después, escribe lo que quieras.")
+            Text(
+                text = "Tu primera respuesta va de $FIRST_REPLY_MIN a $FIRST_REPLY_MAX caracteres. Después, escribe lo que quieras.",
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.3.sp),
+                color = LocalPalette.current.muted,
+            )
         }
         QuickMessageChips(replies, enabled = status != SendStatus.Sending) { quick ->
             text = withQuickMessage(text, quick)
             status = SendStatus.Idle
         }
-        // No truncation while typing: cutting at the maximum could split an emoji in half.
-        OutlinedTextField(
-            value = text,
-            onValueChange = {
-                text = it
-                status = SendStatus.Idle
-            },
-            label = { Text(if (isFirstReply) "Tu respuesta" else "Escribe un mensaje") },
-            supportingText = { Text(composerHint(message, problem, isFirstReply, max)) },
-            isError = message.isNotEmpty() && (problem == MessageProblem.TOO_LONG || problem == MessageProblem.NOT_ENOUGH_TEXT),
-            minLines = if (isFirstReply) 3 else 1,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (status == SendStatus.Failed) {
-            Text(
-                text = "No se pudo enviar. Revisa tu conexión: solo se puede escribir el mismo día.",
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // No truncation while typing: cutting at the maximum could split an emoji in half.
+            NotebookField(
+                value = text,
+                onValueChange = {
+                    text = it
+                    status = SendStatus.Idle
+                },
+                label = if (isFirstReply) "Tu respuesta" else "Escribe un mensaje",
+                ruled = true,
+                minLines = if (isFirstReply) 4 else 1,
             )
-        }
-        Button(
-            enabled = problem == null && status != SendStatus.Sending,
-            onClick = {
-                status = SendStatus.Sending
-                scope.launch {
-                    status = try {
-                        send(message)
-                        text = ""
-                        SendStatus.Idle
-                    } catch (e: FirebaseFirestoreException) {
-                        Log.w("MessageComposer", "Could not send the message", e)
-                        SendStatus.Failed
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                ComposerHintText(composerHint(message, problem, isFirstReply, max), Modifier.weight(1f))
+                EditorPrimaryButton(
+                    text = "Enviar",
+                    enabled = problem == null && status != SendStatus.Sending,
+                    modifier = Modifier.height(48.dp),
+                    compact = true,
+                ) {
+                    status = SendStatus.Sending
+                    scope.launch {
+                        status = try {
+                            send(message)
+                            text = ""
+                            SendStatus.Idle
+                        } catch (e: FirebaseFirestoreException) {
+                            Log.w("MessageComposer", "Could not send the message", e)
+                            SendStatus.Failed
+                        }
                     }
                 }
-            },
-        ) { Text("Enviar") }
+            }
+            if (status == SendStatus.Failed) {
+                EditorStatus("No se pudo enviar. Revisa tu conexión: solo se puede escribir el mismo día.", failed = true)
+            }
+        }
     }
 }
 
-/** The line under the box: the count, or what is missing. */
-private fun composerHint(message: String, problem: MessageProblem?, isFirstReply: Boolean, max: Int): String {
-    val count = messageLength(message)
-    return when {
-        problem == MessageProblem.NOT_ENOUGH_TEXT && message.isNotEmpty() ->
-            "Más del 60 % tiene que ser texto: no se puede responder solo con emoji."
-        // The maximum counts UTF-16 units, where many emoji take two or more.
-        problem == MessageProblem.TOO_LONG && count <= max -> "Demasiado largo: algunos emoji ocupan más de un carácter."
-        isFirstReply -> "$count / $max (mínimo $FIRST_REPLY_MIN)"
-        else -> "$count / $max"
-    }
+/** [hint] in Roboto 13, muted with its count in ink; all of it in the error color when it is one. */
+@Composable
+private fun ComposerHintText(hint: ComposerHint, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Text(
+        text = buildAnnotatedString {
+            hint.count?.let { count ->
+                val ink = if (hint.isError) scheme.error else scheme.onSurface
+                withStyle(SpanStyle(fontWeight = FontWeight.Medium, color = ink)) { append("$count") }
+            }
+            append(hint.words)
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = if (hint.isError) scheme.error else LocalPalette.current.muted,
+        modifier = modifier,
+    )
 }
