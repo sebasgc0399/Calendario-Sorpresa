@@ -53,4 +53,20 @@ class QuickRepliesTest {
         assertEquals("Por hoy no hay más ideas nuevas. Mañana vuelven.", quickRepliesLine(QuickRepliesState.Cap))
         assertNull(quickRepliesLine(QuickRepliesState.Hidden))
     }
+
+    @Test
+    fun aNewMessageToAnswerStartsLoadingWhenItsRequestWillRunWithNoHiddenFrame() {
+        // A hidden first frame would take the whole list away (L80, A1).
+        assertEquals(QuickRepliesState.Loading, quickRepliesStart(hasTarget = true, known = null, missing = false))
+        // Replies already known for that message show as they are, with no request.
+        assertEquals(QuickRepliesState.Ready(listOf("Gracias por el plan.")), quickRepliesStart(true, listOf("Gracias por el plan."), missing = false))
+        assertEquals(QuickRepliesState.Ready(listOf("Gracias por el plan.")), quickRepliesStart(true, listOf("Gracias por el plan."), missing = true))
+    }
+
+    @Test
+    fun aFunctionKnownMissingOrNothingToAnswerStartsHidden() {
+        // fcbaf27: no «Escribiendo…» on every open once the function was found missing.
+        assertEquals(QuickRepliesState.Hidden, quickRepliesStart(hasTarget = true, known = null, missing = true))
+        assertEquals(QuickRepliesState.Hidden, quickRepliesStart(hasTarget = false, known = null, missing = false))
+    }
 }
