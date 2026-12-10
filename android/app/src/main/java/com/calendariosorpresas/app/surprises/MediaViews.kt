@@ -90,9 +90,11 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -924,11 +926,14 @@ private fun thumbnailCell(width: Int, columns: Int, gap: Int): Int = ((width - g
  * progress when they fit there at the current font size ([uploadWordsInCell])
  * and else only its bar, the words then going under the grid; while it goes
  * up, «No cierres esta ventana…» under the grid; dashed slots where more fit,
- * up to [max]. Each photo says [description] and which one it is to TalkBack.
+ * up to [max]. TalkBack names the grid [listName], a list of the photos and
+ * the upload, as the board names it; each photo says [description] and which
+ * one it is.
  */
 @Composable
 internal fun PhotoThumbnails(
     paths: List<String>,
+    listName: String,
     description: String,
     upload: PhotoUpload?,
     removeEnabled: Boolean,
@@ -954,8 +959,19 @@ internal fun PhotoThumbnails(
                 }
             }
         }
+        // The board's named list: its items are the photos and the upload when it speaks in its slot; the
+        // dashed slots are drawing only. The children stay separate, so each photo keeps its own ✕.
+        val items = paths.size + if (upload != null && inCell != null) 1 else 0
         Column {
-            ThumbnailGrid(columns, Modifier.padding(vertical = 4.dp)) {
+            ThumbnailGrid(
+                columns,
+                Modifier
+                    .padding(vertical = 4.dp)
+                    .semantics {
+                        contentDescription = listName
+                        collectionInfo = CollectionInfo(rowCount = items, columnCount = 1)
+                    },
+            ) {
                 thumbnailSlots(paths.size, upload != null, columns, max).forEach { slot ->
                     // Keyed outermost, by the photo or the kind of slot, so each keeps its state when it moves:
                     // taking a photo out keeps the others' pictures, and the upload keeps its live region.

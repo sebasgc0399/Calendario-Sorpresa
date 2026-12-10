@@ -594,6 +594,7 @@ private fun PhotoAlbumEditor(
         // with «No cierres esta ventana…»; each photo has its own button to take it out.
         PhotoThumbnails(
             paths = photos,
+            listName = "Las fotos de la sorpresa",
             description = "Una foto de tu sorpresa",
             upload = photoUploadSlot(batch, work),
             removeEnabled = !work.isBusy,
