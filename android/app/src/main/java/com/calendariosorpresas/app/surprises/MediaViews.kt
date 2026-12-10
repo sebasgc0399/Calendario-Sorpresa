@@ -96,10 +96,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -850,11 +852,75 @@ internal fun uploadSlotLines(upload: PhotoUpload): List<String> = listOfNotNull(
 )
 
 /**
+ * The upload slot's [lines] as they sit in its cell, [width] by [height]
+ * inside its frame and padding, [gap] apart: each line wrapped only at its
+ * spaces (the no-break space keeps «64 %» one word), its rows joined by a
+ * line break. Null when they don't fit: a word wider than the cell would
+ * break, or rows past its height would be cut. [measure] gives a text's size
+ * as drawn at the current font size; the last line, how far it is, is drawn
+ * lighter than the count before it ([progress]).
+ */
+internal fun uploadSlotRows(
+    lines: List<String>,
+    width: Int,
+    height: Int,
+    gap: Int,
+    measure: (text: String, progress: Boolean) -> IntSize,
+): List<String>? {
+    var used = 0
+    val wrapped = lines.mapIndexed { index, line ->
+        val progress = index == lines.lastIndex
+        val rows = mutableListOf<String>()
+        for (word in line.split(' ').filter(String::isNotEmpty)) {
+            if (measure(word, progress).width > width) return null
+            val longer = rows.lastOrNull()?.let { "$it $word" }
+            if (longer != null && measure(longer, progress).width <= width) rows[rows.lastIndex] = longer else rows += word
+        }
+        val text = rows.joinToString("\n")
+        used += measure(text, progress).height + if (index > 0) gap else 0
+        text
+    }
+    return wrapped.takeIf { used <= height }
+}
+
+/**
+ * What [upload]'s slot says in its cell ([uploadSlotRows]), or null when its
+ * words go under the grid. A batch decides once, by the widest words it can
+ * show (its last photo's count, «Preparando el archivo…» and «Subiendo: 100 %»),
+ * so they don't jump between the cell and the line as the count grows or as
+ * each photo goes from being prepared to going up.
+ */
+internal fun uploadWordsInCell(
+    upload: PhotoUpload,
+    width: Int,
+    height: Int,
+    gap: Int,
+    measure: (text: String, progress: Boolean) -> IntSize,
+): List<String>? {
+    val widest = listOf(PhotoUpload(upload.total, upload.total, null), PhotoUpload(upload.total, upload.total, 1f))
+    val batchFits = widest.all { uploadSlotRows(uploadSlotLines(it), width, height, gap, measure) != null }
+    return if (batchFits) uploadSlotRows(uploadSlotLines(upload), width, height, gap, measure) else null
+}
+
+/** A thumbnail's white frame (board Armar-Fotos). */
+private val ThumbFrame = 4.dp
+
+/** The upload slot's words: inside its frame, 4 dp from the sides and 6 dp from the top and bottom, lines 4 dp apart. */
+private val UploadWordsSide = 4.dp
+private val UploadWordsEnd = 6.dp
+private val UploadWordsGap = 4.dp
+
+/** The side of a grid cell, in pixels, when [columns] of them and their [gap]s share [width]. */
+private fun thumbnailCell(width: Int, columns: Int, gap: Int): Int = ((width - gap * (columns - 1)) / columns).coerceAtLeast(0)
+
+/**
  * The builder's photos as a grid of thumbnails (board Armar-Fotos): each one
  * in a white frame with its round button that takes it out ([onRemove], while
- * [removeEnabled]); the [upload] in the next slot with its count and
- * progress; dashed slots where more fit, up to [max]. Each photo says
- * [description] and which one it is to TalkBack.
+ * [removeEnabled]); the [upload] in the next slot, with its count and
+ * progress when they fit there at the current font size ([uploadWordsInCell])
+ * and else only its bar, the words then going under the grid; while it goes
+ * up, «No cierres esta ventana…» under the grid; dashed slots where more fit,
+ * up to [max]. Each photo says [description] and which one it is to TalkBack.
  */
 @Composable
 internal fun PhotoThumbnails(
@@ -866,33 +932,52 @@ internal fun PhotoThumbnails(
     modifier: Modifier = Modifier,
     onRemove: (path: String) -> Unit,
 ) {
+    val measurer = rememberTextMeasurer()
+    val countStyle = uploadWordsStyle(progress = false)
+    val progressStyle = uploadWordsStyle(progress = true)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columns = thumbnailColumns(maxWidth.value)
-        ThumbnailGrid(columns) {
-            thumbnailSlots(paths.size, upload != null, columns, max).forEach { slot ->
-                when (slot) {
-                    is ThumbnailSlot.Photo -> {
-                        val path = paths[slot.index]
-                        // Keyed by the photo, so taking one out keeps the others' pictures.
-                        key(path) {
-                            PhotoThumbnail(path, "$description, ${slot.index + 1} de ${paths.size}", removeEnabled) { onRemove(path) }
-                        }
-                    }
-                    ThumbnailSlot.Upload -> if (upload != null) UploadThumbnail(upload)
-                    is ThumbnailSlot.Room -> RoomThumbnail(roomAlpha(slot.rank))
+        val density = LocalDensity.current
+        // Measured as the slot lays them out: its cell, less the frame and the words' padding on each side.
+        val inCell = upload?.let {
+            val cell = thumbnailCell(constraints.maxWidth, columns, with(density) { THUMB_GAP_DP.dp.roundToPx() })
+            val width = cell - 2 * with(density) { ThumbFrame.roundToPx() + UploadWordsSide.roundToPx() }
+            val height = cell - 2 * with(density) { ThumbFrame.roundToPx() + UploadWordsEnd.roundToPx() }
+            val gap = with(density) { UploadWordsGap.roundToPx() }
+            remember(uploadSlotLines(it), it.total, width, height, gap, measurer, countStyle, progressStyle) {
+                uploadWordsInCell(it, width, height, gap) { text, progress ->
+                    measurer.measure(text, if (progress) progressStyle else countStyle, softWrap = false).size
                 }
             }
+        }
+        Column {
+            ThumbnailGrid(columns, Modifier.padding(vertical = 4.dp)) {
+                thumbnailSlots(paths.size, upload != null, columns, max).forEach { slot ->
+                    when (slot) {
+                        is ThumbnailSlot.Photo -> {
+                            val path = paths[slot.index]
+                            // Keyed by the photo, so taking one out keeps the others' pictures.
+                            key(path) {
+                                PhotoThumbnail(path, "$description, ${slot.index + 1} de ${paths.size}", removeEnabled) { onRemove(path) }
+                            }
+                        }
+                        ThumbnailSlot.Upload -> if (upload != null) UploadThumbnail(upload, inCell)
+                        is ThumbnailSlot.Room -> RoomThumbnail(roomAlpha(slot.rank))
+                    }
+                }
+            }
+            if (upload != null) UploadUnderGrid(upload, words = inCell == null)
         }
     }
 }
 
 /** Lays its children out in [columns] square cells, [THUMB_GAP_DP] apart, row by row. */
 @Composable
-private fun ThumbnailGrid(columns: Int, content: @Composable () -> Unit) {
+private fun ThumbnailGrid(columns: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     // One parent for every cell, so a keyed photo keeps its state when it moves to another row.
-    Layout(content, Modifier.fillMaxWidth()) { measurables, constraints ->
+    Layout(content, modifier.fillMaxWidth()) { measurables, constraints ->
         val gap = THUMB_GAP_DP.dp.roundToPx()
-        val cell = ((constraints.maxWidth - gap * (columns - 1)) / columns).coerceAtLeast(0)
+        val cell = thumbnailCell(constraints.maxWidth, columns, gap)
         val placeables = measurables.map { it.measure(Constraints.fixed(cell, cell)) }
         val rows = (placeables.size + columns - 1) / columns
         layout(constraints.maxWidth, rows * cell + (rows - 1).coerceAtLeast(0) * gap) {
@@ -903,7 +988,7 @@ private fun ThumbnailGrid(columns: Int, content: @Composable () -> Unit) {
     }
 }
 
-/** A thumbnail's white frame, 4 dp wide, with its soft shadow, around a slot in the locked tone. */
+/** A thumbnail's white frame, [ThumbFrame] wide, with its soft shadow, around a slot in the locked tone. */
 @Composable
 private fun ThumbnailPrint(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val palette = LocalPalette.current
@@ -914,7 +999,7 @@ private fun ThumbnailPrint(modifier: Modifier = Modifier, content: @Composable B
             .fillMaxSize()
             .shadow(3.dp, RectangleShape, ambientColor = palette.almanac.shadow, spotColor = palette.almanac.shadow)
             .background(paper)
-            .padding(4.dp)
+            .padding(ThumbFrame)
             .background(palette.locked),
         contentAlignment = Alignment.Center,
         content = content,
@@ -986,46 +1071,88 @@ private fun RemovePhotoButton(enabled: Boolean, onClick: () -> Unit, modifier: M
     }
 }
 
+/** The upload slot's words (board Armar-Fotos): the count in medium, how far it is ([progress]) in regular, 11 sp on 13 sp lines. */
+@Composable
+private fun uploadWordsStyle(progress: Boolean): TextStyle = MaterialTheme.typography.bodySmall.copy(
+    fontSize = 11.sp,
+    lineHeight = 13.sp,
+    fontWeight = if (progress) FontWeight.Normal else FontWeight.Medium,
+)
+
 /**
- * The photo going up, in the next slot (board Armar-Fotos): «Foto 2 de 3»
- * over «Subiendo: 64 %», and the progress along its bottom edge. TalkBack
- * reads it as it changes, as the board's status.
+ * The upload's one live region for TalkBack, on the slot or on the line under
+ * the grid, whichever shows its [lines]: it reads them whole, however they wrap.
+ */
+private fun Modifier.uploadAnnouncement(lines: List<String>): Modifier = clearAndSetSemantics {
+    contentDescription = lines.joinToString(", ")
+    liveRegion = LiveRegionMode.Polite
+}
+
+/**
+ * The photo going up, in the next slot (board Armar-Fotos): its [words] when
+ * they fit there ([uploadWordsInCell]), «Foto 2 de 3» over «Subiendo: 64 %»
+ * wrapped only at their spaces, and the progress along its bottom edge.
+ * With its words, TalkBack reads it as it changes, as the board's status;
+ * without them ([words] null), it is drawing only and the words are under
+ * the grid ([UploadUnderGrid]).
  */
 @Composable
-private fun UploadThumbnail(upload: PhotoUpload) {
+private fun UploadThumbnail(upload: PhotoUpload, words: List<String>?) {
     val scheme = MaterialTheme.colorScheme
     val muted = LocalPalette.current.muted
-    val lines = uploadSlotLines(upload)
-    ThumbnailPrint(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
-        ) {
-            lines.forEachIndexed { index, line ->
-                // The count in ink, how far it is in the muted tone.
-                val count = index < lines.lastIndex
-                Text(
-                    line,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 11.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = if (count) FontWeight.Medium else FontWeight.Normal,
-                    ),
-                    color = if (count) scheme.onSurface else muted,
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    ThumbnailPrint(if (words != null) Modifier.uploadAnnouncement(uploadSlotLines(upload)) else Modifier) {
+        if (words != null) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(UploadWordsGap, Alignment.CenterVertically),
+                modifier = Modifier.fillMaxSize().padding(horizontal = UploadWordsSide, vertical = UploadWordsEnd),
+            ) {
+                words.forEachIndexed { index, rows ->
+                    // The count in ink, how far it is in the muted tone; the rows as measured, never wrapped again.
+                    val progress = index == words.lastIndex
+                    Text(
+                        rows,
+                        style = uploadWordsStyle(progress),
+                        color = if (progress) muted else scheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        softWrap = false,
+                    )
+                }
             }
         }
         upload.progress?.let { progress ->
-            // Drawing only: the words above say how far it is.
+            // Drawing only: the words, in the slot or under the grid, say how far it is.
             Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp)) {
                 drawRect(muted.copy(alpha = 0.2f))
                 drawRect(scheme.primary, size = size.copy(width = size.width * progress.coerceIn(0f, 1f)))
             }
         }
+    }
+}
+
+/**
+ * Under the grid while a photo goes up: its words when they don't fit its
+ * slot ([words]), read by TalkBack as they change, then the reminder to keep
+ * the window open, as the line under the buttons said before the grid.
+ */
+@Composable
+private fun UploadUnderGrid(upload: PhotoUpload, words: Boolean) {
+    val muted = LocalPalette.current.muted
+    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (words) {
+            val lines = uploadSlotLines(upload)
+            Column(Modifier.uploadAnnouncement(lines)) {
+                lines.forEachIndexed { index, line ->
+                    val progress = index == lines.lastIndex
+                    Text(
+                        line,
+                        style = if (progress) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+        Text("No cierres esta ventana hasta que termine.", style = MaterialTheme.typography.bodySmall, color = muted)
     }
 }
 
