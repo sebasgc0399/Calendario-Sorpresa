@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.ui.almanac.ArrowBack
 import com.calendariosorpresas.app.ui.almanac.DayFlightKey
 import com.calendariosorpresas.app.ui.almanac.DayPath
 import com.calendariosorpresas.app.ui.almanac.GridOpen
@@ -217,16 +218,26 @@ internal fun cellPressHaptic(interaction: Interaction, opens: Boolean): Haptic? 
 
 /**
  * The day whose cell holds its flight keys ([DayFlightKey]) while the host
- * heads for [target] from [current]: the day opening from the grid. One
+ * heads for [target] from [current] ([dayOnScreen]): the day opening from the
+ * grid, or the day going home on a back, wherever it was opened from. One
  * element holds a key at a time, so a day opened from the sheet, or restored,
- * gives its cell none, nor does the day of the sheet that is up ([sheetDay]),
- * whose pad holds them (sorpresa SPEC.md:179-182).
+ * gives its cell none on the way in, nor does the day of the sheet that is up
+ * ([sheetDay]), whose pad holds them (sorpresa SPEC.md:179-182).
  */
-@Suppress("UNUSED_PARAMETER")
 internal fun cellFlightDay(target: DayStage, current: DayStage, sheetDay: OpenDayKey? = null): OpenDayKey? {
-    val opening = (target as? DayStage.Day)?.takeIf { it.source == DaySource.GRID }?.key
-    return opening?.takeIf { it != sheetDay }
+    val flying = when (target) {
+        is DayStage.Day -> target.key.takeIf { target.source == DaySource.GRID }
+        DayStage.Main -> (current as? DayStage.Day)?.key
+    }
+    return flying?.takeIf { it != sheetDay }
 }
+
+/**
+ * The day on screen while the host is at [current] heading for [target]: the
+ * one it is on or leaving, else the one it is opening, so a back that
+ * overtakes the open in flight still sends the number home.
+ */
+internal fun dayOnScreen(current: DayStage, target: DayStage): DayStage = if (current is DayStage.Day) current else target
 
 /**
  * The numbers of a move to a stage: the arriving stage's [enter] (a fade, and
@@ -239,7 +250,10 @@ internal data class StageMotion(val enter: Timing?, val exit: Timing?, val riseD
  * How the host moves to [to]. An open (abrir-dia §1): Main fades out in 90 ms
  * (O4) and the day rises 24 dp and fades in from R + 100 (O5) while the
  * number flies 400 ms on the arc (O3); the sheet's day takes the sheet's path
- * (sorpresa H4). The back cuts, with no flight.
+ * (sorpresa H4). The back, by the arrow or a 3-button or keyboard back
+ * (abrir-dia §3), is a fade-through: the day fades out in 90 ms (A2), Main
+ * fades in from 90 ms over 210 (A4), and the number goes home on the same arc
+ * in 300 ms, decelerating (A3). The predictive back's seek is unit C2's.
  */
 internal fun stageMotion(to: DayStage): StageMotion = when (to) {
     is DayStage.Day -> StageMotion(
@@ -248,7 +262,7 @@ internal fun stageMotion(to: DayStage): StageMotion = when (to) {
         riseDp = GridOpen.RISE_DP,
         path = if (to.source == DaySource.SHEET) DayPath.SHEET else DayPath.OPEN,
     )
-    DayStage.Main -> StageMotion(enter = null, exit = null, riseDp = 0f, path = null)
+    DayStage.Main -> StageMotion(enter = ArrowBack.mainEnter, exit = ArrowBack.dayExit, riseDp = 0f, path = DayPath.ARROW)
 }
 
 /**
@@ -340,7 +354,7 @@ internal fun DayDestination(
     val bounds = remember(host) {
         BoundsTransform { initial, target -> (stageMotion(host.targetState).path ?: DayPath.OPEN).numberFlight.spec(initial, target) }
     }
-    val cellDay = cellFlightDay(target = to, current = host.currentState, sheetDay = sheetDay)
+    val cellDay = cellFlightDay(target = to, current = dayOnScreen(host.currentState, host.targetState), sheetDay = sheetDay)
     SharedTransitionLayout(modifier) {
         transition.AnimatedContent(
             transitionSpec = { stageTransform(targetState, animate, density) },
