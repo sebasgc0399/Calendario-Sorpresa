@@ -3,7 +3,9 @@ package com.calendariosorpresas.app.calendar
 import com.calendariosorpresas.app.ui.almanac.ArrowBack
 import com.calendariosorpresas.app.ui.almanac.DayPath
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -43,5 +45,15 @@ class DayBackTest {
         assertEquals(grid, dayOnScreen(current = grid, target = grid))
         assertEquals(grid, dayOnScreen(current = grid, target = DayStage.Main))
         assertEquals(DayStage.Main, dayOnScreen(current = DayStage.Main, target = DayStage.Main))
+    }
+
+    @Test
+    fun `a notice scrolls into view once, and not again when the page comes back to it`() {
+        val locked = "El día 12 se abre el 12 de diciembre."
+        assertTrue(noticeBringsIntoView(locked, brought = null))
+        // The page comes back from a day with the same notice under the grid: its scroll stays.
+        assertFalse(noticeBringsIntoView(locked, brought = locked))
+        // A new message is a new notice.
+        assertTrue(noticeBringsIntoView("Debes \$50.000.", brought = locked))
     }
 }

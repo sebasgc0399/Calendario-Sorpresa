@@ -1671,6 +1671,13 @@ private fun MonthLine(calendar: Calendar) {
 }
 
 /**
+ * Whether a notice saying [message] scrolls into view: once per notice, so not
+ * when the page comes back to it from a day ([brought]: the message it last
+ * brought into view, kept with the page's saveable state).
+ */
+internal fun noticeBringsIntoView(message: String, brought: String?): Boolean = message != brought
+
+/**
  * Why a tap did not open the day, under the grid with the board's lock (Cal-Deuda).
  * The page scrolls, so each new message is scrolled into view: the tapped day may
  * sit high on the page, with the notice below the fold.
@@ -1678,7 +1685,13 @@ private fun MonthLine(calendar: Calendar) {
 @Composable
 private fun Notice(message: String) {
     val inView = remember { BringIntoViewRequester() }
-    LaunchedEffect(message) { inView.bringIntoView() }
+    var brought by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(message) {
+        if (noticeBringsIntoView(message, brought)) {
+            brought = message
+            inView.bringIntoView()
+        }
+    }
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
