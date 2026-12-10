@@ -131,9 +131,11 @@ internal fun paidQuestionText(amount: Long?): String =
  * «Ya me pagó»: the creditor asks ([ask]), the question shows while
  * [confirming], and confirming clears the partner's debt. While the write runs
  * ([clearing]) the button takes no second tap; a failed write leaves [failure].
+ * The write runs in the scope [confirm] is given and says nothing once that
+ * scope is cancelled: hold the flow and the scope where they outlive the card.
  */
 @Stable
-internal class PaidFlow {
+class PaidFlow {
     var confirming by mutableStateOf(false)
         private set
     var clearing by mutableStateOf(false)
@@ -290,12 +292,20 @@ internal fun xTally(mine: Long, theirs: Long): String = "X: tú $mine · tu pare
  * except a failed «Ya me pagó», which stays said. Keep the call in place while
  * the couple is shown: the write and its failure outlive the card, which
  * leaves as soon as the phone writes the payment, before the server answers.
+ * [paid] holds the question, the write's state and its failure, and [scope]
+ * runs the write: when something can remove the card while the write waits
+ * (on the calendar page, an open day), pass both from above it, so the
+ * server's answer still arrives and a failure is said when the card is back.
  */
 @Composable
-fun CreditCard(uid: String, ledger: Ledger, modifier: Modifier = Modifier) {
+fun CreditCard(
+    uid: String,
+    ledger: Ledger,
+    modifier: Modifier = Modifier,
+    paid: PaidFlow = remember { PaidFlow() },
+    scope: CoroutineScope = rememberCoroutineScope(),
+) {
     val partnerUid = ledger.partnerOf(uid) ?: return
-    val paid = remember { PaidFlow() }
-    val scope = rememberCoroutineScope()
     val owed = ledger.owes(partnerUid)
     val amount = ledger.amountOwedBy(partnerUid)
 

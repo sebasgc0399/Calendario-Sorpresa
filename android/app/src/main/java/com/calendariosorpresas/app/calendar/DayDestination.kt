@@ -326,6 +326,12 @@ private const val MAIN_PAGE = "main"
  * the day's arrow does). The page is disposed while a day covers it: its
  * saveable state is kept, and its scroll state is the caller's.
  *
+ * Rule for [main]: a write the page awaits (a save whose failure the page
+ * says, or takes back) must live above this host, its state and the scope it
+ * runs in both: a scope remembered on the page is cancelled once a day lands,
+ * and the write's answer with it. CalendarScreen holds them for «Ya me pagó»
+ * and the builder's colors.
+ *
  * [sheet]: the waiting sheet's slot over the page (unit D1 brings it into
  * this window), in the same shared-transition scope; while it is up with
  * [sheetDay], that day's cell holds no keys.

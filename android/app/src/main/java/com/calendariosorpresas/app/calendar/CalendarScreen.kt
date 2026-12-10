@@ -90,6 +90,7 @@ import com.calendariosorpresas.app.couple.CreditCard
 import com.calendariosorpresas.app.couple.DebtCard
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.LedgerPanel
+import com.calendariosorpresas.app.couple.PaidFlow
 import com.calendariosorpresas.app.couple.buildBlockedNotice
 import com.calendariosorpresas.app.couple.debtCardMarks
 import com.calendariosorpresas.app.couple.debtXDates
@@ -133,6 +134,7 @@ import com.calendariosorpresas.app.ui.almanac.ritualRuns
 import com.calendariosorpresas.app.ui.almanac.tearFor
 import com.calendariosorpresas.app.ui.almanac.tornCount
 import com.calendariosorpresas.app.ui.almanac.xWaiting
+import com.calendariosorpresas.app.ui.rememberPaletteChoice
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -515,6 +517,20 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val pageCovered = albumShown || openDay != null || dayHost.coversPage || !LocalWindowInfo.current.isWindowFocused
     SideEffect { marks.covered = pageCovered }
     val touch = rememberCoroutineScope()
+    // The page's writes that wait on the server live here, above the album and the day's
+    // host, with the scope they run in: an open day or the album removes the page and
+    // cancels every scope remembered on it, and a write's answer (a failure to say, a
+    // palette to take back) must still arrive (DayDestination's page slot).
+    val writes = rememberCoroutineScope()
+    val paid = remember(user.uid) { PaidFlow() }
+    val built = shown[Role.BUILDER]?.calendar?.let {
+        BuiltCalendar(it.id, it.title, chosenPalettes[it.id] ?: it.palette)
+    }
+    val colorChoice = built?.let { calendar ->
+        rememberPaletteChoice(calendar.id, calendar.paletteId) { palette ->
+            chosenPalettes = chosenPalettes + (calendar.id to palette)
+        }
+    }
 
     if (albumShown) {
         AlbumScreen(entries = album, now = now, owesDebt = owesDebt, onClose = { albumOpen = false }, modifier = modifier)
@@ -546,10 +562,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                     AccountAction(
                         user = user,
                         ledger = ledger,
-                        built = shown[Role.BUILDER]?.calendar?.let {
-                            BuiltCalendar(it.id, it.title, chosenPalettes[it.id] ?: it.palette)
-                        },
-                        onPaletteChange = { id, palette -> chosenPalettes = chosenPalettes + (id to palette) },
+                        built = built,
+                        colorChoice = colorChoice,
                         // The album's entry names the shown month while it runs; once kept, it opens.
                         albumMonth = current?.calendar?.takeUnless { it.isMonthOver(now) }?.month(),
                         onAlbum = if (album.isNotEmpty()) ({ albumOpen = true }) else null,
@@ -585,8 +599,15 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                         ledger?.let {
                             DebtCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 22.dp), markInk = debtInk)
                             // The creditor's card sits where the debtor's does (boards Cuenta-Cobro and
-                            // Cuenta-YaPago), mounted while the ledger is, so a failed «Ya me pagó» stays said.
-                            CreditCard(uid = user.uid, ledger = it, modifier = Modifier.padding(top = 22.dp))
+                            // Cuenta-YaPago), mounted while the ledger is, so a failed «Ya me pagó» stays said;
+                            // its flow and write are the screen's ([paid], [writes]), so an open day keeps them.
+                            CreditCard(
+                                uid = user.uid,
+                                ledger = it,
+                                modifier = Modifier.padding(top = 22.dp),
+                                paid = paid,
+                                scope = writes,
+                            )
                         }
                         CalendarInfo(current.calendar, isBuilder, countdownHidden, now, ritual, lastCount)
                         MonthLine(calendar = current.calendar)

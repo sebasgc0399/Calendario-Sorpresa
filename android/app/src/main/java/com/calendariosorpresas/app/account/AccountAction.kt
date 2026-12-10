@@ -32,7 +32,7 @@ import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.auth.rememberSignOut
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.ui.rememberMidnightSound
-import com.calendariosorpresas.app.ui.rememberPaletteChoice
+import com.calendariosorpresas.app.ui.PaletteChoice
 import com.calendariosorpresas.app.ui.theme.paletteById
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.Source
@@ -59,7 +59,7 @@ private enum class AccountPage { HOME, NOTICES }
  * email, read from the couple of [ledger]; then this phone's notices (board
  * Cuenta-Avisos, on the sheet); the colors of the calendar the person builds,
  * [built], when there is one (board Cuenta-Colores, a page over the sheet),
- * shown at once through [onPaletteChange] and saved as `PaletteAction` did;
+ * chosen through [colorChoice], shown at once and saved as `PaletteAction` did;
  * the album, which [onAlbum] opens once a month is kept (null until then, when
  * the entry only says that [albumMonth] goes there); and signing out, asked
  * first (board Cuenta-Salir).
@@ -69,8 +69,11 @@ private enum class AccountPage { HOME, NOTICES }
  * boxes, the amount and where [user] gets paid. It is the only way to those
  * settings: the calendar page no longer has its own button.
  *
- * Its state lives here, as long as the header: a palette's save and a
- * sign-out finish even if the sheet closes.
+ * Its state lives here, as long as the header: a sign-out finishes even if
+ * the sheet closes. The colors' choice is the caller's ([colorChoice], from
+ * `rememberPaletteChoice` for [built]): remember it where it outlives the
+ * header too, so a save's answer, and a failure's message, still arrive when
+ * something removes the page (on the calendar, an open day or the album).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,7 +81,7 @@ fun AccountAction(
     user: FirebaseUser,
     ledger: Ledger?,
     built: BuiltCalendar?,
-    onPaletteChange: (calendarId: String, paletteId: String) -> Unit,
+    colorChoice: PaletteChoice?,
     albumMonth: YearMonth?,
     onAlbum: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -90,9 +93,6 @@ fun AccountAction(
     var askingSignOut by rememberSaveable { mutableStateOf(false) }
     val sound = rememberMidnightSound()
     val signOut = rememberSignOut()
-    val colorChoice = built?.let { calendar ->
-        rememberPaletteChoice(calendar.id, calendar.paletteId) { onPaletteChange(calendar.id, it) }
-    }
     // The couple's document is on the phone already, through the ledger's listener, so its email
     // is read from there at once and the line is in place when the sheet opens; the server's
     // word comes when it opens. The last email known stays if a read fails.

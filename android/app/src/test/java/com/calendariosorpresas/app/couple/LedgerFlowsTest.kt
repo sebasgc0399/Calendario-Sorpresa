@@ -1,6 +1,11 @@
 package com.calendariosorpresas.app.couple
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -96,5 +101,26 @@ class LedgerFlowsTest {
         assertNull(paid.failure)
         retry.join()
         assertNull(paid.failure)
+    }
+
+    @Test
+    fun `a failure that arrives after the card has left is said only by a write held above the page`() = runBlocking {
+        val answer = CompletableDeferred<Boolean>()
+        // A day opens before the server answers: the page goes, and every scope remembered on it.
+        val page = CoroutineScope(coroutineContext + Job())
+        val onPage = PaidFlow()
+        onPage.confirm(page) { answer.await() }
+        // The screen's flow, written in the screen's scope, outlives the page.
+        val onScreen = PaidFlow()
+        val write = onScreen.confirm(this) { answer.await() }
+        yield()
+        page.cancel()
+        answer.complete(false)
+        write.join()
+        // The card says it once the page is back.
+        assertEquals("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.", onScreen.failure)
+        assertFalse(onScreen.clearing)
+        // The page's write never hears the server.
+        assertNull(onPage.failure)
     }
 }

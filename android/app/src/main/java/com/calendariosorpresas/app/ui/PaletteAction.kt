@@ -90,7 +90,8 @@ class PaletteChoice internal constructor(
  * The [PaletteChoice] for the builder's calendar [calendarId], whose palette
  * shown now is [paletteId]; [onPaletteChange] shows a palette on the screen.
  * Its saves run in this composition's scope: remember it where it outlives the
- * picker, so a save's answer still arrives after the picker closes.
+ * picker, and the page the picker opens from, so a save's answer still arrives
+ * after the picker closes or the page leaves (on the calendar, for an open day).
  */
 @Composable
 fun rememberPaletteChoice(calendarId: String, paletteId: String?, onPaletteChange: (String) -> Unit): PaletteChoice {
