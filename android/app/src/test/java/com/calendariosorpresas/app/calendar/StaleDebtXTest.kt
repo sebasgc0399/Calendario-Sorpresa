@@ -12,6 +12,8 @@ import com.calendariosorpresas.app.ui.almanac.countBefore
 import com.calendariosorpresas.app.ui.almanac.xWaiting
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -56,11 +58,17 @@ class StaleDebtXTest {
      * One opening of the debtor's page, as CalendarScreen wires it, its inputs
      * arriving one at a time: the ledger's answers, the end of the page's wait
      * (MOTION_WAIT_MS), the card's dates (complete). Each step adds a frame. The
-     * debt has three X and «Tú» counts the answer's X. [restored]: the server's
-     * confirmation the page's saved state held when it was recreated. [animate]:
+     * debt has three X and «Tú» counts the answer's X. [restored] and
+     * [restoredWait]: the server's confirmation and the end of the page's wait,
+     * as the page's saved state held them when it was recreated. [animate]:
      * false with "Quitar animaciones", when every mark is whole from the start.
      */
-    private class Opening(private val seen: PencilSeen, restored: String? = null, animate: Boolean = true) {
+    private class Opening(
+        private val seen: PencilSeen,
+        restored: String? = null,
+        animate: Boolean = true,
+        restoredWait: String? = null,
+    ) {
         private val queue = MarkQueue("ana", seen, animate)
         private val keeper = DebtCardKeeper(seen, "ana")
         private val waitingInk = MarkInk(PencilDraw.X, drawn = !animate)
@@ -70,7 +78,11 @@ class StaleDebtXTest {
         var confirmedBy: String? = restored
             private set
         private val confirmed get() = savedInThisProcess(confirmedBy)
-        private var waited = false
+
+        /** The saved state's end of the wait, which a recreated page restores (L70, Q1). */
+        var waitedBy: String? = restoredWait
+            private set
+        private val waited get() = savedInThisProcess(waitedBy)
         private var datesIn = false
         private var started = false
         val frames = mutableListOf<Frame>()
@@ -83,10 +95,15 @@ class StaleDebtXTest {
             frame()
         }
 
+        /** The page's wait ends; it runs only when the page starts one ([pageWaits]). */
         fun waitEnds() = apply {
-            waited = true
+            check(pageWaits(hasCalendar = true, waitedBy = waitedBy)) { "This page does not wait" }
+            waitedBy = ThisProcess.token
             frame()
         }
+
+        /** Whether the page starts its wait when its calendar shows. */
+        fun waits(): Boolean = pageWaits(hasCalendar = true, waitedBy = waitedBy)
 
         fun datesLoad() = apply {
             datesIn = true
@@ -259,6 +276,32 @@ class StaleDebtXTest {
             .datesLoad()
         assertEquals(listOf(blank, whole, whole), opening.frames)
         assertEquals(0, opening.toDraw())
+    }
+
+    @Test
+    fun `offline, after a configuration change the page does not wait again, so the cached debt's seen X stay whole and «Tú» at 3 (L70, Q1)`() {
+        val seen = PencilSeen(MemoryPreferences())
+        seen.sawDebtCard(december, decemberX)
+        val first = Opening(seen).ledger(Answer(december, decemberX, fromCache = true)).waitEnds().datesLoad()
+        assertEquals(listOf(blank, whole, whole), first.frames)
+        // Recreated in the same process (a rotation, dark mode), still offline: the cache answers again.
+        val recreated = Opening(seen, restoredWait = first.waitedBy)
+        assertFalse(recreated.waits())
+        recreated.ledger(Answer(december, decemberX, fromCache = true)).datesLoad()
+        // «Tú» 3, 3; never 3 → 0 → 3.
+        assertEquals(listOf(whole, whole), recreated.frames)
+        assertEquals(0, recreated.toDraw())
+    }
+
+    @Test
+    fun `after a process death a restored end of the wait does not count, so the page waits again (L70, Q1)`() {
+        val seen = PencilSeen(MemoryPreferences())
+        seen.sawDebtCard(december, decemberX)
+        val restarted = Opening(seen, restoredWait = "an earlier process's token")
+        assertTrue(restarted.waits())
+        restarted.ledger(Answer(december, decemberX, fromCache = true)).waitEnds().datesLoad()
+        assertEquals(listOf(blank, whole, whole), restarted.frames)
+        assertEquals(0, restarted.toDraw())
     }
 
     @Test

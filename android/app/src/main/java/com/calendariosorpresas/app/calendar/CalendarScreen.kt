@@ -372,11 +372,18 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         value = debtKey?.let { loadDebtDates(it, building) }
     }
     val debtDates = loadedDebtDates?.takeIf { it.key == debtKey }
-    // The page waits this long for its data, the server's word on a debt included.
-    val waited by produceState(false, current != null) {
-        if (current != null) {
+    // The page waits this long for its data, the server's word on a debt included:
+    // once per process ([pageWaits], L70, Q1). Its end is saved as this process's
+    // token ([savedInThisProcess]), so after a configuration change, which
+    // re-attaches the ledger's listener, an offline debtor's cached debt is
+    // trusted at once (no «Tú» 3 → 0 → 3); after a process death it waits again.
+    val hasCalendar = current != null
+    var waitedBy by rememberSaveable(user.uid) { mutableStateOf<String?>(null) }
+    val waited = savedInThisProcess(waitedBy)
+    LaunchedEffect(user.uid, hasCalendar) {
+        if (pageWaits(hasCalendar, waitedBy)) {
             delay(MOTION_WAIT_MS)
-            value = true
+            waitedBy = ThisProcess.token
         }
     }
     // The ledger answers from the phone's cache first, which may still hold a debt
@@ -926,6 +933,15 @@ internal fun debtXUnplaced(marks: Int, seen: Int): Int = (marks - seen).coerceAt
  */
 internal fun debtProvisional(owesDebt: Boolean, fromCache: Boolean, confirmed: Boolean, waited: Boolean): Boolean =
     owesDebt && fromCache && !confirmed && !waited
+
+/**
+ * Whether the page starts its wait for its data ([MOTION_WAIT_MS]) as it shows: with a calendar,
+ * unless this [process]'s page already waited ([waitedBy], the token its saved state holds; L70,
+ * Q1). So a configuration change does not wait again, and a process death, after which the phone's
+ * cache may be stale, does.
+ */
+internal fun pageWaits(hasCalendar: Boolean, waitedBy: String?, process: String = ThisProcess.token): Boolean =
+    hasCalendar && !savedInThisProcess(waitedBy, process)
 
 /**
  * The debt card's X as the page shows them now: once its dates are in, each place's mark ([slots],

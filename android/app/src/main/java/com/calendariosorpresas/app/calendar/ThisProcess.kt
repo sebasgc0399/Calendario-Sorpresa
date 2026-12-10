@@ -15,7 +15,8 @@ internal object ThisProcess {
 /**
  * Whether [saved], a token kept in saved state, was written by the [process] that reads it now: so
  * what it marks survives a configuration change but not a process death (L60, N1: the server's
- * confirmation of the ledger, after which the phone's cache may be stale again).
+ * confirmation of the ledger, after which the phone's cache may be stale again; L70, Q1: the end of
+ * the page's wait for its data, [pageWaits]).
  */
 internal fun savedInThisProcess(saved: String?, process: String = ThisProcess.token): Boolean =
     saved != null && saved == process
