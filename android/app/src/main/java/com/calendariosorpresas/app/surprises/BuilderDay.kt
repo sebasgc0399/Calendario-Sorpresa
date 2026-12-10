@@ -295,6 +295,19 @@ internal fun photoSlotFills(count: Int, max: Int, uploading: Float?): List<Float
     }
 }
 
+/**
+ * The [batch]'s photo going up, for its slot in the grid (number, total):
+ * only while it is prepared or uploaded, so a removal, busy too, shows
+ * neither the slot nor the reminder that comes with it.
+ */
+internal fun photoUploadSlot(batch: Pair<Int, Int>?, work: MediaWork): PhotoUpload? = batch?.let { (number, total) ->
+    when (work) {
+        is MediaWork.Preparing -> PhotoUpload(number, total, progress = null)
+        is MediaWork.Uploading -> PhotoUpload(number, total, work.progress)
+        else -> null
+    }
+}
+
 private val SeenState.isSeen: Boolean
     get() = (this as? SeenState.Loaded)?.open != null
 
@@ -538,7 +551,8 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
  * The photos of a photo surprise: the grid so far, each photo with its button
  * to take it out, and the buttons to add more, up to
  * [MediaLimits.PHOTOS_MAX]. Several picked at once go up one by one; a failure
- * stops the rest and keeps the ones already added.
+ * stops the rest and keeps the ones already added. Taking one out keeps the
+ * others and the buttons waiting until the new list is back.
  */
 @Composable
 private fun PhotoAlbumEditor(
@@ -581,14 +595,18 @@ private fun PhotoAlbumEditor(
         PhotoThumbnails(
             paths = photos,
             description = "Una foto de tu sorpresa",
-            upload = batch?.takeIf { work.isBusy }?.let { (number, total) ->
-                PhotoUpload(number, total, (work as? MediaWork.Uploading)?.progress)
-            },
+            upload = photoUploadSlot(batch, work),
             removeEnabled = !work.isBusy,
             max = MediaLimits.PHOTOS_MAX,
         ) { path ->
+            // One change to the list at a time: removeSurprisePhoto writes the whole list from `photos`,
+            // so the other ✕ and the upload buttons wait until it is back. Read here as well, for a
+            // second tap that lands before the buttons are drawn disabled.
+            if (work.isBusy) return@PhotoThumbnails
+            work = MediaWork.Removing
             scope.launch {
                 work = try {
+                    // The new list is set before the builder is idle again, so the next change starts from it.
                     onChanged(removeSurprisePhoto(calendarId, dayId, photos, path))
                     MediaWork.Idle
                 } catch (e: FirebaseFirestoreException) {
@@ -597,9 +615,9 @@ private fun PhotoAlbumEditor(
                 }
             }
         }
-        // How it went, under the grid; while it works, the grid says it (PhotoThumbnails).
+        // How it went, under the grid; while it works, the grid says it (PhotoThumbnails); a removal says nothing.
         when (val current = work) {
-            MediaWork.Idle, is MediaWork.Preparing, is MediaWork.Uploading -> Unit
+            MediaWork.Idle, is MediaWork.Preparing, is MediaWork.Uploading, MediaWork.Removing -> Unit
             MediaWork.Done -> EditorStatus("Fotos guardadas.", failed = false)
             is MediaWork.Failed -> EditorStatus(current.message, failed = true)
         }

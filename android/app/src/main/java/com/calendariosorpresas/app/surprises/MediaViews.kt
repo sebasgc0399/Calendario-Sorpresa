@@ -127,7 +127,7 @@ import java.time.Duration
 import kotlin.math.abs
 import kotlin.math.max
 
-/** Where a pick-and-upload stands, for the line under the buttons. */
+/** Where a pick-and-upload stands, for the line under the buttons, or that a photo is being taken out. */
 internal sealed interface MediaWork {
     data object Idle : MediaWork
 
@@ -137,7 +137,10 @@ internal sealed interface MediaWork {
     data object Done : MediaWork
     data class Failed(val message: String) : MediaWork
 
-    val isBusy: Boolean get() = this is Preparing || this is Uploading
+    /** A photo going out of the builder's album: busy, so nothing else changes the list meanwhile, and silent. */
+    data object Removing : MediaWork
+
+    val isBusy: Boolean get() = this is Preparing || this is Uploading || this == Removing
 }
 
 /**
@@ -187,7 +190,8 @@ private fun failureMessage(e: Exception, storageDenied: String): String = when {
 internal fun MediaWorkStatus(work: MediaWork, doneText: String) {
     val announce = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
     when (work) {
-        MediaWork.Idle -> Unit
+        // Only the builder's album takes a photo out, and no board says anything meanwhile.
+        MediaWork.Idle, MediaWork.Removing -> Unit
         is MediaWork.Preparing -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val progress = work.progress
             if (progress == null) {
