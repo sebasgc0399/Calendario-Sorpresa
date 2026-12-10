@@ -2,25 +2,48 @@ package com.calendariosorpresas.app.calendar
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.interaction.Interaction
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.ui.almanac.DayFlightKey
+import com.calendariosorpresas.app.ui.almanac.DayPath
+import com.calendariosorpresas.app.ui.almanac.GridOpen
+import com.calendariosorpresas.app.ui.almanac.Haptic
+import com.calendariosorpresas.app.ui.almanac.OpenedDays
+import com.calendariosorpresas.app.ui.almanac.SheetHandOff
+import com.calendariosorpresas.app.ui.almanac.SpringMotion
+import com.calendariosorpresas.app.ui.almanac.Timing
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
+import java.time.LocalDate
 
 /*
  * The day as a destination inside the calendar's own window (abrir-dia; T5's
@@ -143,15 +166,155 @@ internal class DayHost : StageMover {
     override suspend fun animateTo(stage: DayStage) = state.animateTo(stage)
 }
 
+/** What a tap on a day of the grid does. */
+internal enum class DayTap {
+    /** The day opens, at the lift inside (abrir-dia O2). */
+    OPENS,
+
+    /** Not open yet: the notice says when it opens. */
+    LOCKED,
+
+    /** The debt keeps it closed («No puede armar ni abrir, hasta pagar»): the notice says why. */
+    BLOCKED,
+}
+
+/** What a tap on a day does: a [locked] day says when it opens, then one the debt keeps closed ([blockedByDebt]) says why. */
+internal fun dayTap(locked: Boolean, blockedByDebt: Boolean): DayTap = when {
+    locked -> DayTap.LOCKED
+    blockedByDebt -> DayTap.BLOCKED
+    else -> DayTap.OPENS
+}
+
+/** Where a cell's content goes on a press: to [scale], on the [press]'s tween or the [settle]'s spring. */
+internal data class PressStep(val scale: Float, val press: Timing? = null, val settle: SpringMotion? = null) {
+    /** The spec that takes the content there. */
+    fun spec(): FiniteAnimationSpec<Float> = press?.tween() ?: settle?.spring() ?: snap()
+}
+
+/**
+ * The cell's content (number and pencil circle) on each [interaction] of its
+ * press (abrir-dia O1, O1c, O2): down to 0.95 from the touch-down, held while
+ * the finger stays; back on the lift's spring or the cancel's.
+ */
+internal fun cellPress(interaction: Interaction): PressStep? = when (interaction) {
+    is PressInteraction.Press -> PressStep(GridOpen.PRESS_SCALE, press = GridOpen.press)
+    is PressInteraction.Release -> PressStep(1f, settle = GridOpen.pressRelease)
+    is PressInteraction.Cancel -> PressStep(1f, settle = GridOpen.pressCancel)
+    else -> null
+}
+
+/**
+ * The haptic of each [interaction] of a cell's press (abrir-dia, "Haptics"):
+ * `VIRTUAL_KEY` on the touch-down and `VIRTUAL_KEY_RELEASE` at the lift
+ * inside, for a cell that [opens]; a cancelled tap gives none.
+ */
+internal fun cellPressHaptic(interaction: Interaction, opens: Boolean): Haptic? = when {
+    !opens -> null
+    interaction is PressInteraction.Press -> Haptic.PRESS
+    interaction is PressInteraction.Release -> Haptic.RELEASE
+    else -> null
+}
+
+/**
+ * The day whose cell holds its flight keys ([DayFlightKey]) while the host
+ * heads for [target] from [current]: the day opening from the grid. One
+ * element holds a key at a time, so a day opened from the sheet, or restored,
+ * gives its cell none, nor does the day of the sheet that is up ([sheetDay]),
+ * whose pad holds them (sorpresa SPEC.md:179-182).
+ */
+@Suppress("UNUSED_PARAMETER")
+internal fun cellFlightDay(target: DayStage, current: DayStage, sheetDay: OpenDayKey? = null): OpenDayKey? {
+    val opening = (target as? DayStage.Day)?.takeIf { it.source == DaySource.GRID }?.key
+    return opening?.takeIf { it != sheetDay }
+}
+
+/**
+ * The numbers of a move to a stage: the arriving stage's [enter] (a fade, and
+ * a rise of [riseDp] when not 0), the leaving stage's [exit] (a fade), and the
+ * number's and glyph's [path]; null: a cut, or no flight.
+ */
+internal data class StageMotion(val enter: Timing?, val exit: Timing?, val riseDp: Float, val path: DayPath?)
+
+/**
+ * How the host moves to [to]. An open (abrir-dia §1): Main fades out in 90 ms
+ * (O4) and the day rises 24 dp and fades in from R + 100 (O5) while the
+ * number flies 400 ms on the arc (O3); the sheet's day takes the sheet's path
+ * (sorpresa H4). The back cuts, with no flight.
+ */
+internal fun stageMotion(to: DayStage): StageMotion = when (to) {
+    is DayStage.Day -> StageMotion(
+        enter = GridOpen.dayEnter,
+        exit = GridOpen.mainExit,
+        riseDp = GridOpen.RISE_DP,
+        path = if (to.source == DaySource.SHEET) DayPath.SHEET else DayPath.OPEN,
+    )
+    DayStage.Main -> StageMotion(enter = null, exit = null, riseDp = 0f, path = null)
+}
+
+/**
+ * Whether [day]'s landing gives `CONFIRM` (abrir-dia O6): only for «El que
+ * abro», the first time [person] opens it ([OpenedDays.markOpened], written
+ * here, at the landing). The builder's day keeps the roulette's haptics.
+ */
+internal fun landingConfirms(day: DayStage.Day, date: LocalDate, person: String, opened: OpenedDays): Boolean =
+    !day.key.isBuilder && opened.markOpened(person, day.key.calendarId, date)
+
+/**
+ * The flights of one stage's content: [flies] puts a shared-bounds key on a
+ * number or a glyph (abrir-dia O3 and "A seen day"), flown on the arc of the
+ * path the host takes ([stageMotion]); with «Quitar animaciones» nothing
+ * flies. On the page, [cell] gives the keys only to the cell of [cellDay]
+ * ([cellFlightDay]).
+ */
+@Stable
+internal class DayFlights(
+    private val shared: SharedTransitionScope,
+    private val visibility: AnimatedVisibilityScope,
+    private val bounds: BoundsTransform,
+    private val enabled: Boolean,
+    val cellDay: OpenDayKey?,
+) {
+    /**
+     * [key]'s shared bounds, its content scaled to them. One glyph shows on the
+     * way: the arriving one at once, the leaving one gone at once; when it
+     * [fades] (an outlined grid number into the header's solid ink, judge Q1),
+     * the two cross-fade on the sheet's tint instead.
+     */
+    @Composable
+    fun flies(key: DayFlightKey, fades: Boolean = false): Modifier {
+        if (!enabled) return Modifier
+        val fade: FiniteAnimationSpec<Float> = if (fades) SheetHandOff.tint.tween() else snap()
+        return with(shared) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key),
+                animatedVisibilityScope = visibility,
+                enter = fadeIn(fade),
+                exit = fadeOut(fade),
+                boundsTransform = bounds,
+                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
+            )
+        }
+    }
+
+    /** [flies] for the grid's cell of [day], while it holds the keys ([cellDay]); nothing otherwise. */
+    @Composable
+    fun cell(day: OpenDayKey, key: DayFlightKey, fades: Boolean = false): Modifier =
+        if (day == cellDay) flies(key, fades) else Modifier
+}
+
 /** The page's saved state while a day covers it, under this key. */
 private const val MAIN_PAGE = "main"
 
 /**
  * The calendar page ([main]) and, over it, the open day ([day]), in one
- * window. [host] goes to [to]; [onLanded] runs once it settles on a day, and
- * [onBack] when the system back closes it (as the day's arrow does). The page
- * is disposed while a day covers it: its saveable state is kept, and its
- * scroll state is the caller's.
+ * window, each given its [DayFlights]. [host] goes to [to]; [onLanded] runs
+ * once it settles on a day, and [onBack] when the system back closes it (as
+ * the day's arrow does). The page is disposed while a day covers it: its
+ * saveable state is kept, and its scroll state is the caller's.
+ *
+ * [sheet]: the waiting sheet's slot over the page (unit D1 brings it into
+ * this window), in the same shared-transition scope; while it is up with
+ * [sheetDay], that day's cell holds no keys.
  */
 @Composable
 internal fun DayDestination(
@@ -160,8 +323,10 @@ internal fun DayDestination(
     onLanded: (DayStage.Day) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    main: @Composable () -> Unit,
-    day: @Composable (DayStage.Day) -> Unit,
+    sheetDay: OpenDayKey? = null,
+    sheet: @Composable SharedTransitionScope.() -> Unit = {},
+    main: @Composable (DayFlights) -> Unit,
+    day: @Composable (DayStage.Day, DayFlights) -> Unit,
 ) {
     val animate = animatorsEnabled()
     val landed by rememberUpdatedState(onLanded)
@@ -170,26 +335,44 @@ internal fun DayDestination(
     BackHandler(enabled = to is DayStage.Day, onBack = onBack)
     val transition = rememberTransition(host.state, label = "day")
     val saved = rememberSaveableStateHolder()
+    val density = LocalDensity.current
+    // Chosen once, as the move's target is set: the number's and the glyph's arc on the host's path.
+    val bounds = remember(host) {
+        BoundsTransform { initial, target -> (stageMotion(host.targetState).path ?: DayPath.OPEN).numberFlight.spec(initial, target) }
+    }
+    val cellDay = cellFlightDay(target = to, current = host.currentState, sheetDay = sheetDay)
     SharedTransitionLayout(modifier) {
         transition.AnimatedContent(
-            transitionSpec = {
-                // The day over the page, both ways.
-                ContentTransform(EnterTransition.None, ExitTransition.None, if (targetState is DayStage.Main) -1f else 1f, null)
-            },
+            transitionSpec = { stageTransform(targetState, animate, density) },
             contentKey = ::stageKey,
         ) { stage ->
+            val shared = this@SharedTransitionLayout
+            val flights = remember(this, cellDay, animate) { DayFlights(shared, this, bounds, animate, cellDay) }
             Box(
                 Modifier
                     .fillMaxSize()
                     .leaving(!takesTouches(stage, to)),
             ) {
                 when (stage) {
-                    DayStage.Main -> saved.SaveableStateProvider(MAIN_PAGE) { main() }
-                    is DayStage.Day -> day(stage)
+                    DayStage.Main -> saved.SaveableStateProvider(MAIN_PAGE) { main(flights) }
+                    is DayStage.Day -> day(stage, flights)
                 }
             }
         }
+        sheet()
     }
+}
+
+/** [stageMotion] as the AnimatedContent's transform: the day always over the page; cuts with «Quitar animaciones». */
+private fun stageTransform(to: DayStage, animate: Boolean, density: Density): ContentTransform {
+    val motion = stageMotion(to).takeIf { animate }
+    val rise = with(density) { (motion?.riseDp ?: 0f).dp.roundToPx() }
+    val enter = motion?.enter?.let { timing ->
+        val fade = fadeIn(timing.tween())
+        if (rise == 0) fade else fade + slideInVertically(timing.tween()) { rise }
+    } ?: EnterTransition.None
+    val exit = motion?.exit?.let { fadeOut(it.tween()) } ?: ExitTransition.None
+    return ContentTransform(enter, exit, if (to is DayStage.Main) -1f else 1f, null)
 }
 
 /** A stage on its way out: hidden from TalkBack, and every touch on it is spent before it reaches anything. */

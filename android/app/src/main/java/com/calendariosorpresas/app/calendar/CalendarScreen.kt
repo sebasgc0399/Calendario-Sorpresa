@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +30,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
@@ -100,13 +102,16 @@ import com.calendariosorpresas.app.surprises.hasPassed
 import com.calendariosorpresas.app.surprises.isClosedForFilling
 import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
 import com.calendariosorpresas.app.ui.almanac.DailyRitual
+import com.calendariosorpresas.app.ui.almanac.DayFlightKey
 import com.calendariosorpresas.app.ui.almanac.DebtCardKeeper
+import com.calendariosorpresas.app.ui.almanac.Haptic
 import com.calendariosorpresas.app.ui.almanac.LockGlyph
 import com.calendariosorpresas.app.ui.almanac.MarkIds
 import com.calendariosorpresas.app.ui.almanac.MarkInk
 import com.calendariosorpresas.app.ui.almanac.MarkQueue
 import com.calendariosorpresas.app.ui.almanac.MarkSurface
 import com.calendariosorpresas.app.ui.almanac.MotionClock
+import com.calendariosorpresas.app.ui.almanac.OpenedDays
 import com.calendariosorpresas.app.ui.almanac.PENCIL_READ_MS
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
 import com.calendariosorpresas.app.ui.almanac.PencilDraw
@@ -114,12 +119,15 @@ import com.calendariosorpresas.app.ui.almanac.PencilEasing
 import com.calendariosorpresas.app.ui.almanac.PencilMark
 import com.calendariosorpresas.app.ui.almanac.PencilSeen
 import com.calendariosorpresas.app.ui.almanac.PendingMark
+import com.calendariosorpresas.app.ui.almanac.PressVeilMotion
 import com.calendariosorpresas.app.ui.almanac.RitualSeen
 import com.calendariosorpresas.app.ui.almanac.RitualTiming
 import com.calendariosorpresas.app.ui.almanac.SheetCard
 import com.calendariosorpresas.app.ui.almanac.TornSheet
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
 import com.calendariosorpresas.app.ui.almanac.markInView
+import com.calendariosorpresas.app.ui.almanac.rememberHaptics
+import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
 import com.calendariosorpresas.app.ui.almanac.ritualPlan
 import com.calendariosorpresas.app.ui.almanac.ritualRuns
 import com.calendariosorpresas.app.ui.almanac.tearFor
@@ -339,6 +347,9 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val pencilSeen = remember { PencilSeen.of(context) }
     val ritualSeen = remember { RitualSeen.of(context) }
+    // Each day's first open, which lands with CONFIRM (abrir-dia O6).
+    val openedDays = remember { OpenedDays.of(context) }
+    val haptics = rememberHaptics()
     val calendarId = current?.calendar?.id
     val today = current?.calendar?.let { now.atZone(it.timeZone).toLocalDate() }
     val ritual = remember(user.uid, today) {
@@ -500,8 +511,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val showsCalendar = state is ScreenState.Ready && current != null
     val page = rememberScrollState()
 
-    // The page, under the day's host (DayDestination) below.
-    val mainPage: @Composable () -> Unit = {
+    // The page, under the day's host (DayDestination) below; its grid's cells fly with [flights].
+    val mainPage: @Composable (DayFlights) -> Unit = { flights ->
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
                 modifier = Modifier
@@ -565,6 +576,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                         CalendarInfo(current.calendar, isBuilder, countdownHidden, now, ritual, lastCount)
                         MonthLine(calendar = current.calendar)
                         val seen = seenDayIds
+                        val blockedByDebt: (CalendarDay) -> Boolean = { day ->
+                            debtBlocksDay(
+                                owesDebt,
+                                seenDayIds?.contains(day.id) == true,
+                                day.emptyAt,
+                                pastForBuilder = isBuilder && hasPassed(day.unlockAt, now),
+                            )
+                        }
                         CalendarGrid(
                             loaded = current,
                             isBuilder = isBuilder,
@@ -580,31 +599,27 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             unlockingDay = unlocking?.date?.takeIf { !ritual.unlocked },
                             fills = fillsShown(fills?.fills, isBuilder, openedDayIds),
                             fillsComplete = fills?.complete != false,
+                            opens = { day, locked -> dayTap(locked, blockedByDebt(day)) == DayTap.OPENS },
+                            flights = flights,
                             onDayClick = { day, locked ->
-                                val seenDay = seenDayIds?.contains(day.id) == true
-                                if (locked) {
-                                    val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
-                                    notice = "El día ${day.number} se abre el $opens."
-                                } else if (
-                                    debtBlocksDay(
-                                        owesDebt,
-                                        seenDay,
-                                        day.emptyAt,
-                                        pastForBuilder = isBuilder && hasPassed(day.unlockAt, now),
-                                    )
-                                ) {
+                                when (dayTap(locked, blockedByDebt(day))) {
+                                    DayTap.LOCKED -> {
+                                        val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
+                                        notice = "El día ${day.number} se abre el $opens."
+                                    }
                                     // "No puede armar ni abrir, hasta pagar": the why, instead of the editor,
                                     // the roulette or a surprise never opened.
-                                    notice = if (isBuilder) {
+                                    DayTap.BLOCKED -> notice = if (isBuilder) {
                                         // owesDebt comes from the ledger, so it is there.
                                         ledger?.let { buildBlockedNotice(it, user.uid) }
                                     } else {
                                         "El día ${day.number} está bloqueado por la deuda: se abre cuando tu pareja toque «Ya me pagó»."
                                     }
-                                } else {
-                                    notice = null
-                                    openSource = DaySource.GRID
-                                    openDayKey = encodeOpenDay(OpenDayKey(current.calendar.id, day.id, isBuilder))
+                                    DayTap.OPENS -> {
+                                        notice = null
+                                        openSource = DaySource.GRID
+                                        openDayKey = encodeOpenDay(OpenDayKey(current.calendar.id, day.id, isBuilder))
+                                    }
                                 }
                             },
                             modifier = Modifier.padding(top = if (isBuilder) 6.dp else 14.dp),
@@ -652,27 +667,44 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     }
     // The only call site of the full-screen day (T5's header, L54), the open one or one still
     // leaving, each found by its own key. A day that is gone shows nothing as it leaves.
-    val dayPage: @Composable (DayStage.Day) -> Unit = { stage ->
+    // Its number and type glyph fly from and to the grid's cell ([flights]).
+    val dayPage: @Composable (DayStage.Day, DayFlights) -> Unit = { stage, flights ->
         val key = stage.key
         daysByCalendar?.let { findOpenDay(key, it) }?.let { day ->
             val calendar = dayCalendars?.firstOrNull { it.calendar.id == key.calendarId }?.calendar
+            val dayToday = calendar?.let { now.atZone(it.timeZone).toLocalDate() }
+            val special = specialDayOn(day.date) != null
             // The type the grid already read for this day and role, so the header shows it
             // before the day's own read. The recipient's reading holds only opened days.
-            val knownType = loadedFills.of(FillSource(key.calendarId, key.isBuilder))?.fills?.get(day.id)?.type
+            val reading = loadedFills.of(FillSource(key.calendarId, key.isBuilder))
+            val knownType = reading?.fills?.get(day.id)?.type
+            // As the grid draws it: an outlined number («Por llenar», «Sorteado») fades into the
+            // header's solid ink (judge Q1); the recipient opens no outlined day.
+            val outlined = key.isBuilder && dayToday != null &&
+                dayLook(day, isBuilder = true, now, dayToday, special, fills = reading?.fills, fillsComplete = reading?.complete != false).outlined
             DayScreen(
                 calendarId = key.calendarId,
                 dayId = day.id,
                 dayNumber = day.number,
                 unlockAt = day.unlockAt,
                 isBuilder = key.isBuilder,
-                isSpecialDay = specialDayOn(day.date) != null,
+                isSpecialDay = special,
                 onBack = closeDay,
                 calendarTitle = calendar?.title ?: DEFAULT_TITLE,
                 date = day.date,
-                isToday = calendar?.let { day.date == now.atZone(it.timeZone).toLocalDate() } ?: false,
+                isToday = day.date == dayToday,
                 isEmptyDay = day.emptyAt != null,
                 knownType = knownType,
+                numberModifier = flights.flies(DayFlightKey.number(key.calendarId, day.date), fades = outlined),
+                glyphModifier = flights.flies(DayFlightKey.glyph(key.calendarId, day.date)),
             )
+        }
+    }
+    // The open day has landed (abrir-dia O6): the sheet's role switch, and the first open's CONFIRM.
+    val dayLanded: (DayStage.Day) -> Unit = { stage ->
+        switchRoleAfterCover()
+        daysByCalendar?.let { findOpenDay(stage.key, it) }?.let { day ->
+            if (landingConfirms(stage, day.date, user.uid, openedDays)) haptics.perform(Haptic.CONFIRM)
         }
     }
 
@@ -683,7 +715,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         DayDestination(
             host = dayHost,
             to = dayStageFor(openKey?.takeIf { openDay != null }, openSource),
-            onLanded = { switchRoleAfterCover() },
+            onLanded = dayLanded,
             onBack = closeDay,
             modifier = modifier.fillMaxSize(),
             main = mainPage,
@@ -1616,7 +1648,8 @@ private fun Notice(message: String) {
  * the page around it scrolls. [blocked]: the days the debt keeps closed.
  * [inkFor]: how each pencil mark draws on; null draws it whole. [unlockingDay]:
  * today while the [ritual] unlocks it. [fills]: the days' surprises, null while
- * they load (see [dayLook]).
+ * they load (see [dayLook]). [opens]: whether a tap opens the day (its press
+ * gives haptics); [flights]: the day's flight keys for the cell that holds them.
  */
 @Composable
 private fun CalendarGrid(
@@ -1631,6 +1664,8 @@ private fun CalendarGrid(
     unlockingDay: LocalDate? = null,
     fills: Map<String, DayFill>? = null,
     fillsComplete: Boolean = true,
+    opens: (day: CalendarDay, locked: Boolean) -> Boolean = { _, locked -> !locked },
+    flights: DayFlights? = null,
 ) {
     val calendar = loaded.calendar
     val today = now.atZone(calendar.timeZone).toLocalDate()
@@ -1655,6 +1690,7 @@ private fun CalendarGrid(
                                 val special = specialDayOn(day.date)
                                 val look = dayLook(day, isBuilder, now, today, special != null, blocked(day), fills, fillsComplete)
                                 val unlock = ritual?.takeIf { day.date == unlockingDay }
+                                val cellDay = OpenDayKey(calendar.id, day.id, isBuilder)
                                 DayCell(
                                     day = day,
                                     look = look,
@@ -1665,6 +1701,11 @@ private fun CalendarGrid(
                                     onClick = { onDayClick(day, locked) },
                                     ink = look.overlay?.let { inkFor(day, it) },
                                     unlock = unlock?.let { it to lookBeforeOpening(day, isBuilder, special != null, fills) },
+                                    opens = opens(day, locked),
+                                    // An outlined number fades into the header's solid ink (judge Q1).
+                                    numberFlight = flights?.cell(cellDay, DayFlightKey.number(calendar.id, day.date), fades = look.outlined)
+                                        ?: Modifier,
+                                    glyphFlight = flights?.cell(cellDay, DayFlightKey.glyph(calendar.id, day.date)) ?: Modifier,
                                 )
                             }
                         }
@@ -1709,6 +1750,12 @@ private fun WeekdayHeader() {
  * under its number what [underNumber] puts there. While the ritual [unlock]s
  * it, it starts from its look before opening: the lock fades (U1) as the
  * number fills and drops into its place (U2).
+ *
+ * A press (abrir-dia O1-O2) shows the batch's veil and scales the content to
+ * 0.95, held while the finger stays; a day that [opens] gives `VIRTUAL_KEY`
+ * on the touch-down and `VIRTUAL_KEY_RELEASE` at the lift. [numberFlight] and
+ * [glyphFlight] go on its number and its type glyph, the open's shared
+ * elements.
  */
 @Composable
 private fun DayCell(
@@ -1721,6 +1768,9 @@ private fun DayCell(
     onClick: () -> Unit,
     ink: MarkInk?,
     unlock: Pair<DailyRitual, DayLook>?,
+    opens: Boolean = !locked,
+    numberFlight: Modifier = Modifier,
+    glyphFlight: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
@@ -1742,27 +1792,47 @@ private fun DayCell(
         drawStyle = if (outlined) outline else null,
     )
     val progress: (Int) -> Float = ink?.let { { stroke -> it.progress(stroke) } } ?: { 1f }
+    val press = remember { MutableInteractionSource() }
+    val pressScale = remember { Animatable(1f) }
+    val haptics = rememberHaptics()
+    val opensNow by rememberUpdatedState(opens)
+    LaunchedEffect(press) {
+        press.interactions.collect { interaction ->
+            cellPressHaptic(interaction, opensNow)?.let(haptics::perform)
+            cellPress(interaction)?.let { step -> launch { pressScale.animateTo(step.scale, step.spec()) } }
+        }
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
             // As the baseline's tiles: no role, so a screen reader says the day without «botón»,
             // and a touch target at least 48 dp wide, past the 45.7 dp a 360 dp phone gives a cell.
-            .clickable(onClick = onClick)
+            // The press is the batch's veil, a 48 dp ink disc behind the number (abrir-dia O1).
+            .clickable(
+                interactionSource = press,
+                indication = rememberPressVeil(CircleShape, PressVeilMotion.DISC),
+                onClick = onClick,
+            )
             .semantics { contentDescription = description }
             .minimumInteractiveComponentSize()
             .then(if (look.tinted) Modifier.background(colors.primary.copy(alpha = 0.07f)) else Modifier),
     ) {
+        // The number and the pencil circle scale together, pivot at the cell's centre (both are centred in it).
+        val pressed = Modifier.graphicsLayer {
+            scaleX = pressScale.value
+            scaleY = pressScale.value
+        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.clearAndSetSemantics {},
+            modifier = pressed.clearAndSetSemantics {},
         ) {
             if (unlock == null && isBuilder) {
                 // A day waits faint for its fill, a special day in its gold (L55), then
                 // fades into its state (L41).
                 val reveal = rememberFillReveal(waiting = look.tone.faint)
-                Box(contentAlignment = Alignment.Center) {
+                Box(contentAlignment = Alignment.Center, modifier = numberFlight) {
                     Text(
                         text = "${day.number}",
                         style = numberStyle(outlined = false),
@@ -1776,17 +1846,23 @@ private fun DayCell(
                         modifier = Modifier.graphicsLayer { alpha = reveal.value },
                     )
                 }
-                UnderRoom(look, tone, isBuilder = true, modifier = Modifier.graphicsLayer { alpha = reveal.value })
+                UnderRoom(
+                    look,
+                    tone,
+                    isBuilder = true,
+                    modifier = Modifier.graphicsLayer { alpha = reveal.value },
+                    glyphFlight = glyphFlight,
+                )
             } else if (unlock == null) {
-                Text(text = "${day.number}", style = numberStyle(look.outlined), color = tone)
-                UnderRoom(look, tone, isBuilder = false)
+                Text(text = "${day.number}", style = numberStyle(look.outlined), color = tone, modifier = numberFlight)
+                UnderRoom(look, tone, isBuilder = false, glyphFlight = glyphFlight)
             } else {
                 // The look before opening, laid out with its lock: the number sits half the
                 // lock's row higher, and drops into its place as it fills.
                 val (ritual, before) = unlock
                 val beforeTone = toneOf(before.tone)
                 val rise = if (before.lock) RitualTiming.LOCKED_RISE_DP.dp else 0.dp
-                Box(modifier = Modifier.graphicsLayer { translationY = rise.toPx() * ritual.solid.value }) {
+                Box(modifier = numberFlight.graphicsLayer { translationY = rise.toPx() * ritual.solid.value }) {
                     Text(
                         text = "${day.number}",
                         style = numberStyle(before.outlined),
@@ -1811,7 +1887,7 @@ private fun DayCell(
                     )
                 } else {
                     // The builder's grid: a day keeps its fill state as it opens.
-                    UnderRoom(look, tone, isBuilder)
+                    UnderRoom(look, tone, isBuilder, glyphFlight = glyphFlight)
                 }
             }
         }
@@ -1823,6 +1899,7 @@ private fun DayCell(
                 progress = progress,
                 modifier = Modifier
                     .matchParentSize()
+                    .then(pressed)
                     .markInView(ink)
                     .padding(horizontal = 5.dp, vertical = 3.dp),
             )
@@ -1833,6 +1910,7 @@ private fun DayCell(
                 progress = progress,
                 modifier = Modifier
                     .matchParentSize()
+                    .then(pressed)
                     .markInView(ink)
                     .padding(horizontal = 11.dp, vertical = 9.dp),
             )
@@ -1870,25 +1948,33 @@ private fun rememberFillReveal(waiting: Boolean): Animatable<Float, AnimationVec
 
 /**
  * The room under a day's number ([underNumberDp]) with what [underNumber] puts
- * there at its top ([UnderMark]); nothing when it has no room.
+ * there at its top ([UnderMark]); nothing when it has no room. [glyphFlight]
+ * goes on the type's glyph.
  */
 @Composable
-private fun UnderRoom(look: DayLook, tone: Color, isBuilder: Boolean, modifier: Modifier = Modifier) {
+private fun UnderRoom(
+    look: DayLook,
+    tone: Color,
+    isBuilder: Boolean,
+    modifier: Modifier = Modifier,
+    glyphFlight: Modifier = Modifier,
+) {
     val room = underNumberDp(look, isBuilder)
     if (room > 0f) {
         Box(contentAlignment = Alignment.TopCenter, modifier = modifier.height(room.dp)) {
-            UnderMark(look, tone)
+            UnderMark(look, tone, glyphFlight)
         }
     }
 }
 
 /**
  * What sits under a day's number ([underNumber]): the lock in the number's
- * [tone]; the type's glyph in primary, muted on a drawn day (board Cal-Armo);
+ * [tone]; the type's glyph in primary, muted on a drawn day (board Cal-Armo),
+ * a seen day's second shared element ([glyphFlight], abrir-dia "A seen day");
  * its room while it loads; or «Por llenar»'s dashed line in the number's [tone].
  */
 @Composable
-private fun UnderMark(look: DayLook, tone: Color) {
+private fun UnderMark(look: DayLook, tone: Color, glyphFlight: Modifier = Modifier) {
     when (underNumber(look)) {
         UnderNumber.NONE -> Unit
         UnderNumber.LOCK -> Icon(imageVector = LockGlyph, contentDescription = null, tint = tone, modifier = Modifier.size(9.dp))
@@ -1897,7 +1983,7 @@ private fun UnderMark(look: DayLook, tone: Color) {
                 painter = painterResource(type.glyph),
                 contentDescription = null,
                 tint = if (look.fill == FillState.DRAWN) LocalPalette.current.muted else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(DayGlyphSize),
+                modifier = glyphFlight.size(DayGlyphSize),
             )
         }
         UnderNumber.GLYPH_ROOM -> Spacer(Modifier.size(DayGlyphSize))
