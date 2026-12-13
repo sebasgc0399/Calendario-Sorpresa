@@ -543,16 +543,16 @@ brackets. She can change any of them later.
 
 | ID | S# | Unit | Route | Status | Commit |
 |---|---|---|---|---|---|
-| T1 | S1 | U1 data: U1.1–U1.5 and L115's addition 1 (the shared read: the sheet hands over its read; the read starts at the touch-down, including the deferred tap; the cache for revisits; BuilderDay's parallel reads; the conversation doesn't wait on markSeen except the send gate) | writer A (feat/ux-open) | written, verifying | fc1809c |
-| T2 | S1 | U1 motion: U1.6–U1.12 per abrir-dia §4 W0–W6 (skeleton, breath, the 8 s timeout and «Reintentar», CONFIRM and `opened` at "content in", the sheet path max(R+462, t_ready+200), TalkBack, «Quitar animaciones») | writer A after T1 (feat/ux-open) | written, verifying | 7dfb9cf |
+| T1 | S1 | U1 data: U1.1–U1.5 and L115's addition 1 (the shared read: the sheet hands over its read; the read starts at the touch-down, including the deferred tap; the cache for revisits; BuilderDay's parallel reads; the conversation doesn't wait on markSeen except the send gate) | writer A (feat/ux-open) | done (L21) | fc1809c, 548efbb, merged f113c73 |
+| T2 | S1 | U1 motion: U1.6–U1.12 per abrir-dia §4 W0–W6 (skeleton, breath, the 8 s timeout and «Reintentar», CONFIRM and `opened` at "content in", the sheet path max(R+462, t_ready+200), TalkBack, «Quitar animaciones») | writer A after T1 (feat/ux-open) | done (L21) | 7dfb9cf, 548efbb, 1bbf691, merged f113c73 |
 | T3 | S2, S3, S5 | U2 data: birthdays per member, U2.6 anniversaries, the month rule (one calendar per builder per month, deterministic id, existence by get, eager creation 12 months ahead), specialDayOn and the countdown read the stored dates, 29 Feb on 28 Feb | writer B | done (L12) | 273fecb, ca97928 (feat/ux-data), merged 0cc10a4 |
 | T4 | S2, S3 | U2 picker: selector-cumple SPEC; the «Tu cumpleaños» and anniversary rows in «Tu cuenta» | writer C | done (L9) | 208469f..d02b392 (feat/ux-picker), merged 31483cb |
 | T4b | S2, S3 | U2.5/U2.6 in «Tu cuenta»: the date rows before «Avisos» (A19, the T40 icon), the «Tu cumpleaños» and «Aniversario» pages with the picker, «Agregar aniversario», «Quitar» | writer E (feat/ux-account) | done (L14) | c47794f, merged 634a101 |
 | T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | done (L12) | 7f460f2, 73c15e6 (feat/ux-data), merged 0cc10a4 |
-| T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | writer F (feat/ux-pair) | written, verifying | 17c1d2c, b4754da, 5b7e329 |
-| T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | writer F with T6 | written, verifying | b8f24a6 |
+| T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | writer F (feat/ux-pair) | correcting (L22) | 17c1d2c, b4754da, 5b7e329 |
+| T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | writer F with T6 | correcting (L22) | b8f24a6 |
 | T8 | S6 | U4 engine: SoundPool, the switch, the tick, the tear, the result (the five OGGs into res/raw) | writer D | done (L5) | d0a5290, 42ddbed, 28c2422 (feat/ux-sounds) |
-| T9 | S6 | U4 tail: the reveal with T2's CONFIRM, the pairing chime with T6's P5 | after T2 and T6 | open | — |
+| T9 | S6 | U4 tail: the reveal with T2's CONFIRM, the pairing chime with T6's P5 | inline (parent), after T2 and T6 | reveal done (L21), chime open | 94ed88d |
 
 ## Log
 
@@ -918,3 +918,28 @@ brackets. She can change any of them later.
     - The joiner enters P5 from P4 after «Unirme» through the fade-through (out 90 ACC, in 210 DEC from +90).
     - On that phone, t0 is P5 at rest with their sheet dashed, and there is no J1.
   - **Where this goes:** writer F's correction batch, with L17's texts and L18's timeline.
+- **L21** (2026-12-12) Writer A's scoped recheck on 548efbb. T1 and T2 are done and merged into `feat/ux-app` as f113c73. The seam run there gives 873 tests and 0 failures.
+  - **Fixed:** B1 and advisories 1, 2b, 6 and 7. CONFIRM can't fire twice, because `markOpened` holds it to one per first open. Neither of the writer's two extra changes alters existing behaviour.
+  - **New blocker B2, caused by advisory 1's fix.** On a first open from the grid of a day with no type, the held line went `Pending` → `None` when the read landed. The row collapsed and the caps line dropped about 24 dp.
+    - The correction bounds give a new finding no second batch. The jump is cosmetic and contradicts U1.8, so I fixed it inline: 1bbf691 `fix(day): keep the held type row when the read finds no type`.
+    - Once held, the row stays for the rest of the open. A day the grid already shows as left empty (`knownEmpty`) never holds it. The feature-end verifier covers it.
+  - **New advisories, accepted.** Both matter mostly offline.
+    1. A cancelled tap's read that came back without its mark is kept for 30 s and served to the next open as the error row.
+    2. A revisit of a day last read without its mark can start on that error row while the refresh is in flight.
+  - **T9, reveal half:** 94ed88d `feat(sound): play the reveal note with the first open's CONFIRM`. `cueFirstOpen` in DayDestination.kt runs CONFIRM and then `AppSound.REVEAL` on the open that `landingConfirms`. A later open and the builder's day are silent. The run gives 875 tests and 0 failures. RED and GREEN are in `scratchpad/t9/`.
+  - **Front D:** writer G's verifier found no blockers on 8b193ba (643/0). The parent merged it to main as b0705dd. Its four advisories and phone checks 1–10 join the batched pass.
+- **L22** (2026-12-12) Writer F's verifier on 0cc10a4..b8f24a6 found one blocker; every other item is MET.
+  - **B1.** P3 refuses the app's own share message: `codeFieldText` returns `¿ARMAMOS`.
+  - **The correction batch sent to writer F:**
+    - B1, also accepting `-` as a separator;
+    - L17's texts 87–90;
+    - P5's motion per L18 and L20, with one named J4 point for T9's chime;
+    - holding back and new-link intake while «Unirme» is in flight (advisory 1);
+    - restoring P2 from the cache when offline (advisory 7, a changed behaviour);
+    - saving the page and code across a rotation if it stays small (advisory 6).
+  - **Kept for the phone pass:**
+    - the strict `java.net.URI` query parsing;
+    - no visual cue while P3 checks or P4 joins;
+    - `singleTop` with a sender that starts without NEW_TASK;
+    - QR legibility;
+    - departures 4 and 7 against the boards.
