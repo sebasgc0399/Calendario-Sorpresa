@@ -328,6 +328,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // ([fillReads]): they may have just opened one.
     val ledgerWatch = rememberLedgerWatch(user.uid, reloads)
     val ledger = ledgerWatch.ledger
+    // The couple's birthdays and anniversaries mark the special days (U2.2), from the ledger's listener.
+    val coupleDates = ledger?.dates ?: CoupleDates.NONE
     val owesDebt = ledger?.owes(user.uid) == true
     // No countdown while either member owes, so no sheet tears while it is hidden.
     val countdownHidden = coupleOwes(ledger, user.uid)
@@ -574,7 +576,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     }
 
     if (albumShown) {
-        AlbumScreen(entries = album, now = now, owesDebt = owesDebt, onClose = { albumOpen = false }, modifier = modifier)
+        AlbumScreen(entries = album, now = now, owesDebt = owesDebt, dates = coupleDates, onClose = { albumOpen = false }, modifier = modifier)
         return
     }
 
@@ -635,7 +637,6 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                         // The only call site of pairing: once paired, reload to create and show the calendars.
                         CoupleSetup(
                             user = user,
-                            birthdays = BIRTHDAYS,
                             onPaired = {
                                 state = ScreenState.Loading
                                 reloads++
@@ -682,6 +683,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             loaded = current,
                             isBuilder = isBuilder,
                             now = now,
+                            dates = coupleDates,
                             blocked = { day -> gridBlocked(owesDebt, seen, day) },
                             inkFor = { day, overlay ->
                                 when (overlay) {
@@ -777,7 +779,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         daysByCalendar?.let { findOpenDay(key, it) }?.let { day ->
             val calendar = dayCalendars?.firstOrNull { it.calendar.id == key.calendarId }?.calendar
             val dayToday = calendar?.let { now.atZone(it.timeZone).toLocalDate() }
-            val special = specialDayOn(day.date) != null
+            val special = specialDayOn(day.date, coupleDates) != null
             // The type the grid already read for this day and role, so the header shows it
             // before the day's own read. The recipient's reading holds only opened days.
             val reading = loadedFills.of(FillSource(key.calendarId, key.isBuilder))
@@ -827,7 +829,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             WaitingSurpriseSheet(
                 waiting = shown,
                 calendarTitle = opening.calendar.title,
-                special = specialDayOn(date) != null,
+                special = specialDayOn(date, coupleDates) != null,
                 // The short variant (sorpresa §3): this device has seen the sheet's entry that day.
                 avisoSeen = openedDays.isAvisoSeen(user.uid, calendarId, date),
                 onAvisoSeen = { openedDays.markAvisoSeen(user.uid, calendarId, date) },
@@ -1885,6 +1887,7 @@ private fun CalendarGrid(
     loaded: LoadedCalendar,
     isBuilder: Boolean,
     now: Instant,
+    dates: CoupleDates,
     onDayClick: (day: CalendarDay, locked: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     blocked: (CalendarDay) -> Boolean = { false },
@@ -1917,7 +1920,7 @@ private fun CalendarGrid(
                             if (day != null) {
                                 // This check only drives the UI; the real lock lives in firestore.rules.
                                 val locked = !isBuilder && day.unlockAt.isAfter(now)
-                                val special = specialDayOn(day.date)
+                                val special = specialDayOn(day.date, dates)
                                 val look = dayLook(day, isBuilder, now, today, special != null, blocked(day), fills, fillsComplete)
                                 val unlock = ritual?.takeIf { day.date == unlockingDay }
                                 val cellDay = OpenDayKey(calendar.id, day.id, isBuilder)

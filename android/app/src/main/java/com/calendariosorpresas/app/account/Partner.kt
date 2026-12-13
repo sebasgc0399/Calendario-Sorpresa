@@ -1,29 +1,22 @@
 package com.calendariosorpresas.app.account
 
 import android.util.Log
+import com.calendariosorpresas.app.couple.coupleFrom
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
-import java.util.Locale
 
 private const val TAG = "AccountPartner"
 
 /**
- * The partner's email on the couple's document: of its [inviterEmail] and
- * [invitedEmail] (stored in lowercase), the one that is not [myEmail]; null
- * when [myEmail] is neither or the other one is missing.
+ * The partner's email for «Tu cuenta»'s «Tu pareja: …» line: the couple's
+ * `memberEmails` entry that is not [myUid]'s (each member writes only their
+ * own, 3ca0f7a). Null before the partner joins, so the line does not show:
+ * it is how the inviter sees who joined (U3.9).
  */
-internal fun partnerEmailOf(myEmail: String?, inviterEmail: String?, invitedEmail: String?): String? {
-    val me = myEmail?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return null
-    fun isMe(email: String?) = email?.trim()?.lowercase(Locale.ROOT) == me
-    val partner = when {
-        isMe(inviterEmail) -> invitedEmail
-        isMe(invitedEmail) -> inviterEmail
-        else -> null
-    }
-    return partner?.trim()?.takeIf { it.isNotEmpty() }
-}
+internal fun partnerEmailOf(memberEmails: Map<String, String>, myUid: String): String? =
+    memberEmails.entries.firstOrNull { it.key != myUid }?.value?.trim()?.takeIf { it.isNotEmpty() }
 
 /**
  * Reads the partner's email from `couples/{coupleId}`, which both members may
@@ -31,9 +24,9 @@ internal fun partnerEmailOf(myEmail: String?, inviterEmail: String?, invitedEmai
  * phone, where the ledger's listener keeps the couple. Null when the read
  * fails (with the cache, when the couple is not there yet).
  */
-internal suspend fun loadPartnerEmail(coupleId: String, myEmail: String?, source: Source = Source.DEFAULT): String? = try {
-    val couple = FirebaseFirestore.getInstance().collection("couples").document(coupleId).get(source).await()
-    partnerEmailOf(myEmail, couple.getString("inviterEmail"), couple.getString("invitedEmail"))
+internal suspend fun loadPartnerEmail(coupleId: String, myUid: String, source: Source = Source.DEFAULT): String? = try {
+    val doc = FirebaseFirestore.getInstance().collection("couples").document(coupleId).get(source).await()
+    doc.data?.let { coupleFrom(doc.id, it) }?.let { partnerEmailOf(it.memberEmails, myUid) }
 } catch (e: FirebaseFirestoreException) {
     if (source == Source.CACHE) {
         Log.d(TAG, "The partner's email is not on the phone yet", e)

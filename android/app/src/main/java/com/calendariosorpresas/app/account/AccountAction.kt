@@ -99,10 +99,10 @@ fun AccountAction(
     val coupleId = ledger?.coupleId
     var partnerEmail by remember(coupleId) { mutableStateOf<String?>(null) }
     LaunchedEffect(coupleId) {
-        if (coupleId != null) loadPartnerEmail(coupleId, user.email, Source.CACHE)?.let { partnerEmail = it }
+        if (coupleId != null) loadPartnerEmail(coupleId, user.uid, Source.CACHE)?.let { partnerEmail = it }
     }
     LaunchedEffect(coupleId, open) {
-        if (coupleId != null && open) loadPartnerEmail(coupleId, user.email)?.let { partnerEmail = it }
+        if (coupleId != null && open) loadPartnerEmail(coupleId, user.uid)?.let { partnerEmail = it }
     }
     val ledgerLine = ledgerSummary(ledger, user.uid)
 

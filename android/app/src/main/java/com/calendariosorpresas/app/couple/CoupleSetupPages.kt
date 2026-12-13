@@ -43,12 +43,14 @@ import java.time.MonthDay
 /**
  * The two birthday pages over the waiting and invitation screens (boards
  * Entrar-Espera and Entrar-Invitacion), [pages] as [pairingPages] orders them.
- * While [partnerJoined] is false the second one is still a dashed outline.
+ * While [partnerJoined] is false the second one is still a dashed outline; a
+ * page whose birthday is unknown is a dashed outline with no date.
  * A drawing only: the title under it says who is invited.
  */
 @Composable
-internal fun PairingPages(pages: List<MonthDay>, partnerJoined: Boolean, modifier: Modifier = Modifier) {
+internal fun PairingPages(pages: List<MonthDay?>, partnerJoined: Boolean, modifier: Modifier = Modifier) {
     if (pages.size < 2) return
+    val (first, second) = pages
     Box(
         contentAlignment = Alignment.TopCenter,
         modifier = modifier
@@ -62,12 +64,16 @@ internal fun PairingPages(pages: List<MonthDay>, partnerJoined: Boolean, modifie
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min),
         ) {
-            PairPage(pages[0], Modifier.weight(1f).rotate(-2f))
-            if (partnerJoined) {
-                PairPage(pages[1], Modifier.weight(1f).rotate(2f))
+            if (first != null) {
+                PairPage(first, Modifier.weight(1f).rotate(-2f))
+            } else {
+                BlankPage(null, Modifier.weight(1f).fillMaxHeight().rotate(-2f).alpha(0.85f))
+            }
+            if (partnerJoined && second != null) {
+                PairPage(second, Modifier.weight(1f).rotate(2f))
             } else {
                 BlankPage(
-                    pages[1],
+                    second,
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -91,9 +97,9 @@ private fun PairPage(day: MonthDay, modifier: Modifier) {
     )
 }
 
-/** The partner's page before they join: a dashed outline with the number outlined. */
+/** The partner's page before they join: a dashed outline with the number outlined, or empty with no [day]. */
 @Composable
-private fun BlankPage(day: MonthDay, modifier: Modifier) {
+private fun BlankPage(day: MonthDay?, modifier: Modifier) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val outline = with(LocalDensity.current) { 1.5.dp.toPx() }
     Column(
@@ -113,16 +119,18 @@ private fun BlankPage(day: MonthDay, modifier: Modifier) {
             )
         },
     ) {
-        Text(
-            text = pageMonth(day),
-            style = MaterialTheme.typography.labelSmall.drawn(10.dp, letterSpacing = 2.5.dp),
-            color = muted.copy(alpha = 0.7f),
-        )
-        Text(
-            text = day.dayOfMonth.toString(),
-            style = MaterialTheme.typography.displayLarge.drawn(78.dp).copy(drawStyle = Stroke(width = outline)),
-            color = muted.copy(alpha = 0.6f),
-        )
+        if (day != null) {
+            Text(
+                text = pageMonth(day),
+                style = MaterialTheme.typography.labelSmall.drawn(10.dp, letterSpacing = 2.5.dp),
+                color = muted.copy(alpha = 0.7f),
+            )
+            Text(
+                text = day.dayOfMonth.toString(),
+                style = MaterialTheme.typography.displayLarge.drawn(78.dp).copy(drawStyle = Stroke(width = outline)),
+                color = muted.copy(alpha = 0.6f),
+            )
+        }
     }
 }
 

@@ -18,13 +18,15 @@ class AccountTextTest {
     }
 
     @Test
-    fun `the partner is the couple's other email, whoever invited`() {
-        assertEquals("valen.r@gmail.com", partnerEmailOf("andres.p@gmail.com", "andres.p@gmail.com", "valen.r@gmail.com"))
-        // The invited email is stored in lowercase; the signed-in one may not be.
-        assertEquals("andres.p@gmail.com", partnerEmailOf("Valen.R@gmail.com", "andres.p@gmail.com", "valen.r@gmail.com"))
-        assertNull(partnerEmailOf("otra@gmail.com", "andres.p@gmail.com", "valen.r@gmail.com"))
-        assertNull(partnerEmailOf(null, "andres.p@gmail.com", "valen.r@gmail.com"))
-        assertNull(partnerEmailOf("andres.p@gmail.com", "andres.p@gmail.com", null))
+    fun `the partner is the other member's own email entry`() {
+        // L8: memberEmails replaces inviterEmail and invitedEmail (answer 75 A, U3.9).
+        val emails = mapOf("dev" to "andres.p@gmail.com", "partner" to "valen.r@gmail.com")
+        assertEquals("valen.r@gmail.com", partnerEmailOf(emails, myUid = "dev"))
+        assertEquals("andres.p@gmail.com", partnerEmailOf(emails, myUid = "partner"))
+        // Before the partner joins, there is no line to show.
+        assertNull(partnerEmailOf(mapOf("dev" to "andres.p@gmail.com"), myUid = "dev"))
+        assertNull(partnerEmailOf(emptyMap(), myUid = "dev"))
+        assertNull(partnerEmailOf(mapOf("dev" to "andres.p@gmail.com", "partner" to " "), myUid = "dev"))
     }
 
     @Test
