@@ -290,10 +290,12 @@ brackets. She can change any of them later.
   aniversario?», «Tu pareja también deja de verlo.» (anniversaries are shared),
   buttons «Quitar» and «Cancelar».
 - **97** [the question before removing a photo]: «¿Quitar esta foto?», buttons
-  «Quitar» and «Cancelar»; TalkBack reads each ✕ as «Quitar la foto 2 de 3».
+  «Quitar» and «Cancelar». Its TalkBack label for each ✕, «Quitar la foto 2 de
+  3», is unused: the user left TalkBack out on 2026-12-13.
 - **98** [the action on a locked or still-preparing day]: «Volver al
   calendario».
-- **99** [TalkBack's action on an idea row]: «Usar esta idea».
+- **99** [TalkBack's action on an idea row]: «Usar esta idea». Unused: the user
+  left TalkBack out on 2026-12-13.
 - **100** [«¡Girar!» while it works, if the code has no such label yet]:
   «Girando…».
 
