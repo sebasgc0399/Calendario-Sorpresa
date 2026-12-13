@@ -636,3 +636,14 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - Full run: 595 tests, 0 failures; `assembleDebug` OK.
   - An advisory fix, so no recheck; it merges into this branch once D1's correction batch finishes in this tree.
   - Risk: item 4 (the order of back gestures; unit tests cover it through `followBack`, the screen's wiring is for the phone).
+- **L106** (2026-12-12) D1's correction batch, one commit per item, in this tree:
+  - 848c199 (B1) `fix(app): put the waiting sheet away once its day opens`. The pure rule `opensFoundDay(open, sheetCalendarId, found)` (`CalendarScreen.kt:829`): when the open day is the found day, for the recipient, on its calendar, `waiting.dismissed = true` (:528), as «Más tarde». This covers every source that sets `openDayKey`. RED: 7 unresolved; GREEN: `WaitingSheetPageTest` 3/3.
+  - 786ab0c (B2) `fix(app): darken the page under the waiting sheet on dark palettes`. `sheetScrim(isDark, ink)` (`WaitingSurprise.kt:296`): `onBackground` on a light palette, black on a dark one, at 0.52. `accountScrim` is untouched. RED: 2 unresolved; GREEN: 6/6.
+  - bc68fef (A1) `fix(app): keep the back while the waiting sheet leaves`. `sheetBack(risen, leaving)` (:262, :274): the handler stays enabled through the exit and consumes the back. RED: 8 unresolved; GREEN: 7/7.
+  - 6c6e89b (A2) `fix(app): take the pad's type only for a day opened from the sheet`. `sheetDayType(key, source, …)` (`CalendarScreen.kt:839`) needs `DaySource.SHEET`. RED: 16 errors against the old signature; GREEN: 3/3.
+  - Full run: 590 tests, 0 failures; `assembleDebug` OK.
+  - The writer's notes:
+    - A dismissal hides the sheet for that calendar for the session, so a second unseen day gets no sheet either, as the old modal's scrim tap did.
+    - A gap is left in B1: a search still running at the grid open and finishing after the back could raise the sheet for the day just read. With the recheck.
+  - Merged `feat/almanaque-t5c2` (C2 with its A1 fix): 84f794f, clean.
+  - The seam check (the full run on the merge) and the recheck limited to B1 and B2 are running.
