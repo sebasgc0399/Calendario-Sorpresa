@@ -7,20 +7,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,11 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -50,9 +42,13 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calendariosorpresas.app.account.AlmanacButton
 import com.calendariosorpresas.app.account.PaperDialog
-import com.calendariosorpresas.app.account.PlainButton
+import com.calendariosorpresas.app.surprises.EditorStatus
+import com.calendariosorpresas.app.surprises.StatusPlacement
+import com.calendariosorpresas.app.ui.PrimaryButton
+import com.calendariosorpresas.app.ui.RETRY_TEXT
+import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.almanac.MarkInk
 import com.calendariosorpresas.app.ui.almanac.NotebookCard
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
@@ -145,6 +141,9 @@ class PaidFlow {
 
     /** Whether «Ya me pagó» takes a tap: not while the last confirmation is being written. */
     val canAsk: Boolean get() = !clearing
+
+    /** Whether the failure's line offers «Reintentar», which writes again: from a failed write until the next starts. */
+    val canRetry: Boolean get() = failure != null && !clearing
 
     fun ask() {
         confirming = true
@@ -309,35 +308,46 @@ fun CreditCard(
     val owed = ledger.owes(partnerUid)
     val amount = ledger.amountOwedBy(partnerUid)
 
+    val clear: () -> Unit = { paid.confirm(scope) { clearDebtOf(ledger.coupleId, partnerUid) } }
     if (owed || paid.failure != null) {
-        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(modifier = modifier.fillMaxWidth()) {
             if (owed) {
                 CreditBanner(
                     amount = amount,
                     tally = xTally(mine = ledger.xCount(uid), theirs = ledger.xCount(partnerUid)),
                     marks = debtCardMarks(ledger.xCount(partnerUid)),
-                    canPay = paid.canAsk,
+                    paying = !paid.canAsk,
                     onPaid = paid::ask,
                 )
             }
             paid.failure?.let { message ->
-                Text(
+                // The status line under «Ya me pagó» (UX F5), or alone once the card has left,
+                // and «Reintentar», which writes the payment again.
+                EditorStatus(
                     text = message,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    failed = true,
+                    placement = if (owed) StatusPlacement.UNDER_CONTROL else null,
                 )
+                if (paid.canRetry) {
+                    SecondaryButton(
+                        text = RETRY_TEXT,
+                        onClick = clear,
+                        compact = true,
+                        modifier = Modifier.padding(top = Spacing.TextToControl),
+                    )
+                }
             }
         }
     }
 
     if (paid.confirming) {
-        PaperDialog(title = PAID_TITLE, text = paidQuestionText(amount), onDismissRequest = paid::cancel) {
-            AlmanacButton(
-                text = "Sí, ya me pagó",
-                onClick = { paid.confirm(scope) { clearDebtOf(ledger.coupleId, partnerUid) } },
-            )
-            PlainButton("Cancelar", onClick = paid::cancel)
-        }
+        PaperDialog(
+            title = PAID_TITLE,
+            text = paidQuestionText(amount),
+            confirmText = "Sí, ya me pagó",
+            onConfirm = clear,
+            onDismissRequest = paid::cancel,
+        )
     }
 }
 
@@ -474,7 +484,7 @@ private fun DebtBanner(
                 text = "No puedes armar ni abrir días hasta que tu pareja toque «Ya me pagó».",
                 style = AlmanacType.notebookLine,
             )
-            Text(text = DEBT_WHILE_OWING, style = AlmanacType.notebookLine.copy(fontSize = 12.sp), color = palette.muted)
+            Text(text = DEBT_WHILE_OWING, style = notebookSmall(), color = palette.muted)
         }
         NotebookTape()
     }
@@ -497,11 +507,11 @@ internal fun BoxScope.NotebookTape() {
 /**
  * "Tu pareja te debe" on a notebook page taped a little askew (board
  * Cuenta-Cobro): the [amount] large, the partner's X up to the third
- * ([marks]), whole, beside it, the [tally] of both X and «Ya me pagó», held
- * while a payment is being written ([canPay]).
+ * ([marks]), whole, beside it, the [tally] of both X and «Ya me pagó», a
+ * compact Primary that is busy while a payment is being written ([paying]).
  */
 @Composable
-private fun CreditBanner(amount: Long?, tally: String, marks: Int, canPay: Boolean, onPaid: () -> Unit) {
+private fun CreditBanner(amount: Long?, tally: String, marks: Int, paying: Boolean, onPaid: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
     val strong = AlmanacType.notebookLine.copy(fontWeight = FontWeight.Medium)
@@ -540,32 +550,22 @@ private fun CreditBanner(amount: Long?, tally: String, marks: Int, canPay: Boole
             ) {
                 Text(
                     text = tally,
-                    style = AlmanacType.notebookLine.copy(fontSize = 13.sp),
+                    style = notebookSmall(),
                     color = palette.muted,
                     modifier = Modifier.weight(1f),
                 )
-                Button(
-                    onClick = onPaid,
-                    enabled = canPay,
-                    shape = RoundedCornerShape(6.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary,
-                        // Busy rather than unavailable: the same colors, a little faded.
-                        disabledContainerColor = colors.primary.copy(alpha = 0.7f),
-                        disabledContentColor = colors.onPrimary,
-                    ),
-                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
-                    contentPadding = PaddingValues(horizontal = 18.dp),
-                    modifier = Modifier.heightIn(min = 44.dp),
-                ) {
-                    Text(text = "Ya me pagó", style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 19.sp))
-                }
+                // Busy, not unavailable, while the payment is written: it takes no second tap.
+                PrimaryButton(text = "Ya me pagó", onClick = onPaid, busy = paying, compact = true)
             }
         }
         NotebookTape()
     }
 }
+
+/** The type scale's small (UX S6) on the notebook's rules, as [AlmanacType.notebookLine] puts the body on them. */
+@Composable
+private fun notebookSmall(): TextStyle =
+    MaterialTheme.typography.bodySmall.copy(lineHeight = AlmanacType.notebookLine.lineHeight)
 
 /** The amount owed on the debt card, 40 on 48 lines as on the board: two of the notebook's rules. */
 private val DebtAmount = TextStyle(
