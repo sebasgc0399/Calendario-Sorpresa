@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.calendar
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -96,24 +98,7 @@ internal fun AlbumGrid(
     val trailing = (7 - (leading + days.size) % 7) % 7
     val cells: List<CalendarDay?> = List(leading) { null } + days + List(trailing) { null }
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 14.dp, bottom = 6.dp),
-        ) {
-            weekdays.forEachIndexed { index, (initial, name) ->
-                Text(
-                    text = initial,
-                    style = AlmanacType.weekday,
-                    textAlign = TextAlign.Center,
-                    // Sunday in the palette's primary, as on the board.
-                    color = if (index == weekdays.lastIndex) colors.primary else colors.onSurfaceVariant,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { contentDescription = name },
-                )
-            }
-        }
+        AlbumWeekdays()
         Column(
             modifier = Modifier.drawBehind {
                 drawRect(rule, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
@@ -123,7 +108,7 @@ internal fun AlbumGrid(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(64.dp)
+                        .height(AlbumWeekHeight)
                         .drawBehind { drawRect(rule, Offset.Zero, Size(size.width, 1.dp.toPx())) },
                 ) {
                     week.forEach { day ->
@@ -147,6 +132,56 @@ internal fun AlbumGrid(
                 }
             }
         }
+    }
+}
+
+/** A week's row in the album's grid (board Album-Mes). */
+private val AlbumWeekHeight = 64.dp
+
+/** L to D over the album's grid, Sunday in the palette's primary, as on the board; each one's full name for a screen reader. */
+@Composable
+private fun AlbumWeekdays() {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 6.dp),
+    ) {
+        weekdays.forEachIndexed { index, (initial, name) ->
+            Text(
+                text = initial,
+                style = AlmanacType.weekday,
+                textAlign = TextAlign.Center,
+                color = if (index == weekdays.lastIndex) colors.primary else colors.onSurfaceVariant,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { contentDescription = name },
+            )
+        }
+    }
+}
+
+/**
+ * The month's grid while its days load (UX batch S4): the weekdays, then
+ * ruled weeks with a block in each day's place, still and in the rule ink.
+ * TalkBack hears [spoken], as it heard the text before the skeleton.
+ */
+@Composable
+internal fun AlbumGridSkeleton(spoken: String, modifier: Modifier = Modifier) {
+    val ink = skeletonInk()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics { contentDescription = spoken },
+    ) {
+        AlbumWeekdays()
+        repeat(SKELETON_WEEKS) { SkeletonWeek(ink, height = AlbumWeekHeight) }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(ink),
+        )
     }
 }
 
@@ -174,6 +209,8 @@ private fun AlbumDayCell(day: CalendarDay, special: SpecialDay?, type: SurpriseT
             .fillMaxSize()
             .clickable(role = SemanticsRole.Button, onClick = onClick)
             .semantics { contentDescription = description }
+            // As the calendar's days: a touch target at least 48 dp wide, past the 45.7 dp a 360 dp phone gives a cell (UX S6, K7).
+            .minimumInteractiveComponentSize()
             .drawWithContent {
                 drawContent()
                 if (day.costAnX) {

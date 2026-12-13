@@ -29,11 +29,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -85,7 +83,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calendariosorpresas.app.account.AlmanacButton
 import com.calendariosorpresas.app.calendar.CalendarDay
 import com.calendariosorpresas.app.calendar.LoadedCalendar
 import com.calendariosorpresas.app.calendar.cellPressEnd
@@ -94,6 +91,10 @@ import com.calendariosorpresas.app.surprises.SurpriseResult
 import com.calendariosorpresas.app.surprises.SurpriseType
 import com.calendariosorpresas.app.surprises.fetchSurprise
 import com.calendariosorpresas.app.surprises.glyph
+import com.calendariosorpresas.app.ui.ButtonStack
+import com.calendariosorpresas.app.ui.PrimaryButton
+import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.almanac.Haptic
 import com.calendariosorpresas.app.ui.almanac.Haptics
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
@@ -621,7 +622,9 @@ fun WaitingSurpriseSheet(
                 // At a large font the sheet grows up to the page, then scrolls.
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = SheetHeight)
-                .padding(start = 28.dp, top = 30.dp, end = 28.dp, bottom = 36.dp),
+                // The app's side margin, and its actions' 24 dp over the bottom (UX F7); the
+                // window's frame already keeps the page above the navigation bar.
+                .padding(start = Spacing.Side, top = 30.dp, end = Spacing.Side, bottom = Spacing.ActionBlockBottom),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
@@ -650,21 +653,21 @@ fun WaitingSurpriseSheet(
                 )
                 Text(
                     text = waitingSentence(waiting.day.number, calendarTitle),
-                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                    style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
-                        .padding(top = 12.dp)
+                        .padding(top = Spacing.TitleToText)
                         .widthIn(max = 320.dp),
                 )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 24.dp)) {
-                AlmanacButton(
+            // The set's Primary over a Secondary, 12 dp apart (UX F2, S2).
+            ButtonStack(modifier = Modifier.padding(top = Spacing.TextToControl)) {
+                PrimaryButton(
                     text = "Abrir la sorpresa",
                     // H2's commit, at a lift inside (or TalkBack's and a keyboard's click): the day opens
                     // straight from the sheet, which stays where it is.
                     onClick = { if (mover.handOff { seen() }) onOpen(waiting.day) },
                     modifier = Modifier
-                        .heightIn(min = 54.dp)
                         .graphicsLayer {
                             scaleX = pressScale.value
                             scaleY = pressScale.value
@@ -686,15 +689,7 @@ fun WaitingSurpriseSheet(
                             }
                         },
                 )
-                TextButton(
-                    onClick = { mover.leave(then = later) },
-                    colors = ButtonDefaults.textButtonColors(contentColor = colors.onBackground),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text("Más tarde", style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
-                }
+                SecondaryButton(text = "Más tarde", onClick = { mover.leave(then = later) })
             }
         }
     }

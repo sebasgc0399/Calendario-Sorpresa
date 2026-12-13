@@ -97,7 +97,7 @@ internal fun AlbumSummary(month: YearMonth, tallies: List<AlbumTally>, modifier:
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = albumSummaryTitle(month),
-            style = MaterialTheme.typography.titleMedium.copy(lineHeight = 22.8.sp),
+            style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier
                 .padding(bottom = 12.dp)
@@ -148,15 +148,16 @@ private fun TallyItem(tally: AlbumTally, modifier: Modifier = Modifier) {
                 // The board's ✕ here is twice the grid's stroke on a 14 dp box: the kit's heavier X.
                 PencilMark(PencilAsset.BOX_X, color = colors.primary, modifier = glyph)
             }
-            // The board's 13 sp fits a 412 dp screen; on a narrower one «mensajes» shrinks
-            // a little rather than splitting mid-word.
+            // The scale's small (13 sp) fits a 412 dp screen; on a narrower one «mensajes»
+            // shrinks a little rather than splitting mid-word.
+            val small = MaterialTheme.typography.bodySmall
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 13.sp),
+                style = small,
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false,
-                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 0.5.sp),
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = small.fontSize, stepSize = 0.5.sp),
             )
         }
     }

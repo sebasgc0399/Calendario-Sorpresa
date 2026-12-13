@@ -104,6 +104,27 @@ class LedgerFlowsTest {
     }
 
     @Test
+    fun `a failed write offers «Reintentar», which writes again and is gone while the write runs`() = runBlocking {
+        val paid = PaidFlow()
+        // Nothing written, nothing to retry.
+        assertFalse(paid.canRetry)
+        paid.confirm(this) { false }.join()
+        assertTrue(paid.canRetry)
+        var written = false
+        val retry = paid.confirm(this) {
+            written = true
+            true
+        }
+        // While the second write runs, «Ya me pagó» is busy and there is nothing to retry.
+        assertTrue(paid.clearing)
+        assertFalse(paid.canRetry)
+        retry.join()
+        assertTrue(written)
+        assertFalse(paid.canRetry)
+        assertNull(paid.failure)
+    }
+
+    @Test
     fun `a failure that arrives after the card has left is said only by a write held above the page`() = runBlocking {
         val answer = CompletableDeferred<Boolean>()
         // A day opens before the server answers: the page goes, and every scope remembered on it.
