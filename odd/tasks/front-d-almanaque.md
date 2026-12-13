@@ -538,3 +538,10 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - The AI is live, within the daily caps: the editor's ideas list and the conversation's quick replies make real calls.
     - judgeEmptyDays runs at midnight. It should mark the swapped calendar's empty past days (2, 3, 5–7, 9–12). After that, the torn sheet, «Te costó una X.» and the grace line (if December is a grace month for these calendars) can be reached.
   - Not reachable yet through the rules: a debt, an ended month, and audio, video or multi-photo days. The parent is asking the user how to make them.
+- **L100** (2026-12-12) From the parent: the seed now has media, for checking the players and the album on the phone.
+  - `christmas-2026-test` (TEST_BUILDER builds, TEST_RECIPIENT opens): day 13 has 3 photos (JPEG); day 14 an audio (12 s AAC, audio/mp4); day 15 a video (6 s portrait MP4 with sound); day 16 has 15 photos (the max).
+  - `christmas-2026-test-swapped` (TEST_RECIPIENT builds): day 15 has the same video.
+  - Each day opens at its own midnight (America/Bogota), so day 13 opens tonight. The builder view shows them already.
+  - The seed code is on `test/seed-media` in the main repo, not committed yet. `check:lock` lists the message-only probes as SKIP while days 13–16 are the next to open.
+  - Still not reachable: a debt and an ended month.
+  - New for this front: the UX block will reach this front as designs from the «Asistente UX y UI» session (pairing by link or QR, a free birthday picker, sounds, the opening day's skeleton); the parent won't build it. It waits for those designs; T5 stays first.
