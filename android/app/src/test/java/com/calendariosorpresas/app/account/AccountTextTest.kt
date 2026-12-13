@@ -2,6 +2,7 @@ package com.calendariosorpresas.app.account
 
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.ui.theme.paletteById
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -18,13 +19,9 @@ class AccountTextTest {
     }
 
     @Test
-    fun `the partner is the couple's other email, whoever invited`() {
-        assertEquals("valen.r@gmail.com", partnerEmailOf("andres.p@gmail.com", "andres.p@gmail.com", "valen.r@gmail.com"))
-        // The invited email is stored in lowercase; the signed-in one may not be.
-        assertEquals("andres.p@gmail.com", partnerEmailOf("Valen.R@gmail.com", "andres.p@gmail.com", "valen.r@gmail.com"))
-        assertNull(partnerEmailOf("otra@gmail.com", "andres.p@gmail.com", "valen.r@gmail.com"))
-        assertNull(partnerEmailOf(null, "andres.p@gmail.com", "valen.r@gmail.com"))
-        assertNull(partnerEmailOf("andres.p@gmail.com", "andres.p@gmail.com", null))
+    fun `no partner email is known once the couple stores none`() {
+        // Answer 75 A: the couple has no inviterEmail or invitedEmail to read.
+        assertNull(runBlocking { loadPartnerEmail("couple-1", "andres.p@gmail.com") })
     }
 
     @Test

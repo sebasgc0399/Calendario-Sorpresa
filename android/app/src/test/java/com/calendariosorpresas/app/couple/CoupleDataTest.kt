@@ -99,17 +99,20 @@ class CoupleDataTest {
 
     @Test
     fun `the email invitation's fields are no longer read`() {
-        val couple = coupleFrom(
-            "couple-1",
-            mapOf(
-                "memberUids" to listOf("dev", "partner"),
-                "createdBy" to "dev",
-                "inviterEmail" to "andres.p@gmail.com",
-                "invitedEmail" to "valen.r@gmail.com",
-                "inviterBirthday" to "--11-03",
+        // Answer 75 A and U2.1: a couple stored before keeps them; nothing reads them.
+        assertEquals(
+            Couple(id = "couple-1", memberUids = listOf("dev", "partner"), createdBy = "dev"),
+            coupleFrom(
+                "couple-1",
+                mapOf(
+                    "memberUids" to listOf("dev", "partner"),
+                    "createdBy" to "dev",
+                    "inviterEmail" to "andres.p@gmail.com",
+                    "invitedEmail" to "valen.r@gmail.com",
+                    "inviterBirthday" to "--11-03",
+                ),
             ),
         )
-        assertEquals(CoupleDates.NONE, couple?.dates)
     }
 
     @Test

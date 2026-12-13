@@ -5,11 +5,12 @@ import com.calendariosorpresas.app.calendar.CoupleDates
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
+import java.time.Instant
 import java.time.MonthDay
 import java.time.format.DateTimeParseException
 
@@ -17,9 +18,10 @@ private const val TAG = "CoupleRepository"
 
 /**
  * A pair of users, stored in `couples/{id}`. One user creates it with only
- * their uid and the partner's Google email; the partner joins by adding their
- * own uid. Calendars name their couple in `coupleId`, and the rules let a
- * builder create a calendar only for the other member of a complete couple.
+ * their uid, their birthday and an invite code (U3); the partner joins by
+ * adding their own uid and birthday. Calendars name their couple in
+ * `coupleId`, and the rules let a builder create a calendar only for the other
+ * member of a complete couple.
  *
  * [dates]: each member's own birthday and the couple's anniversaries, which
  * decide who builds which month ([com.calendariosorpresas.app.calendar.plannedCalendars]).
@@ -31,8 +33,6 @@ data class Couple(
     val createdBy: String,
     val dates: CoupleDates = CoupleDates.NONE,
     val inviteCode: String? = null,
-    val inviterEmail: String = "",
-    val invitedEmail: String = "",
 ) {
     /** Two members: the app is for two people for now, and the rules allow no more. */
     val isComplete: Boolean get() = memberUids.size == 2
@@ -47,13 +47,15 @@ sealed interface CoupleStatus {
     /** The user invited someone who has not joined yet. */
     data class Waiting(val couple: Couple) : CoupleStatus
 
-    /** Someone invited this user's email; they join with one tap. */
-    data class Invited(val invites: List<Couple>) : CoupleStatus
-
     data object Single : CoupleStatus
 }
 
+/** How many codes an invitation tries when the one drawn is someone's live code. */
+private const val CODE_ATTEMPTS = 3
+
 private fun couples(): CollectionReference = FirebaseFirestore.getInstance().collection("couples")
+
+private fun invites(): CollectionReference = FirebaseFirestore.getInstance().collection("invites")
 
 /**
  * The user's complete couple, or null when they are not paired yet.
@@ -63,40 +65,87 @@ private fun couples(): CollectionReference = FirebaseFirestore.getInstance().col
 suspend fun loadPairedCouple(uid: String): Couple? = myCouples(uid).firstOrNull { it.isComplete }
 
 /**
- * Where [user] stands in pairing. An invitation to them comes before one of
- * their own that nobody accepted, so two people who invited each other end up
- * in a single couple.
+ * Where [user] stands in pairing: paired, waiting on their own invitation, or
+ * neither. An invitation to them comes by its code ([lookUpInvite]).
  *
  * Throws [FirebaseFirestoreException] when Firestore fails.
  */
 suspend fun loadCoupleStatus(user: FirebaseUser): CoupleStatus {
     val mine = myCouples(user.uid)
     mine.firstOrNull { it.isComplete }?.let { return CoupleStatus.Paired(it) }
-    val invites = invitesFor(user)
-    if (invites.isNotEmpty()) return CoupleStatus.Invited(invites)
     mine.firstOrNull()?.let { return CoupleStatus.Waiting(it) }
     return CoupleStatus.Single
 }
 
 /**
- * Invites [partnerEmail], stored in lowercase, and records [myBirthday] as the
- * inviter's own birthday (U2.1: under their uid in `birthdays`).
+ * Invites (P1 → P2, call sequence 1): one batch makes the couple with only
+ * [user], their own [birthday] and a new code, and the code's invite. Returns
+ * the couple as written.
  *
  * Throws [FirebaseFirestoreException] when Firestore fails or the rules reject
- * the write, and [IllegalStateException] when [user] has no email.
+ * the batch, and [IllegalStateException] when [user] has neither a name nor an email.
  */
-suspend fun invitePartner(user: FirebaseUser, partnerEmail: String, myBirthday: MonthDay) {
-    val myEmail = checkNotNull(user.email) { "A user without an email cannot invite" }
-    couples().document().set(
-        mapOf(
-            "memberUids" to listOf(user.uid),
-            "createdBy" to user.uid,
-            "inviterEmail" to myEmail,
-            "invitedEmail" to partnerEmail.trim().lowercase(),
-            "birthdays" to mapOf(user.uid to myBirthday.toString()),
-            "createdAt" to FieldValue.serverTimestamp(),
-        ),
-    ).await()
+suspend fun createCoupleWithInvite(user: FirebaseUser, birthday: MonthDay): Couple {
+    val name = signedInviterName(user)
+    val coupleId = couples().document().id
+    val code = withFreshCode { code -> commit(inviteBatch(coupleId, user.uid, birthday, code, name)) }
+    return Couple(
+        id = coupleId,
+        memberUids = listOf(user.uid),
+        createdBy = user.uid,
+        dates = CoupleDates(mapOf(user.uid to birthday)),
+        inviteCode = code,
+    )
+}
+
+/**
+ * «Crear otra invitación» (call sequence 2): a new code for [coupleId], the
+ * user's one-member couple, whose old invite stops working in the same batch.
+ * Returns the new code.
+ *
+ * Throws [FirebaseFirestoreException] when Firestore fails or the rules reject
+ * the batch (someone joined meanwhile), and [IllegalStateException] when
+ * [user] has neither a name nor an email.
+ */
+suspend fun newInvitation(user: FirebaseUser, coupleId: String): String {
+    val name = signedInviterName(user)
+    val old = pendingInvite(coupleId)
+    return withFreshCode { code -> commit(newInvitationBatch(coupleId, user.uid, old, code, name)) }
+}
+
+/**
+ * Revokes the pending invitation of [coupleId] and leaves the couple with no
+ * code (call sequence 3).
+ *
+ * Throws [FirebaseFirestoreException] when Firestore fails or the rules reject
+ * the batch.
+ */
+suspend fun revokeInvitation(coupleId: String) {
+    commit(revokeBatch(coupleId, pendingInvite(coupleId)))
+}
+
+/**
+ * Reads `invites/[code]` from the server: null when there is none (used,
+ * revoked or never made) or it lacks a field. Any user signed in may read one
+ * by its code; nobody may list them.
+ *
+ * Throws [FirebaseFirestoreException] when Firestore fails, offline included.
+ */
+suspend fun readInvite(code: String): StoredInvite? =
+    invites().document(code).get(Source.SERVER).await().data?.let { inviteFrom(code, it) }
+
+/**
+ * What [typed] (a code typed, pasted, or brought by a link) leads to for
+ * [user] at [now] (P3): not a code, missing, expired, their own, already
+ * paired, or valid with the inviter's name.
+ *
+ * Throws [FirebaseFirestoreException] when Firestore fails.
+ */
+suspend fun lookUpInvite(user: FirebaseUser, typed: String, now: Instant = Instant.now()): InviteLookup {
+    val code = parseInviteCode(typed) ?: return InviteLookup.Invalid
+    val verdict = inviteVerdict(readInvite(code), user.uid, now)
+    if (verdict is InviteLookup.Valid && loadPairedCouple(user.uid) != null) return InviteLookup.AlreadyPaired
+    return verdict
 }
 
 /** The most anniversaries a couple keeps (U2.6). */
@@ -149,32 +198,96 @@ suspend fun saveCoupleSettings(
 }
 
 /**
- * Joins [couple] by adding the user's uid, then withdraws the user's own
- * invitations that nobody accepted.
+ * «Unirme» (P4, call sequence 4): [user] joins the couple of [invite] with
+ * their own [birthday]. Refused before any write when the invitation is their
+ * own or they are already in a couple of two (the rules cannot see that).
+ * Otherwise their own invitations nobody accepted are withdrawn first, as
+ * joining did before, and then one batch joins and deletes the invite.
  *
  * Throws [FirebaseFirestoreException] when Firestore fails or the rules reject
- * the join.
+ * the join (the invitation expired, was used or revoked meanwhile).
  */
-suspend fun joinCouple(user: FirebaseUser, couple: Couple) {
-    couples().document(couple.id).update("memberUids", FieldValue.arrayUnion(user.uid)).await()
+suspend fun joinCouple(user: FirebaseUser, invite: StoredInvite, birthday: MonthDay): JoinResult {
+    val mine = myCouples(user.uid)
+    joinRefusal(user.uid, invite, mine)?.let { return it }
     try {
-        myCouples(user.uid)
-            .filter { !it.isComplete && it.createdBy == user.uid }
-            .forEach { cancelInvite(it) }
+        ownPendingCouples(user.uid, mine).forEach { cancelInvite(it) }
     } catch (e: FirebaseFirestoreException) {
-        // The join already happened; a leftover invitation of their own is harmless.
+        // A leftover invitation of their own is harmless: it never opens their new couple.
         Log.w(TAG, "Could not withdraw the user's own invitations", e)
     }
+    commit(joinBatch(invite, user.uid, birthday))
+    return JoinResult.Joined
 }
 
 /**
- * Withdraws an invitation nobody accepted yet.
+ * Withdraws an invitation nobody accepted yet: the one-member [couple] and its
+ * pending invite, in one batch (call sequence 3).
  *
  * Throws [FirebaseFirestoreException] when Firestore fails or the rules reject
- * the delete.
+ * the batch.
  */
 suspend fun cancelInvite(couple: Couple) {
-    couples().document(couple.id).delete().await()
+    commit(withdrawBatch(couple.id, pendingInvite(couple.id)))
+}
+
+/**
+ * The pending invite of [coupleId] as the server has it now: the invite its
+ * current `inviteCode` names, read, so a batch deletes only an invite it read;
+ * null when the couple has no code or its invite is gone.
+ */
+private suspend fun pendingInvite(coupleId: String): StoredInvite? {
+    val code = couples().document(coupleId).get(Source.SERVER).await().getString("inviteCode") ?: return null
+    return readInvite(code)
+}
+
+/**
+ * The name the rules require on [user]'s invite ([inviterName]), after
+ * refreshing the ID token when its name is not the one on this phone.
+ */
+private suspend fun signedInviterName(user: FirebaseUser): String {
+    val name = checkNotNull(inviterName(user.displayName, user.email)) { "A user with neither a name nor an email cannot invite" }
+    if (tokenNeedsRefresh(user.getIdToken(false).await().claims["name"], user.displayName)) {
+        user.getIdToken(true).await()
+    }
+    return name
+}
+
+/**
+ * Runs [write] with a new code and returns it. A code someone already holds
+ * fails the batch (a create on a live invite), so another one is drawn (call
+ * sequence 1), up to [CODE_ATTEMPTS] codes.
+ */
+private suspend fun withFreshCode(write: suspend (code: String) -> Unit): String {
+    var attempt = 1
+    while (true) {
+        val code = newInviteCode()
+        try {
+            write(code)
+            return code
+        } catch (e: FirebaseFirestoreException) {
+            val taken = e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && inviteExists(code)
+            if (!taken || attempt == CODE_ATTEMPTS) throw e
+        }
+        attempt++
+    }
+}
+
+private suspend fun inviteExists(code: String): Boolean = invites().document(code).get(Source.SERVER).await().exists()
+
+/** Commits [writes] as one batch: all of them, or none. */
+private suspend fun commit(writes: List<BatchWrite>) {
+    val db = FirebaseFirestore.getInstance()
+    val batch = db.batch()
+    for (write in writes) {
+        val document = db.document(write.path)
+        when (write) {
+            is BatchWrite.Set -> batch.set(document, write.fields.mapValues { firestoreValue(it.value) })
+            is BatchWrite.Update -> batch.update(document, write.fields.mapValues { firestoreValue(it.value) })
+            is BatchWrite.Delete -> batch.delete(document)
+        }
+    }
+    batch.commit().await()
 }
 
 /**
@@ -193,22 +306,13 @@ fun listenForPartner(coupleId: String, onJoined: () -> Unit): ListenerRegistrati
 private suspend fun myCouples(uid: String): List<Couple> =
     couples().whereArrayContains("memberUids", uid).get().await().documents.mapNotNull(::toCouple)
 
-private suspend fun invitesFor(user: FirebaseUser): List<Couple> {
-    val email = user.email?.lowercase() ?: return emptyList()
-    val found = try {
-        couples().whereEqualTo("invitedEmail", email).get().await().documents
-    } catch (e: FirebaseFirestoreException) {
-        // The rules refuse this query to an email that is not verified: nobody
-        // can claim an invitation with it.
-        if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) return emptyList()
-        throw e
-    }
-    return found.mapNotNull(::toCouple).filter { it.memberUids.size == 1 && user.uid !in it.memberUids }
-}
-
 private fun toCouple(doc: DocumentSnapshot): Couple? = doc.data?.let { coupleFrom(doc.id, it) }
 
-/** The couple stored as [data] under [id]; null without its members. */
+/**
+ * The couple stored as [data] under [id]; null without its members. The email
+ * invitation's fields of a couple stored before (`inviterEmail`,
+ * `invitedEmail`, `inviterBirthday`) are not read (answer 75 A, U2.1).
+ */
 internal fun coupleFrom(id: String, data: Map<String, Any?>): Couple? {
     val members = (data["memberUids"] as? List<*>)?.filterIsInstance<String>() ?: return null
     return Couple(
@@ -217,8 +321,6 @@ internal fun coupleFrom(id: String, data: Map<String, Any?>): Couple? {
         createdBy = data["createdBy"] as? String ?: "",
         dates = coupleDatesFrom(data["birthdays"], data["anniversaries"]),
         inviteCode = data["inviteCode"] as? String,
-        inviterEmail = data["inviterEmail"] as? String ?: "",
-        invitedEmail = data["invitedEmail"] as? String ?: "",
     )
 }
 

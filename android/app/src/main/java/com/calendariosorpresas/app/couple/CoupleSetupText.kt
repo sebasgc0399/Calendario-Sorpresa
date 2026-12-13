@@ -16,15 +16,12 @@ internal fun birthdayLabel(day: MonthDay): String = birthdayFormat.format(day)
 /** A page's month, in capitals as the boards print it: "ABRIL". */
 internal fun pageMonth(day: MonthDay): String = monthFormat.format(day).uppercase(spanish)
 
-/** The title while the partner has not joined (board Entrar-Espera). */
-internal fun waitingTitle(invitedEmail: String): String = "Invitaste a $invitedEmail."
-
-/** The line under [waitingTitle]: what happens when the partner accepts. */
-internal const val WAITING_NEXT =
-    "Cuando entre en la app con esa cuenta de Google y acepte, se crearán los calendarios de los dos."
-
-/** The title of an invitation received (board Entrar-Invitacion). */
-internal fun invitationTitle(inviterEmail: String): String = "$inviterEmail te invitó a armar calendarios juntos."
+/**
+ * The title of an invitation received (board Entrar-Invitacion, P4): answer
+ * 80 A's «{Nombre} te invitó a armar calendarios juntos.», with the invite's
+ * [StoredInvite.inviterName].
+ */
+internal fun invitationTitle(inviterName: String): String = "$inviterName te invitó a armar calendarios juntos."
 
 /**
  * The two birthday pages over the waiting and invitation screens, as [couple]
