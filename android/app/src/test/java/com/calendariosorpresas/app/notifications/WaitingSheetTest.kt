@@ -44,6 +44,16 @@ class WaitingSheetTest {
     }
 
     @Test
+    fun `back sends the risen sheet away, and while it leaves the sheet keeps the back and does nothing`() {
+        assertEquals(SheetBack.LEAVE, sheetBack(risen = true, leaving = false))
+        // During its exit a quick second back stays in the app, and «Abrir la sorpresa» still opens the day.
+        assertEquals(SheetBack.HOLD, sheetBack(risen = true, leaving = true))
+        assertEquals(SheetBack.HOLD, sheetBack(risen = false, leaving = true))
+        // Before it rises (E0), the back is not the sheet's.
+        assertEquals(SheetBack.PASS, sheetBack(risen = false, leaving = false))
+    }
+
+    @Test
     fun `a drag closes the sheet on a fling down, or past 56 dp without a fling up (M3's thresholds)`() {
         // Faster than 125 dp/s down: it closes wherever it is.
         assertTrue(dragCloses(offsetDp = 10f, velocityDpPerS = 126f))

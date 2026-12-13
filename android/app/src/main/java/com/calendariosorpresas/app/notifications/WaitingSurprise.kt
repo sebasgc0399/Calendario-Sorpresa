@@ -258,6 +258,25 @@ internal fun sheetCrossing(fromDp: Float, toDp: Float): SheetCrossing? {
     }
 }
 
+/** What a back does to the sheet. */
+internal enum class SheetBack {
+    /** Before it rises (E0): the back is not the sheet's. */
+    PASS,
+
+    /** Risen: it sends the sheet away, as «Más tarde» does. */
+    LEAVE,
+
+    /** Leaving: the sheet keeps the back and does nothing, so it never reaches the activity. */
+    HOLD,
+}
+
+/** What a back does to a sheet that has [risen], or is [leaving]. */
+internal fun sheetBack(risen: Boolean, leaving: Boolean): SheetBack = when {
+    leaving -> SheetBack.HOLD
+    risen -> SheetBack.LEAVE
+    else -> SheetBack.PASS
+}
+
 private val spanish = Locale.forLanguageTag("es")
 
 private val weekdayFormat = DateTimeFormatter.ofPattern("EEEE", spanish)
@@ -440,7 +459,11 @@ fun WaitingSurpriseSheet(
     val edge = with(density) { TornDepth.toPx() }
     SideEffect { mover.pxPerDp = density.density }
     LaunchedEffect(mover) { mover.rise() }
-    BackHandler(enabled = mover.risen && !mover.leaving) { mover.leave(then = later) }
+    // While it leaves, the sheet keeps the back: a quick second back stays in the app, and
+    // after «Abrir la sorpresa» the day still opens.
+    BackHandler(enabled = sheetBack(mover.risen, mover.leaving) != SheetBack.PASS) {
+        if (sheetBack(mover.risen, mover.leaving) == SheetBack.LEAVE) mover.leave(then = later)
+    }
 
     val colors = MaterialTheme.colorScheme
     val scrim = sheetScrim(LocalPalette.current.isDark, colors.onBackground)
