@@ -545,11 +545,11 @@ brackets. She can change any of them later.
 |---|---|---|---|---|---|
 | T1 | S1 | U1 data: U1.1–U1.5 and L115's addition 1 (the shared read: the sheet hands over its read; the read starts at the touch-down, including the deferred tap; the cache for revisits; BuilderDay's parallel reads; the conversation doesn't wait on markSeen except the send gate) | writer A (feat/ux-open) | in progress | — |
 | T2 | S1 | U1 motion: U1.6–U1.12 per abrir-dia §4 W0–W6 (skeleton, breath, the 8 s timeout and «Reintentar», CONFIRM and `opened` at "content in", the sheet path max(R+462, t_ready+200), TalkBack, «Quitar animaciones») | writer A after T1 (feat/ux-open) | in progress | — |
-| T3 | S2, S3, S5 | U2 data: birthdays per member, U2.6 anniversaries, the month rule (one calendar per builder per month, deterministic id, existence by get, eager creation 12 months ahead), specialDayOn and the countdown read the stored dates, 29 Feb on 28 Feb | writer B | corrected, rechecking | 273fecb, ca97928 (feat/ux-data) |
+| T3 | S2, S3, S5 | U2 data: birthdays per member, U2.6 anniversaries, the month rule (one calendar per builder per month, deterministic id, existence by get, eager creation 12 months ahead), specialDayOn and the countdown read the stored dates, 29 Feb on 28 Feb | writer B | done (L12) | 273fecb, ca97928 (feat/ux-data), merged 0cc10a4 |
 | T4 | S2, S3 | U2 picker: selector-cumple SPEC; the «Tu cumpleaños» and anniversary rows in «Tu cuenta» | writer C | done (L9) | 208469f..d02b392 (feat/ux-picker), merged 31483cb |
-| T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | corrected, rechecking | 7f460f2, 73c15e6 (feat/ux-data) |
-| T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | after T4 and T5 | open | — |
-| T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | with T6 | open | — |
+| T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | done (L12) | 7f460f2, 73c15e6 (feat/ux-data), merged 0cc10a4 |
+| T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | writer F (feat/ux-pair) | in progress | — |
+| T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | writer F with T6 | in progress | — |
 | T8 | S6 | U4 engine: SoundPool, the switch, the tick, the tear, the result (the five OGGs into res/raw) | writer D | done (L5) | d0a5290, 42ddbed, 28c2422 (feat/ux-sounds) |
 | T9 | S6 | U4 tail: the reveal with T2's CONFIRM, the pairing chime with T6's P5 | after T2 and T6 | open | — |
 
@@ -741,3 +741,24 @@ brackets. She can change any of them later.
     - GREEN: InvitesTest 27, MonthRuleTest 21, CoupleDataTest 15, AccountTextTest 11.
     - Full run: 700 tests, 0 failures, `assembleDebug` OK.
   - **Next:** one recheck limited to blocker 1, memberEmails and advisories 1 and 2. It is the same verifier.
+- **L12** (2026-12-12) The recheck passes, `feat/ux-data` is merged, and writers E and F are launched.
+  - **The scoped recheck of ca97928 and 73c15e6** passes all four items, and the diff has no new defect.
+    1. Blocker 1 is gone. Nothing in the create path issues a `get`, and creation runs only on the server's complete list (CalendarScreen.kt:276-278).
+    2. memberEmails matches 3ca0f7a on the create (Invites.kt:224) and the join (:265), and no other write names it.
+    3. Advisories 1 and 2 are fixed.
+    4. Its probes: 78 tests in a narrow run, 0 failures.
+
+    Notes for T6:
+    - `joinCouple` isn't wired yet, so its screen must catch `FirebaseException`.
+    - `ownEmail` throws for an account with no email; a Google account always has one.
+  - **The parent fixed the contract doc in 2328808.** ux-contract.md:70 now says that existence comes from the server's complete listing, by builder and month, and to never `get` a calendar that may not exist.
+  - **0cc10a4 merges `feat/ux-data`.** The seam run gives 784 tests, 0 failures, and `assembleDebug` OK. That is 720 + 64.
+  - **T4b's icon (Video Studio T40, decided by «Asistente UX y UI"):**
+    - 24 dp, stroke 1.8, round caps and joins, no fill;
+    - in a 24 viewBox: the sheet is a rect at 3.5,3.5, 17 × 17.5, rx 1.5; the band's edge is a line at y 8.5; the rings are bars at y 6, x 7.5–9 and 15–16.5;
+    - «Agregar aniversario» adds a «+», 5.5 dp, centred at (12, 14.75).
+
+    This supersedes Video Studio's earlier empty icon slot.
+  - **Writer E, T4b:** `feat/ux-account` from 0cc10a4, worktree `D:/Project/calendario-sorpresas-ux-account`, brief `scratchpad/ux-e-brief.md`. It was told the T40 geometry.
+  - **Writer F, T6 and T7:** `feat/ux-pair` from 0cc10a4, worktree `D:/Project/calendario-sorpresas-ux-pair`, brief `scratchpad/ux-f-brief.md`. The link host is `calendario-sorpresa.web.app` (contract L3). ZXing core is item 5.
+  - **Route:** three writers (A, E, F) run in parallel on disjoint surfaces: surprises/calendar, account, and couple/auth/manifest. That is the Writer trigger's parallelism reason, plus the parent's context backstop.
