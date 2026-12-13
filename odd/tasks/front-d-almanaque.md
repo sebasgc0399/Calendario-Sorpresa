@@ -689,3 +689,15 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - Kept verbatim in Engram, topic `odd/ux-block/spec`, for the block's own feature doc, which opens when the block starts after front D.
     - Motion owner: Video Studio (it is updating the abrir-dia SPEC).
     - Texts: placeholders naming questions 75–84.
+- **L109** (2026-12-12) From the parent: questions 66–84 are answered. They are recorded in the app's CLAUDE.md under «Ticket #7 answers» (d31fc20 on main).
+  - The partner was saturated, so the user handed the decisions to the parent, verbatim: "ayudame con las recomendaciones y decisiones de todas las preguntas, que cofia en tu criterio que en el peor de los cambios si ella nota algo que no le gusta lo dira y se cambia".
+  - **This front:** 69, 70, 71, 72 and 73 are all A, so the texts stay as built (73 keeps «Día 7 · Navidad»). 74 stays as the parent decided (L97).
+  - **The UX block** (exact strings in that CLAUDE.md section, replacing the placeholders):
+    - 75 A: no email invite.
+    - 76 B: up to two anniversaries, chosen with the same picker. This extends U2; «Asistente UX y UI» sends the delta.
+    - 77 A: sounds on by default, with a switch.
+    - 78 A on screen, with B's shared message «¿Armamos calendarios de sorpresas? Únete aquí: {enlace} (código {código})».
+    - 79 A, 80 A, 81 A.
+    - 82 A: no sound on the circle.
+    - 83 A: 29 Feb is celebrated on 28 Feb.
+    - 84 B.
