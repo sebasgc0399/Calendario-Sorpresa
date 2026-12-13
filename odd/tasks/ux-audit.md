@@ -248,6 +248,17 @@ So "ready for the phone pass" means:
    - P3 keeps its centred field, as specified.
 ```
 
+### S10. Pairing answers (UX, 2026-12-13, after A2's merge)
+
+```
+1. Accept your recommendation.
+   - The pinned block keeps S3's three buttons; «Crear otra invitación» stays there because it becomes the Primary when the code expires.
+   - «Tengo una invitación» moves into the content as a compact Secondary: centred under the waiting line, 24 dp below it. Don't drop it. It's the only way out when both partners created invitations.
+2. Accept: read-only while checking. The keyboard stays, the text can't change, and the button is disabled until the check ends.
+3. A plain muted line with no glyph and no progress mark. The wait can last days, so a progress mark would read as "still loading" or "stuck".
+   Make this a general rule in EditorStatus: the check mark is only for a finished success. An in-progress line («Guardando…», «Comprobando…», «Esperando…») never gets it. «Comprobando…» keeps its small progress mark, because that one is a short, active check. Please check the other EditorStatus(failed = false) callers for the same mistake.
+```
+
 ## Tasks
 
 | ID | Specs | Unit | Route | Status | Commit |
@@ -257,8 +268,9 @@ So "ready for the phone pass" means:
 | A2 | S2–S7 for its files | Pairing, login, account and picker, plus S9 | delegated writer, parallel with A3 and A4 (disjoint surfaces, several minutes each), worktree `feat/ux-audit-pair` | done (L12) | eeb4bbc, bf36dcb, 76982b3, 4898c19, a2c9324, merge 2227cb6, 7afbb4c |
 | A3 | S2–S7 for its files | Calendar, album, ledger panel, waiting sheet | delegated writer, parallel, worktree `feat/ux-audit-cal` | done (L8) | 14c7b6f, 085d2e9, 65200ea, 5c12052, merge 8860f13 |
 | A4 | S2–S7 for its files | Day surfaces (surprises/*, ideas) | delegated writer, parallel, worktree `feat/ux-audit-day` | done (L10) | fca42c1, 099ec35, 9d22533, 0451c36, merge 19d0163, 432d2c7 |
-| A5 | S1 F10 guard, all | Merge A2–A4, the `TextButton(`/`AlertDialog(` source guard, full suite and assembleDebug once | inline | done (L13) | 08b8288, fcae760, 7afbb4c, guard test |
-| A6 | S0–S8 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | pending | — |
+| A5 | S1 F10 guard, all | Merge A2–A4, the `TextButton(`/`AlertDialog(` source guard, full suite and assembleDebug once | inline | done (L13) | 08b8288, fcae760, 7afbb4c, cf0f523 |
+| A7 | S10 | UX's pairing answers: «Tengo una invitación» into P2's content, P3 read-only while checking, EditorStatus's check only for a finished success | inline | done (L14) | 9019ae7 |
+| A6 | S0–S10 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | pending | — |
 
 ## Log
 
@@ -318,3 +330,9 @@ So "ready for the phone pass" means:
     - a hero save failure shows only on the result page.
   - **Open with UX:** P2 waiting holds four pinned buttons; P3's field is disabled, not read-only, while checking; the P2 waiting line shows a check mark.
 - **L13** (2026-12-13) A5 is done. A rescan finds no side-by-side button rows and no `TextButton(` or `AlertDialog(` in main. The source guard `ui/NoTextLinkButtonsTest` is added; its matcher is pinned on a sample, since the tree was already clean and no RED could be observed. With A1–A4 and the follow-ups, the full run gives 1081 tests, 0 failures, and assembleDebug built.
+- **L14** (2026-12-13) UX answered the three pairing questions (S10), and A7 applies them inline in 9019ae7.
+  - P2: «Tengo una invitación» leaves the pinned block. It is now a compact Secondary, centred 24 dp under the status line, in every state.
+  - P2's waiting line: `EditorStatus` gains `waiting`. The mark is chosen by `editorStatusMark`, which reuses `StatusMark`: Done for a finished success, Problem for a failure, and none while waiting, with the text in the muted role.
+  - The other `failed = false` callers were checked. «Código copiado», «Guardado.» and «Fotos guardadas.» are finished successes and keep the check. P3's «Comprobando…» is its own line, with its progress mark.
+  - P3: the field is `readOnly`, not disabled, while it checks. The docs say a read-only field keeps its focus; whether the keyboard stays open is a phone check. P3 shows no button while it checks: «Reintentar» appears only after a failed read.
+  - Test-first: the RED was unresolved `invitationLineWaits`/`editorStatusMark`, then GREEN. The P3 swap has no JVM test, because there are no Compose UI tests. The full run gives 1085 tests, 0 failures, and assembleDebug built.
