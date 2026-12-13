@@ -1,0 +1,242 @@
+# UX full-app audit batch (K1–K12)
+
+Objective: the «Asistente UX y UI» full-app correction batch K1–K12 with texts 91–100, built before the batched phone pass.
+Branch: `feat/ux-app` (worktree `D:/Project/calendario-sorpresas-e`); each unit is written on its own branch and worktree, then merged here. Delivery: work-unit commits; the parent session merges `feat/ux-app` into main (its decision). Test runner: JVM JUnit 4 through `C:/Users/fuelc/AppData/Local/Temp/claude/s/414259280602/scratchpad/gw-locked.sh <worktree> <log> <args>`.
+
+## Specs
+
+Every fenced block is copied character for character from UX's batch (`C:/Users/fuelc/AppData/Local/Temp/claude/s/414259280602/scratchpad/ux-audit-batch.md`, received 2026-12-13). Paths in it are relative to `android/app/src/main/java/com/calendariosorpresas/app/`. Text outside the fences is a pointer or an "(assembler's note)", never a requirement.
+
+### S0. The user's words and the bar
+
+```
+Take it after the phone pass. Paths are relative to android/app/src/main/java/com/calendariosorpresas/app/ in worktree e (feat/ux-app). This comes from the user's feedback, relayed verbatim by the parent: «no me gusta esos botones asi de simples que ni parecen botones sino texto con hipervinculo, y ademas hay demasiado espacio en la pantalla … deberia quedar impecable toda la app».
+```
+
+### S1. Foundations (F1–F10)
+
+```
+## 1. Foundations (one unit, before any migration)
+F1 Theme (ui/theme):
+- `Shapes(small = 6.dp)`.
+- `outline` = the palette's muted at 100 %.
+- The type scale in section 6.
+- A unit test over EVERY palette:
+  - outline vs background ≥3:1;
+  - text colours vs background ≥4.5:1;
+  - white on busy primary (85 %) ≥4.5:1;
+  - onSurfaceVariant on surfaceVariant ≥4.5:1.
+F2 New file ui/AppButtons.kt. All corners use shapes.small. Every height uses heightIn, never a fixed height:
+- Primary: filled primary, min 52, full width, Alfa 18/22, tinted 4 dp shadow (1 dp when pressed).
+  - busy = primary at 85 % with a busy label (5.48:1).
+  - enabled=false = surfaceVariant / onSurfaceVariant, no shadow.
+  - compact = min 44 visual, 48 touch target, wraps its content.
+- Secondary: outlined, 1 dp `outline`, ink content, Roboto Medium 15, optional leading icon 18 dp. Min 52 at full width; compact = 44 visual / 48 touch, 14 dp horizontal padding.
+- Destructive: the Secondary shape, with border and content in primary at 100 %, and a leading icon (armar_remove, or the exit icon for sign-out). Never filled.
+- Stacking: Primary on top, the other button 12 dp below.
+- K5 counts full-width buttons only. The compact «Enviar» beside the conversation field doesn't count.
+F3 Press feedback, one rule:
+- Buttons and Material rows/cards keep the ripple, bounded to their shape.
+- The press veil stays only on drawn almanac objects (picker sheets and days, idea rows).
+- Haptics stay as they are.
+F4 StateBlock, one shared composable for loading, empty, locked and error:
+- Centred in the free space.
+- Icon 24 dp (the alert icon for errors) + the message in body + an optional action.
+- The action is a Secondary «Reintentar», or «Volver al calendario» (text 98).
+- Loading uses the board's skeleton when there is one; otherwise a progress indicator with the line.
+- An error is never bare text.
+F5 Status line: EditorStatus is the only component for inline status and failures.
+- It sits 8 dp under the control it refers to.
+- When that control is in the bottom-pinned action block, it sits directly above the block instead.
+F6 PageHeader: back arrow, muted context line, title at 24. It replaces three header patterns: AccountParts.kt:108 (Avisos), AccountDatePages.kt:210-234, ColorsPage.kt:56-80 and LedgerPage.kt:139-163. Today's titles are 22, 24 and 28; all become 24.
+F7 Spacing tokens:
+- Side margin 20 dp everywhere:
+  - P1–P5: drop CoupleSetup.kt:224-229's extra 4 dp (its comment still assumes 16);
+  - Login: 24 + 8 → 20 (LoginScreen.kt:68, 79, 105);
+  - the waiting sheet: 28 → 20 (WaitingSurprise.kt:624).
+- Gaps: title→text 8, text→control 16, control→status 8, between stacked buttons 12, between sections 24.
+- The bottom action block sits navigationBars + 24 dp above the bottom edge.
+F8 Layout rule E1, which answers «demasiado espacio»:
+- No screen is one line under its header with the rest blank.
+- A single-purpose screen centres its content group vertically between the header and the bottom action block.
+- Its actions are pinned at the bottom, like the picker result pages.
+F9 Dialogs: PaperDialog is the only chrome.
+- Title (24) + optional body + stacked buttons, all 52 tall: the confirming action on top, then «Cancelar» as Secondary.
+- A destructive confirmation uses Destructive.
+- The two drawn dialogs (the deadline's torn sheet and the album's band) keep their drawing, but their buttons follow F2.
+F10 Delete the dead TextButton/AlertDialog composables after confirming no callers: auth/SignOutButton.kt:71-79, ui/NoticeSoundAction.kt:160-197 and ui/PaletteAction.kt:111-154. Keep their state classes.
+Optional guard: a source test that fails when `TextButton(` or `AlertDialog(` appears in main, so they don't come back.
+```
+
+### S2. Migrations to the set
+
+```
+## 2. Migrations to the set
+Primary:
+- AlmanacButton, EditorPrimaryButton (EditorParts.kt:103, today a fixed height).
+- MainAction (couple/CoupleSetup.kt:378-409).
+- «¡Girar!» (surprises/Roulette.kt:654-703), with the busy label «Girando…» (text 100).
+- «Marcar como canjeado» (VoucherRedemption.kt:326-335).
+- Drop the 54 dp override (WaitingSurprise.kt:661-667).
+Compact primary:
+- «Ya me pagó» (couple/LedgerPanel.kt:548-564).
+- «Enviar»: drop the forced 48 (DayConversation.kt:343-347).
+Secondary:
+- PlainButton, EditorOutlinedButton, and SecondaryAction (CoupleSetup.kt).
+- SourceButton, AudioSourceButton and «Detener» (MediaViews.kt:451, 604, 644), with an icon. If a board draws the 84 dp source tiles, keep the tile size and apply the Secondary tokens.
+- SaveToGalleryButton (GallerySave.kt:159-173).
+- The album's «Cerrar» (AlbumScreen.kt:595-604, today a filled button).
+TextButtons → Secondary:
+- «Reintentar»: DaySkeleton.kt:165 (fixes every day and album day at once) and Roulette.kt:268.
+- «Más tarde» (WaitingSurprise.kt:689).
+- «Tengo una invitación» (CoupleSetup.kt:310).
+- «Crear otra invitación» (CoupleSetup.kt:413; PairingInvitation.kt:96-97).
+- DeadlineField.kt:256-267: full-width Primary «Listo», with «Cancelar» stacked under it.
+- VoucherRedemption.kt:355-381: AlertDialog → PaperDialog, with «Marcar» as the Primary.
+Links:
+- «Otras ideas» (surprises/ideas/PencilIdeasList.kt:472-515) → compact Secondary with a leading refresh icon. Keep the press haptic.
+- Idea rows (PencilIdeasList.kt:527): RowHeight 48, plus a decorative trailing «+» at 20 dp in graphite. The row keeps its click and its veil; add onClickLabel «Usar esta idea» (text 99).
+Destructive:
+- The sign-out confirmation «Salir» (account/AccountPages.kt:260-267).
+- The sign-out entry (AccountPages.kt:145-157): icon and label in primary, kept apart under the rule.
+- The confirmations in section 5.
+Other:
+- couple/PairingLinkOutcome.kt:47-51 → PaperDialog titled «Ya tienes pareja en la app.» (text 88), with one Primary «Listo».
+- LedgerPage.kt:173-191: «Cancelar»/«Guardar» in a row → stacked, Primary on top.
+```
+
+### S3. Hierarchy (K5)
+
+```
+## 3. Hierarchy (K5)
+- P2 (PairingInvitation.kt:70-81):
+  - Waiting: «Compartir enlace» Primary, then «Copiar código» and «Crear otra invitación» as Secondaries.
+  - Expired: «Crear otra invitación» becomes the Primary; hide share and copy.
+  - Failed: «Reintentar» Primary.
+- The BuilderDay status line goes under its control (BuilderDay.kt:422 vs 596).
+- The «Otras ideas» result line goes under the ideas list (EditorIdeas.kt:311 via BuilderDay.kt:611).
+- ColorsPage.kt:92 and LedgerPage.kt:192: show the failure above the pinned action (F5).
+- The busy look is primary at 85 % (AccountParts.kt:234 is 70 %, only 4.11:1).
+- ProfileCard (AccountPages.kt:172-180) does nothing, so it goes flat.
+```
+
+### S4. Unfinished states (K10) and E1
+
+```
+## 4. Unfinished states (K10) and E1
+- Calendar:
+  - Error (CalendarScreen.kt:660, 1616): StateBlock with «Reintentar», which does reloads++. When ScreenState.Error.before has calendars, keep them on screen and show the failure as a status line instead.
+  - «Cargando…» (:659): sheet and grid skeleton.
+  - Builder days while fills load: muted 0.45 → ≥0.7 (:2077, 2239).
+- Day: locked and «aún se está preparando» (RecipientDay.kt:168, 171) → a centred StateBlock + «Volver al calendario».
+- Failures that need a retry:
+  - ChallengeProof.kt:330-331, 381-386;
+  - DayConversation.kt:180 (restart the listener);
+  - MediaViews.kt:1277-1281 and 1469 (video and audio).
+- Plain red Text → EditorStatus: MediaViews.kt:215, 375; Cassette.kt:277; LedgerPanel.kt:323-329 (add «Reintentar»).
+- Album:
+  - AlbumScreen.kt:467: skeleton grid.
+  - :518-549: add «Reintentar».
+  - AlbumDay.kt:57, 80, 84, 86, 116: reuse EmptyDay/StateLine and DashedRule instead of bare Text and HorizontalDivider.
+- Pairing:
+  - CoupleSetup.kt:232 `Loading -> Unit` (I checked: blank page) → P2 skeleton or a centred progress.
+  - :233, 267, 343 → StateBlock.
+  - PairingInvitation.kt:119-121: no permanent skeleton.
+    - Expired: the sheet with the old code muted and struck through, and «Esta invitación ya no sirve.» (87).
+    - Failed: StateBlock with INVITE_FAILED.
+  - PairingInvitation.kt:166: below API 33, show «Código copiado» (text 94).
+  - P3 (couple/PairingCode.kt:75-102): PageHeader with a back arrow, the field centred (E1), and its label «Código» (text 91; today TalkBack hears «Escribe el código» twice). While checking: «Comprobando…» (text 92) with a small progress, field and button disabled.
+  - P4 (PairingJoin.kt:207-212): busy Primary «Uniéndome…» (text 93).
+  - P5 (PairingTogether.kt:161-177): centre the scene vertically.
+- Login: LoginScreen.kt:195-196 keep the ink at 100 % plus a small progress mark (today 3.12:1); :198 heightIn(min = 52).
+```
+
+### S5. Confirmations (K4)
+
+```
+## 5. Confirmations (K4), each a PaperDialog with Destructive + «Cancelar»
+- «Crear otra invitación» while the code still works (PairingInvitation.kt:96): text 95.
+- «Quitar» an anniversary (AccountDatePages.kt:185-188): text 96.
+- «Quitar esta foto» (MediaViews.kt:1082-1094; BuilderDay.kt:676): text 97. Each ✕ also gets its own TalkBack label.
+```
+
+### S6. Type (K8), sizes and semantics (K7, K11, K12)
+
+```
+## 6. Type (K8), and sizes and semantics (K7, K11, K12)
+Scale in Type.kt, mapped onto the Material roles; point the unused roles at the nearest:
+
+| Style | Font | Role |
+|---|---|---|
+| display | Alfa 36/40, auto-shrinking to 24 | displaySmall |
+| title | Alfa 24/28 | headlineSmall |
+| button | Alfa 18/22 | titleMedium |
+| body | Roboto 15/22 (24 on notebook lines) | bodyLarge |
+| bodyStrong | Roboto Medium 15/20 | labelLarge and titleSmall |
+| small | Roboto 13/18 | bodySmall |
+| overline | Roboto Medium 11, tracking 0.25 em, capitals | labelSmall |
+
+Then remove every sp override that a role now covers: 15 sp ×20, 18 sp ×9, plus the 13/14/16/17/22/28 strays. Fixed sizes inside drawings stay (day numbers, countdown, picker numbers).
+Sizes and semantics:
+- Tabs 48 (CalendarScreen.kt:1709).
+- Deadline days: 48 rows + minimumInteractiveComponentSize (DeadlineField.kt:236).
+- AlbumGrid.kt:126, 175: minimumInteractiveComponentSize.
+- Picker:
+  - with 20 dp margins and DAYS_X = 0, a day is 49 dp (PickerLayout.kt:122);
+  - the caption box is sized from the text in sp, not a fixed 20 dp (MonthDayPicker.kt:203, 215-219; at 1.3× it overlaps the grid by 6 dp).
+- Grid day semantics: give Role.Button to every day that opens on tap, in both grids. If the comment at CalendarScreen.kt:2126 gives a TalkBack reason for having no role, tell me before changing it.
+```
+
+### S7. Texts 91–100, as confirmed by the parent (main 7f51377, CLAUDE.md)
+
+```
+- **91** [P3, the code field's label]: «Código»; the heading already says
+  «Escribe el código», and TalkBack read it twice.
+- **92** [P3, while the code is being checked]: «Comprobando…», the verb of 89.
+- **93** [P4, «Unirme» while it works]: «Uniéndome…».
+- **94** [after «Copiar código», only on Android 12 and older, which show no
+  confirmation of their own]: «Código copiado».
+- **95** [the question before replacing a working invitation]: «¿Crear otra
+  invitación?», «El código que compartiste deja de servir.», buttons «Crear
+  otra» and «Cancelar»; it keeps 87's «sirve».
+- **96** [the question before removing an anniversary]: «¿Quitar este
+  aniversario?», «Tu pareja también deja de verlo.» (anniversaries are shared),
+  buttons «Quitar» and «Cancelar».
+- **97** [the question before removing a photo]: «¿Quitar esta foto?», buttons
+  «Quitar» and «Cancelar»; TalkBack reads each ✕ as «Quitar la foto 2 de 3».
+- **98** [the action on a locked or still-preparing day]: «Volver al
+  calendario».
+- **99** [TalkBack's action on an idea row]: «Usar esta idea».
+- **100** [«¡Girar!» while it works, if the code has no such label yet]:
+  «Girando…».
+```
+
+(assembler's note) Answer to UX's question in 99: the tap writes the idea into the field. `EditorIdeas.kt:258` calls `insertIdea`, which puts it at the cursor and never replaces what is written (`surprises/ideas/IdeaInsert.kt`).
+
+### S8. What "ready for the phone pass" means (the parent, 2026-12-13)
+
+```
+So "ready for the phone pass" means:
+- the recheck is clean;
+- T10 is merged;
+- the K1–K12 batch with texts 91–100 is merged;
+- one scoped verifier has run over the batch.
+```
+
+## Tasks
+
+| ID | Specs | Unit | Route | Status | Commit |
+|---|---|---|---|---|---|
+| A0 | S1 (F2's picker note) | Merge writer H's T10 (feat/ux-picker-result) first: it changes `account/AccountParts.kt`, which A1 also changes | inline | pending | — |
+| A1 | S1, S6 type scale, S7 | Foundations F1–F10: theme, `ui/AppButtons.kt`, StateBlock, EditorStatus rule, PageHeader, spacing tokens, PaperDialog, dead code; the shared buttons (AlmanacButton, PlainButton, EditorPrimaryButton, EditorOutlinedButton) become thin wrappers over the set | delegated writer (context backstop: the parent's session is long and coordinates the parallel units), worktree `feat/ux-audit-base` | pending | — |
+| A2 | S2–S7 for its files | Pairing, login, account and picker | delegated writer, parallel with A3 and A4 (disjoint surfaces, several minutes each), worktree `feat/ux-audit-pair` | pending | — |
+| A3 | S2–S7 for its files | Calendar, album, ledger panel, waiting sheet | delegated writer, parallel, worktree `feat/ux-audit-cal` | pending | — |
+| A4 | S2–S7 for its files | Day surfaces (surprises/*, ideas) | delegated writer, parallel, worktree `feat/ux-audit-day` | pending | — |
+| A5 | S1 F10 guard, all | Merge A2–A4, the `TextButton(`/`AlertDialog(` source guard, full suite and assembleDebug once | inline | pending | — |
+| A6 | S0–S8 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | pending | — |
+
+## Log
+
+- **L1** (2026-12-13) The user's words, relayed by the parent and UX: «no me gusta esos botones asi de simples que ni parecen botones sino texto con hipervinculo, y ademas hay demasiado espacio en la pantalla … deberia quedar impecable toda la app». UX sent the K1–K12 batch for after the phone pass.
+- **L2** (2026-12-13) The parent reversed the order, verbatim: "Change of plan: build the K1–K12 batch BEFORE the phone pass, not after it." "Split the batch into parallel writers by area if that's faster: buttons and theme first, since the others depend on them, then pairing/login/account and calendar/days/album. That's your call." Decision: foundations first (A1), then three area writers in parallel (A2–A4), each in its own worktree so their builds never see each other's half-written files.
+- **L3** (2026-12-13) Forecast: well over 400 authored changed lines (four units of roughly 300–700 each). Delivery strategy: work-unit commits per unit on its branch, merged into `feat/ux-app`; the parent merges `feat/ux-app` into main whole, as for the UX block.
