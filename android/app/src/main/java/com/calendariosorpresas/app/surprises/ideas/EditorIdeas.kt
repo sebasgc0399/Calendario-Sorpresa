@@ -9,8 +9,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,9 +40,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.calendariosorpresas.app.R
-import com.calendariosorpresas.app.surprises.DashedRule
 import com.calendariosorpresas.app.surprises.EditorStatus
+import com.calendariosorpresas.app.surprises.StatusPlacement
 import com.calendariosorpresas.app.surprises.SurpriseType
+import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -303,9 +304,9 @@ private val LineOut = CubicBezierEasing(0.3f, 0f, 1f, 1f)
 private val LineIn = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
 /**
- * The line under the editor after «Otras ideas» (board Armar-Ideas, under a
- * dashed rule): how many ideas came, in the error's color, or the daily cap,
- * in muted pencil. It fades in over 150 ms and out over 150 ms.
+ * The line after «Otras ideas» (board Armar-Ideas), 8 dp under the ideas list
+ * it is about (F5): how many ideas came, in the error's color, or the daily
+ * cap, in muted pencil. It fades in over 150 ms and out over 150 ms.
  */
 @Composable
 fun EditorIdeasLine(state: EditorIdeasState) {
@@ -317,21 +318,22 @@ fun EditorIdeasLine(state: EditorIdeasState) {
         exit = fadeOut(tween(150, easing = LineOut)),
     ) {
         val line = shown ?: return@AnimatedVisibility
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            DashedRule()
-            if (line.isCap) CapLine(line.text) else EditorStatus(line.text, failed = true)
+        if (line.isCap) {
+            CapLine(line.text, Modifier.padding(top = Spacing.ControlToStatus))
+        } else {
+            EditorStatus(line.text, failed = true, placement = StatusPlacement.UNDER_CONTROL)
         }
     }
 }
 
 /** The cap's line: a pencil dash, then the text in the muted role. */
 @Composable
-private fun CapLine(text: String) {
+private fun CapLine(text: String, modifier: Modifier = Modifier) {
     val palette = LocalPalette.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        modifier = modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     ) {
         Icon(
             painter = painterResource(R.drawable.ideas_cap_dash),
