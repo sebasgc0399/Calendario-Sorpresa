@@ -13,18 +13,23 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -50,7 +55,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -61,9 +66,9 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -78,19 +83,18 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.ui.AppButtonSize
 import com.calendariosorpresas.app.ui.almanac.Haptic
 import com.calendariosorpresas.app.ui.almanac.Haptics
-import com.calendariosorpresas.app.ui.almanac.PencilEasing
 import com.calendariosorpresas.app.ui.almanac.rememberHaptics
 import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
-import com.calendariosorpresas.app.ui.almanac.scaledDelay
+import com.calendariosorpresas.app.ui.outlinedButtonTextStyle
+import com.calendariosorpresas.app.ui.secondaryLook
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -118,19 +122,22 @@ private val Arrive = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 /** The flight: Material 3's standard curve. */
 private val FlightEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
-private val RowHeight = 46.dp
-private val RulePitch = 47.dp
+/** An idea's row: a 48 dp touch target (S6). */
+internal val IdeaRowHeight = 48.dp
+
+/** A slot: the row and its 1 dp rule. */
+internal val IdeaRulePitch = IdeaRowHeight + 1.dp
 private val BulletWidth = 14.dp
 private val BulletGap = 10.dp
+
+/** The row's trailing «+», drawing only: the row reads as a button already. */
+private val PlusSize = 20.dp
 
 /** The tip's point sits this far right of the written text. */
 private val TipDx = 2.6.dp
 
-/** The board's line: Roboto 15 on an 18 line, in graphite. */
-private val LineStyle = TextStyle(fontSize = 15.sp, lineHeight = 18.sp)
-
-/** «Otras ideas»' pencil underline (76x6, board Armar-Mensaje). */
-private const val UNDERLINE = "M1 3.8C13 2.4 28 4.4 43 3.1C55 2.1 66 3.7 75 2.5"
+/** The board's line: the body style on an 18 line, in graphite. */
+private val LineStyle = TextStyle(lineHeight = 18.sp)
 
 /** The tip's sharpened wood and its body (the boards' pencil). */
 private val Wood = Color(0xFFE8CBA2)
@@ -209,9 +216,6 @@ internal class Pen(lines: List<String>) {
 
     var flight by mutableStateOf<IdeaFlight?>(null)
 
-    /** «Otras ideas»' underline, drawn on 0 to 1. */
-    var underline by mutableFloatStateOf(1f)
-
     var list: LayoutCoordinates? = null
     var rowsBox: LayoutCoordinates? = null
     val slots = mutableMapOf<Int, LayoutCoordinates>()
@@ -254,12 +258,12 @@ internal class Pen(lines: List<String>) {
         val box = rowsBox?.takeIf { it.isAttached }
         val slot = slots[k]?.takeIf { it.isAttached }
         if (box != null && slot != null) return box.localPositionOf(slot, Offset.Zero).y
-        return with(density) { k * RulePitch.toPx() }
+        return with(density) { k * IdeaRulePitch.toPx() }
     }
 
     /** Where the tip waits on slot [k]: the row's start plus 2.6 dp, hovering over the line's baseline. */
     fun slotStart(k: Int, density: Density): Offset = with(density) {
-        val baseline = slotTop(k, density) + (RowHeight.toPx() - LineStyle.lineHeight.toPx()) / 2 + 14.sp.toPx()
+        val baseline = slotTop(k, density) + (IdeaRowHeight.toPx() - LineStyle.lineHeight.toPx()) / 2 + 14.sp.toPx()
         Offset(TipDx.toPx(), baseline - TIP_HOVER.dp.toPx())
     }
 }
@@ -371,7 +375,7 @@ fun PencilIdeasList(
         Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = heading,
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
+                style = MaterialTheme.typography.labelSmall,
                 color = palette.muted,
                 modifier = Modifier.semantics {
                     heading()
@@ -382,9 +386,12 @@ fun PencilIdeasList(
             if (onOtherIdeas != null) {
                 Crossfade(targetState = writing || pen.busy, animationSpec = tween(120), label = "otrasIdeas") { busy ->
                     if (busy) {
-                        WritingLabel()
+                        // As tall as the button it stands for, so the heading's row keeps its height.
+                        Box(Modifier.heightIn(min = AppButtonSize.CompactTouch), contentAlignment = Alignment.Center) {
+                            WritingLabel()
+                        }
                     } else {
-                        OtherIdeasLink(enabled, { pen.underline }, haptics) {
+                        OtherIdeasButton(enabled, haptics) {
                             haptics.perform(Haptic.RELEASE)
                             onOtherIdeas()
                         }
@@ -425,7 +432,7 @@ fun PencilIdeasList(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = RulePitch)
+                        .heightIn(min = IdeaRulePitch)
                         .onGloballyPositioned { pen.slots[slot] = it }
                         .drawBehind {
                             val width = 1.dp.toPx()
@@ -453,64 +460,61 @@ private fun WritingLabel() {
     )
 }
 
-/**
- * The board's overhang (Armar-Mensaje: a 48-high button in the 24-high heading
- * row, `margin: -12px -8px -12px 0`): the link keeps its whole 48 dp, drawn and
- * touched, but takes [LinkOverhang] less above and below in the row, so the
- * row stays as tall as its text.
- */
-private fun Modifier.overhangsRow(): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-    val overhang = LinkOverhang.roundToPx()
-    layout(placeable.width, (placeable.height - 2 * overhang).coerceAtLeast(0)) { placeable.place(0, -overhang) }
+/** «Otras ideas»' leading mark: a circling arrow, a 24-unit shape for `Icon`'s tint. */
+private val RefreshGlyph: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "OtherIdeasRefresh",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = addPathNodes(
+            "M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z",
+        ),
+        fill = SolidColor(Color.Black),
+    ).build()
 }
 
-private val LinkOverhang = 12.dp
-
-/** «Otras ideas»: the primary label over its pencil underline ([underline], drawn on 0 to 1), a 48 dp tall target. */
+/**
+ * «Otras ideas»: a compact Secondary (S1) with its leading circling arrow, 44
+ * drawn in a 48 dp touch target, on the set's line, shape and words. A finger
+ * down plays the press haptic ([PressHaptic]), which is why it holds its own
+ * interaction source instead of using `SecondaryButton`.
+ */
 @Composable
-private fun OtherIdeasLink(enabled: Boolean, underline: () -> Float, haptics: Haptics, onClick: () -> Unit) {
-    val primary = MaterialTheme.colorScheme.primary
+private fun OtherIdeasButton(enabled: Boolean, haptics: Haptics, onClick: () -> Unit) {
+    val look = secondaryLook(MaterialTheme.colorScheme, enabled)
     val source = remember { MutableInteractionSource() }
     PressHaptic(source, haptics)
-    val path = remember { PathParser().parsePathString(UNDERLINE).toPath() }
-    val measure = remember { PathMeasure() }
-    val segment = remember { Path() }
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .overhangsRow()
-            .padding(start = 8.dp)
-            .heightIn(min = 48.dp)
-            // The press veil: a pill 36 dp high across the link (otras-ideas 2a).
-            .clickable(
-                interactionSource = source,
-                indication = rememberPressVeil(CircleShape, DpSize(Dp.Unspecified, 36.dp)),
-                enabled = enabled,
-                role = Role.Button,
+    // As the set's compact buttons: Material's 48 dp minimum stays off, so the drawn button is 44.
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .padding(start = 8.dp)
+                .heightIn(min = AppButtonSize.CompactTouch),
+        ) {
+            OutlinedButton(
                 onClick = onClick,
-            )
-            .padding(horizontal = 8.dp)
-            .drawBehind {
-                val progress = underline()
-                if (progress <= 0f) return@drawBehind
-                val unit = 1.dp.toPx()
-                translate(0f, size.height - 13.dp.toPx() - 6 * unit) {
-                    scale(unit, unit, pivot = Offset.Zero) {
-                        val drawn = if (progress >= 1f) {
-                            path
-                        } else {
-                            measure.setPath(path, false)
-                            segment.reset()
-                            measure.getSegment(0f, progress * measure.length, segment, true)
-                            segment
-                        }
-                        drawPath(drawn, primary.copy(alpha = if (enabled) 1f else 0.38f), style = Stroke(1.6f, cap = StrokeCap.Round))
-                    }
-                }
-            },
-    ) {
-        Text("Otras ideas", style = MaterialTheme.typography.labelLarge, color = primary.copy(alpha = if (enabled) 1f else 0.38f))
+                enabled = enabled,
+                shape = MaterialTheme.shapes.small,
+                border = look.line,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color.Transparent,
+                    contentColor = look.content,
+                    disabledContainerColor = Color.Transparent,
+                    disabledContentColor = look.content,
+                ),
+                contentPadding = PaddingValues(horizontal = AppButtonSize.SecondaryCompactPadding),
+                interactionSource = source,
+                modifier = Modifier.heightIn(min = AppButtonSize.Compact),
+            ) {
+                Icon(RefreshGlyph, contentDescription = null, modifier = Modifier.size(AppButtonSize.Icon))
+                Spacer(Modifier.width(AppButtonSize.IconGap))
+                Text("Otras ideas", style = outlinedButtonTextStyle())
+            }
+        }
     }
 }
 
@@ -522,7 +526,10 @@ private fun PressHaptic(source: MutableInteractionSource, haptics: Haptics) {
     }
 }
 
-/** One idea: the pencil bullet and the text in graphite, shown as far as the pencil has written it. */
+/**
+ * One idea: the pencil bullet and the text in graphite, shown as far as the
+ * pencil has written it, and at the row's end a «+» once the line is whole.
+ */
 @Composable
 private fun IdeaLine(row: PenRow, graphite: Color, enabled: Boolean, onClick: () -> Unit) {
     val haptics = rememberHaptics()
@@ -533,7 +540,7 @@ private fun IdeaLine(row: PenRow, graphite: Color, enabled: Boolean, onClick: ()
         horizontalArrangement = Arrangement.spacedBy(BulletGap),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = RowHeight)
+            .heightIn(min = IdeaRowHeight)
             // The press veil: the row's own box, corner 4 (otras-ideas 9a).
             .clickable(
                 interactionSource = source,
@@ -557,25 +564,37 @@ private fun IdeaLine(row: PenRow, graphite: Color, enabled: Boolean, onClick: ()
                     if (shown > 0f) clipRect(right = size.width * shown) { this@drawWithContent.drawContent() }
                 },
         )
-        Text(
-            text = row.text,
-            style = MaterialTheme.typography.bodyLarge.merge(LineStyle),
-            color = graphite,
-            onTextLayout = { row.layout = it },
-            modifier = Modifier
-                .onGloballyPositioned { row.coordinates = it }
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    val ms = row.writtenMs
-                    val layout = row.layout
-                    if (ms == null || layout == null) {
-                        drawContent()
-                        return@drawWithContent
-                    }
-                    val edge = edgeOf(row, layout, ms) ?: return@drawWithContent
-                    revealUpTo(layout, edge) { this@drawWithContent.drawContent() }
-                },
-        )
+        // The rest of the row holds the text at its own width (the eraser's smudge follows it).
+        Box(Modifier.weight(1f)) {
+            Text(
+                text = row.text,
+                style = MaterialTheme.typography.bodyLarge.merge(LineStyle),
+                color = graphite,
+                onTextLayout = { row.layout = it },
+                modifier = Modifier
+                    .onGloballyPositioned { row.coordinates = it }
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        val ms = row.writtenMs
+                        val layout = row.layout
+                        if (ms == null || layout == null) {
+                            drawContent()
+                            return@drawWithContent
+                        }
+                        val edge = edgeOf(row, layout, ms) ?: return@drawWithContent
+                        revealUpTo(layout, edge) { this@drawWithContent.drawContent() }
+                    },
+            )
+        }
+        // The «+»: drawing only, in graphite, once the pencil has finished the line.
+        Canvas(Modifier.size(PlusSize)) {
+            if (row.writtenMs != null) return@Canvas
+            val stroke = 1.5.dp.toPx()
+            val arm = 6.dp.toPx()
+            val middle = center
+            drawLine(graphite, Offset(middle.x - arm, middle.y), Offset(middle.x + arm, middle.y), stroke, StrokeCap.Round)
+            drawLine(graphite, Offset(middle.x, middle.y - arm), Offset(middle.x, middle.y + arm), stroke, StrokeCap.Round)
+        }
     }
 }
 
@@ -636,7 +655,7 @@ private fun DrawScope.drawSmudge(pen: Pen, color: Color) {
     val front = if (pen.wiping) (size.width + 14.dp.toPx()) * pen.front else size.width
     clipRect(right = front) {
         pen.erasedWidths.forEachIndexed { slot, width ->
-            val y = pen.slotTop(slot, this) + RowHeight.toPx() / 2
+            val y = pen.slotTop(slot, this) + IdeaRowHeight.toPx() / 2
             val end = (width + (BulletWidth + BulletGap).toPx()).coerceIn(24.dp.toPx(), size.width - 4.dp.toPx())
             val band = Path().apply {
                 moveTo(4.dp.toPx(), y)
@@ -739,7 +758,6 @@ internal suspend fun Pen.runPhase(erase: Boolean, density: Density, lines: () ->
 
 /** [runPhase]'s steps, for the phase numbered [turn]. */
 private suspend fun Pen.writePhase(turn: Int, erase: Boolean, density: Density, lines: () -> List<String>, writing: () -> Boolean) {
-    underline = 0f
     val scale = motionScale()
     val cuts = scale == 0f
     val erased = if (erase) rows.map { it.text } else emptyList()
@@ -780,12 +798,6 @@ private suspend fun Pen.writePhase(turn: Int, erase: Boolean, density: Density, 
         if (undoesEraser(erased, written = k)) restoreLines(lines(), cuts)
     }
     putDown(turn)
-    if (cuts) {
-        underline = 1f
-    } else {
-        scaledDelay(150)
-        Animatable(0f).animateTo(1f, tween(200, easing = PencilEasing)) { underline = value }
-    }
 }
 
 /** Nothing new came: the eraser is undone and the old [lines] come back with the smudge gone (E3). */

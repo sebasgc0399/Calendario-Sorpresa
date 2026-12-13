@@ -28,16 +28,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -75,15 +73,20 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.calendariosorpresas.app.sound.AppSound
 import com.calendariosorpresas.app.sound.AppSounds
 import com.calendariosorpresas.app.sound.TickSound
+import com.calendariosorpresas.app.ui.AppButtonSize
+import com.calendariosorpresas.app.ui.PrimaryState
+import com.calendariosorpresas.app.ui.primaryLabel
+import com.calendariosorpresas.app.ui.primaryLook
+import com.calendariosorpresas.app.ui.primaryState
 import com.calendariosorpresas.app.ui.almanac.Haptic
 import com.calendariosorpresas.app.ui.almanac.Haptics
 import com.calendariosorpresas.app.ui.almanac.SegmentTicker
@@ -218,7 +221,7 @@ internal fun Roulette(
         ) {
             Text(
                 text = "Gira la ruleta para saber qué sorpresa va este día.",
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+                style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.fillMaxWidth(),
             )
             Wheel(
@@ -250,32 +253,20 @@ internal fun Roulette(
                 enter = fadeIn(tween(FADE_MS)),
                 exit = fadeOut(tween(FADE_MS, easing = StandardAccelerate)),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 14.dp),
-                ) {
-                    Text(
-                        text = "No se pudo guardar el sorteo. Revisa tu conexión.",
-                        color = scheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                    TextButton(
-                        enabled = !screen.retrying,
-                        onClick = {
-                            screen.retrying = true
-                            scope.launch {
-                                draw.retry(screen)
-                                screen.retrying = false
-                            }
-                        },
-                    ) { Text("Reintentar") }
-                }
+                // The failure under «¡Girar!» (F5), with «Reintentar» under it.
+                RetryStatus(
+                    text = "No se pudo guardar el sorteo. Revisa tu conexión.",
+                    onRetry = {
+                        screen.retrying = true
+                        scope.launch {
+                            draw.retry(screen)
+                            screen.retrying = false
+                        }
+                    },
+                    retryEnabled = !screen.retrying,
+                    placement = StatusPlacement.UNDER_CONTROL,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
         // The winner's flight, over everything, into the header above.
@@ -605,11 +596,23 @@ private fun DrawScope.drawGlyph(glyph: Painter, size: Float, color: Color) {
     with(glyph) { draw(Size(size, size), colorFilter = ColorFilter.tint(color)) }
 }
 
+/** «¡Girar!», the wheel's Primary. */
+private const val SPIN_TEXT = "¡Girar!"
+
+/** «¡Girar!» while the wheel turns (text 100). */
+private const val SPIN_BUSY_TEXT = "Girando…"
+
+/** «¡Girar!»'s state: ready until the wheel is released, then busy until the result takes its place. */
+internal fun spinButtonState(ready: Boolean): PrimaryState = primaryState(enabled = true, busy = !ready)
+
+/** «¡Girar!»'s words, «Girando…» while the wheel turns. */
+internal fun spinLabel(ready: Boolean): String = primaryLabel(SPIN_TEXT, busy = !ready, busyText = SPIN_BUSY_TEXT)
+
 /**
  * The row under the wheel. «¡Girar!» spins it with a tap (B1: pressed to 0.96
- * with a key haptic); at the release it becomes the disabled «Girando…» chip,
- * its fill and label crossfading in 150 ms; once the wheel stopped, the result
- * line takes its place (R5b).
+ * with a key haptic); at the release it becomes the busy «Girando…», its fill
+ * and label crossfading in 150 ms; once the wheel stopped, the result line
+ * takes its place (R5b).
  */
 @Composable
 private fun SpinRowView(row: SpinRow, haptics: Haptics, onSpin: () -> Unit, modifier: Modifier) {
@@ -621,17 +624,17 @@ private fun SpinRowView(row: SpinRow, haptics: Haptics, onSpin: () -> Unit, modi
         label = "spinRow",
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp),
+            .heightIn(min = AppButtonSize.Full),
     ) { result ->
         if (result == null) {
-            SpinButton(ready = row == SpinRow.Ready, haptics = haptics, onSpin = onSpin, alfa = alfa)
+            SpinButton(ready = row == SpinRow.Ready, haptics = haptics, onSpin = onSpin)
         } else {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .heightIn(min = AppButtonSize.Full)
                     .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
             ) {
                 Icon(
@@ -643,17 +646,24 @@ private fun SpinRowView(row: SpinRow, haptics: Haptics, onSpin: () -> Unit, modi
                 Text(
                     text = "Sorpresa: ${result.type.label}",
                     color = scheme.primary,
-                    style = alfa.copy(fontSize = 18.sp, lineHeight = 21.6.sp),
+                    style = alfa,
                 )
             }
         }
     }
 }
 
+/**
+ * «¡Girar!», the set's Primary (UX batch F2), drawn here because it keeps its
+ * own press: pressed to 0.96 with the key haptic on the touch-down (B1), which
+ * a Material button would hold until the lift inside the day's scroll. Its
+ * look is the set's ([primaryLook]): the primary with its tinted shadow, then
+ * busy, «Girando…» on the primary at 85 %, until the result takes its place.
+ */
 @Composable
-private fun SpinButton(ready: Boolean, haptics: Haptics, onSpin: () -> Unit, alfa: TextStyle) {
+private fun SpinButton(ready: Boolean, haptics: Haptics, onSpin: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(6.dp)
+    val shape = MaterialTheme.shapes.small
     val interaction = remember { MutableInteractionSource() }
     val currentReady by rememberUpdatedState(ready)
     LaunchedEffect(interaction) {
@@ -665,14 +675,15 @@ private fun SpinButton(ready: Boolean, haptics: Haptics, onSpin: () -> Unit, alf
         animationSpec = if (pressed && ready) tween(100, easing = Standard) else spring(dampingRatio = 0.7f, stiffness = 400f),
         label = "press",
     )
+    val look = primaryLook(scheme, spinButtonState(ready), pressed)
     val chip = tween<Color>(FADE_MS, easing = Standard)
-    val fill by animateColorAsState(if (ready) scheme.primary else scheme.surfaceVariant, chip, label = "fill")
-    val elevation by animateDpAsState(if (ready) 4.dp else 0.dp, tween(FADE_MS, easing = Standard), label = "lift")
+    val fill by animateColorAsState(look.container, chip, label = "fill")
+    val elevation by animateDpAsState(look.shadow, tween(FADE_MS, easing = Standard), label = "lift")
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = AppButtonSize.Full)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -686,19 +697,17 @@ private fun SpinButton(ready: Boolean, haptics: Haptics, onSpin: () -> Unit, alf
                 enabled = ready,
                 role = Role.Button,
                 onClick = onSpin,
-            ),
+            )
+            .padding(horizontal = AppButtonSize.FullPadding),
     ) {
         Crossfade(targetState = ready, animationSpec = tween(FADE_MS, easing = Standard), label = "label") { isReady ->
-            if (isReady) {
-                Text("¡Girar!", color = scheme.onPrimary, style = alfa.copy(fontSize = 18.sp, lineHeight = 18.sp))
-            } else {
-                Text(
-                    text = "Girando…",
-                    color = scheme.onSurfaceVariant,
-                    style = alfa.copy(fontSize = 14.sp, lineHeight = 14.sp),
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
+            Text(
+                text = spinLabel(isReady),
+                color = look.content,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                modifier = if (isReady) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
     }
 }

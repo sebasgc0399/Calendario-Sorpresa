@@ -44,17 +44,19 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.account.PaperDialog
 import com.calendariosorpresas.app.surprises.ideas.EditorIdeasLine
 import com.calendariosorpresas.app.surprises.ideas.EditorIdeasList
 import com.calendariosorpresas.app.surprises.ideas.IdeaTarget
 import com.calendariosorpresas.app.surprises.ideas.clearsIdeasLineOnTap
 import com.calendariosorpresas.app.surprises.ideas.rememberEditorIdeas
+import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
@@ -407,7 +409,7 @@ private fun TypePicker(
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
             text = specialDayPrompt(dayNumber),
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+            style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -419,17 +421,22 @@ private fun TypePicker(
                 }
             }
         }
-        if (status == SaveStatus.Failed) EditorStatus("No se pudo guardar. Revisa tu conexión.", failed = true)
-        EditorPrimaryButton("Elegir", enabled = selected != null && status != SaveStatus.Saving) {
-            val type = selected ?: return@EditorPrimaryButton
-            status = SaveStatus.Saving
-            scope.launch {
-                try {
-                    onPicked(save(type))
-                } catch (e: FirebaseFirestoreException) {
-                    Log.w("TypePicker", "Could not save the type", e)
-                    status = SaveStatus.Failed
+        // «Elegir» and, 8 dp under it, the line when the save fails (F5).
+        Column {
+            EditorPrimaryButton("Elegir", enabled = selected != null, busy = status == SaveStatus.Saving) {
+                val type = selected ?: return@EditorPrimaryButton
+                status = SaveStatus.Saving
+                scope.launch {
+                    try {
+                        onPicked(save(type))
+                    } catch (e: FirebaseFirestoreException) {
+                        Log.w("TypePicker", "Could not save the type", e)
+                        status = SaveStatus.Failed
+                    }
                 }
+            }
+            if (status == SaveStatus.Failed) {
+                EditorStatus("No se pudo guardar. Revisa tu conexión.", failed = true, placement = StatusPlacement.UNDER_CONTROL)
             }
         }
     }
@@ -497,7 +504,7 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
             text = "Sorpresa: ${type.label}",
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 21.6.sp),
+            style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
@@ -513,17 +520,23 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
         }
         // The AI's ideas for the day and its type (the written message's are its quick
         // messages): a tapped one goes into the text at the cursor; the builder still saves it.
-        EditorIdeasList(
-            state = ideas,
-            field = bodyField,
-            target = ideaTarget,
-            enabled = status != SaveStatus.Saving,
-            max = BODY_MAX,
-            onField = {
-                bodyField = it
-                status = SaveStatus.Idle
-            },
-        )
+        // Under the list, 8 dp apart, how many «Otras ideas» brought or the daily cap (board
+        // Armar-Ideas, F5): the line sits under the control it is about. Nothing shows while the
+        // AI is not there; on top, so the chosen idea's copy flies over the fields below.
+        if (ideas.visible) Column(Modifier.zIndex(1f)) {
+            EditorIdeasList(
+                state = ideas,
+                field = bodyField,
+                target = ideaTarget,
+                enabled = status != SaveStatus.Saving,
+                max = BODY_MAX,
+                onField = {
+                    bodyField = it
+                    status = SaveStatus.Idle
+                },
+            )
+            EditorIdeasLine(ideas)
+        }
         NotebookField(
             value = title,
             onValueChange = {
@@ -572,10 +585,12 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
                 )
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // «Guardar» and, 8 dp under it, how the save went or what it still needs (F5).
+        Column {
             EditorPrimaryButton(
                 text = "Guardar",
-                enabled = canSaveSurprise(type, body, hasDeadline = deadline != null) && status != SaveStatus.Saving,
+                enabled = canSaveSurprise(type, body, hasDeadline = deadline != null),
+                busy = status == SaveStatus.Saving,
             ) {
                 ideas.clearLine()
                 // An idea still flying is not in the text yet: saving now would leave it out.
@@ -594,27 +609,38 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
                 }
             }
             when (status) {
-                SaveStatus.Saved -> EditorStatus("Guardado.", failed = false)
-                SaveStatus.Failed -> EditorStatus("No se pudo guardar. Inténtalo de nuevo.", failed = true)
+                SaveStatus.Saved -> EditorStatus("Guardado.", failed = false, placement = StatusPlacement.UNDER_CONTROL)
+                SaveStatus.Failed -> EditorStatus(
+                    "No se pudo guardar. Inténtalo de nuevo.",
+                    failed = true,
+                    placement = StatusPlacement.UNDER_CONTROL,
+                )
                 SaveStatus.Idle, SaveStatus.Saving -> saveHint(type, body, hasDeadline = deadline != null, dayId.toIntOrNull(), stored)?.let { hint ->
                     Text(
                         text = hint,
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalPalette.current.muted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = Spacing.ControlToStatus),
                     )
                 }
             }
         }
-        // How many ideas «Otras ideas» brought, or the daily cap (board Armar-Ideas).
-        EditorIdeasLine(ideas)
     }
 }
 
+/** The question a photo's ✕ asks before it takes the photo out (S5), and its confirming button. */
+internal const val REMOVE_PHOTO_TITLE = "¿Quitar esta foto?"
+internal const val REMOVE_PHOTO_CONFIRM = "Quitar"
+
+/** The photo a tapped ✕ asks about: none while a change to the list is under way, which keeps the ✕ waiting. */
+internal fun photoToConfirm(path: String, busy: Boolean): String? = path.takeUnless { busy }
+
 /**
  * The photos of a photo surprise: the grid so far, each photo with its button
- * to take it out, and the buttons to add more, up to
+ * to take it out once «¿Quitar esta foto?» is confirmed, and the buttons to add more, up to
  * [MediaLimits.PHOTOS_MAX]. Several picked at once go up one by one; a failure
  * stops the rest and keeps the ones already added. Taking one out keeps the
  * others and the buttons waiting until the new list is back.
@@ -637,6 +663,27 @@ private fun PhotoAlbumEditor(
     val latest = remember(calendarId, dayId) { mutableStateOf(photos) }
     SideEffect { latest.value = photos }
     val room = MediaLimits.PHOTOS_MAX - photos.size
+    // The photo whose ✕ was tapped, while «¿Quitar esta foto?» asks.
+    var confirming by remember(calendarId, dayId) { mutableStateOf<String?>(null) }
+
+    fun remove(path: String) {
+        // One change to the list at a time: removeSurprisePhoto writes the whole list from `latest`,
+        // so the other ✕ and the upload buttons wait until it is back. Read here as well, for a
+        // confirmation that lands once another change has started.
+        if (work.isBusy) return
+        work = MediaWork.Removing
+        scope.launch {
+            work = try {
+                // The new list is set before the builder is idle again, so the next change starts from it.
+                latest.value = removeSurprisePhoto(calendarId, dayId, latest.value, path)
+                onChanged(latest.value)
+                MediaWork.Idle
+            } catch (e: FirebaseFirestoreException) {
+                Log.w("PhotoAlbumEditor", "Could not take a photo out of $dayId", e)
+                MediaWork.Failed("No se pudo quitar la foto. Inténtalo de nuevo.")
+            }
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -654,7 +701,7 @@ private fun PhotoAlbumEditor(
                     room > 0 -> "Llevas ${photos.size} de ${MediaLimits.PHOTOS_MAX} fotos. Puedes agregar más o quitar alguna."
                     else -> "Ya tienes las ${MediaLimits.PHOTOS_MAX} fotos. Quita alguna para poner otra."
                 },
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
@@ -670,22 +717,21 @@ private fun PhotoAlbumEditor(
             removeEnabled = !work.isBusy,
             max = MediaLimits.PHOTOS_MAX,
         ) { path ->
-            // One change to the list at a time: removeSurprisePhoto writes the whole list from `latest`,
-            // so the other ✕ and the upload buttons wait until it is back. Read here as well, for a
-            // second tap that lands before the buttons are drawn disabled.
-            if (work.isBusy) return@PhotoThumbnails
-            work = MediaWork.Removing
-            scope.launch {
-                work = try {
-                    // The new list is set before the builder is idle again, so the next change starts from it.
-                    latest.value = removeSurprisePhoto(calendarId, dayId, latest.value, path)
-                    onChanged(latest.value)
-                    MediaWork.Idle
-                } catch (e: FirebaseFirestoreException) {
-                    Log.w("PhotoAlbumEditor", "Could not take a photo out of $dayId", e)
-                    MediaWork.Failed("No se pudo quitar la foto. Inténtalo de nuevo.")
-                }
-            }
+            // The ✕ asks first (S5); a tap that lands while a change is under way asks nothing.
+            confirming = photoToConfirm(path, work.isBusy)
+        }
+        confirming?.let { path ->
+            PaperDialog(
+                title = REMOVE_PHOTO_TITLE,
+                text = null,
+                confirmText = REMOVE_PHOTO_CONFIRM,
+                onConfirm = {
+                    confirming = null
+                    remove(path)
+                },
+                onDismissRequest = { confirming = null },
+                destructive = true,
+            )
         }
         // How it went, under the grid; while it works, the grid says it (PhotoThumbnails); a removal says nothing.
         when (val current = work) {
@@ -836,7 +882,7 @@ private fun SeenStatus(seen: SeenState) {
                         )
                         Text(
                             text = line,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 19.5.sp, fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.labelLarge,
                             color = scheme.onSurface,
                         )
                     }

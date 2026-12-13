@@ -346,7 +346,7 @@ internal fun DayHeader(
                     date?.let {
                         SpaceWrappedText(
                             text = dayCapsLine(it),
-                            style = MaterialTheme.typography.labelMedium.copy(lineHeight = 12.sp, letterSpacing = 1.4.sp),
+                            style = MaterialTheme.typography.labelSmall,
                             color = muted,
                         )
                     }
@@ -384,7 +384,7 @@ internal fun DayHeader(
 private fun TypeLineRow(line: TypeLine, slot: DayHeaderSlot, glyphModifier: Modifier) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val ink = MaterialTheme.colorScheme.onSurface
-    val style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 18.sp)
+    val style = MaterialTheme.typography.titleMedium
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
             contentAlignment = Alignment.Center,
@@ -470,7 +470,10 @@ private fun HeaderMeta(
     }
 }
 
-/** «★ ESPECIAL» (board Abrir-Audio): primary, Roboto 11 sp, spacing 1.6. */
+/**
+ * «★ ESPECIAL» (board Abrir-Audio): primary, in the overline style; the ★ is
+ * the tag's mark, drawn a little larger, like an icon.
+ */
 @Composable
 private fun SpecialTag(tag: String) {
     val primary = MaterialTheme.colorScheme.primary
@@ -479,7 +482,7 @@ private fun SpecialTag(tag: String) {
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier.padding(bottom = 4.dp),
     ) {
-        val style = MaterialTheme.typography.labelSmall.copy(lineHeight = 11.sp, letterSpacing = 1.6.sp)
+        val style = MaterialTheme.typography.labelSmall
         Text(text = "★", style = style.copy(fontSize = 14.sp, lineHeight = 14.sp, letterSpacing = 0.sp), color = primary)
         Text(text = tag, style = style, color = primary, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }

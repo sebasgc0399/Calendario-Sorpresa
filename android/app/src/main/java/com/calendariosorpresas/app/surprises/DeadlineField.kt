@@ -8,16 +8,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,10 +41,15 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.calendariosorpresas.app.ui.ButtonStack
+import com.calendariosorpresas.app.ui.CANCEL_TEXT
+import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
 import com.calendariosorpresas.app.ui.almanac.PencilMark
 import com.calendariosorpresas.app.ui.theme.AlmanacType
@@ -155,11 +160,15 @@ private val TornTop = object : Shape {
 
 private val weekdayInitials = listOf("L", "M", "X", "J", "V", "S", "D")
 
+/** A week's row in the picker: a day's least touch target, 48 (UX batch K7). */
+internal val DeadlineDayRow: Dp = 48.dp
+
 /**
  * The picker as a sheet torn off the almanac (board Armar-Vale): [title], the
  * month, its weeks from Monday with Sundays in the primary, and only
  * [deadlineDays] offered. The chosen day gets the pencil circle and its line
- * ([chosen]); «Listo» hands it to [onDone].
+ * ([chosen]); «Listo», the full-width Primary, hands it to [onDone], with
+ * «Cancelar» under it.
  */
 @Composable
 private fun DeadlinePicker(
@@ -191,7 +200,7 @@ private fun DeadlinePicker(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp, lineHeight = 24.sp),
+                    style = MaterialTheme.typography.headlineSmall,
                     color = scheme.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
@@ -200,11 +209,11 @@ private fun DeadlinePicker(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 14.dp)
-                        .height(44.dp),
+                        .heightIn(min = 44.dp),
                 ) {
                     Text(
                         text = monthFormat.format(firstDay).uppercase(spanish),
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, letterSpacing = 2.2.sp),
+                        style = MaterialTheme.typography.labelSmall,
                         color = scheme.onSurface,
                     )
                 }
@@ -233,7 +242,7 @@ private fun DeadlinePicker(
                     deadlineMonthCells(firstDay).chunked(7).forEach { week ->
                         Row(Modifier.fillMaxWidth()) {
                             repeat(7) { i ->
-                                Box(Modifier.weight(1f).height(44.dp), contentAlignment = Alignment.Center) {
+                                Box(Modifier.weight(1f).height(DeadlineDayRow), contentAlignment = Alignment.Center) {
                                     week.getOrNull(i)?.let { day ->
                                         DeadlineDay(day, offered = day in days, selected = day == selected) { selected = day }
                                     }
@@ -253,17 +262,10 @@ private fun DeadlinePicker(
                     )
                 }
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-            ) {
-                TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = palette.muted)) {
-                    Text("Cancelar", style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
-                }
-                EditorPrimaryButton("Listo", enabled = selected != null, compact = true) { selected?.let(onDone) }
+            // The sheet keeps its drawing; its buttons are the set's (F9): «Listo» on top, «Cancelar» under it.
+            ButtonStack(Modifier.padding(top = Spacing.TextToControl)) {
+                EditorPrimaryButton("Listo", enabled = selected != null) { selected?.let(onDone) }
+                SecondaryButton(text = CANCEL_TEXT, onClick = onDismiss)
             }
         }
     }
@@ -284,14 +286,17 @@ private fun DeadlineDay(day: LocalDate, offered: Boolean, selected: Boolean, onC
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
+            // At least 48 × 48 to the touch where seven columns leave a day narrower.
+            .minimumInteractiveComponentSize()
             .selectable(selected = selected, enabled = offered, role = Role.RadioButton, onClick = onClick)
             .semantics { contentDescription = deadlineDayName(day) },
     ) {
         if (selected) PencilMark(PencilAsset.TODAY_CIRCLE, scheme.primary, Modifier.size(width = 44.dp, height = 40.dp))
+        // The picker's numbers keep their drawn line.
         Text(
             text = "${day.dayOfMonth}",
             style = if (selected) {
-                MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 18.sp)
+                MaterialTheme.typography.titleMedium.copy(lineHeight = 18.sp)
             } else {
                 MaterialTheme.typography.bodyLarge.copy(lineHeight = 16.sp)
             },

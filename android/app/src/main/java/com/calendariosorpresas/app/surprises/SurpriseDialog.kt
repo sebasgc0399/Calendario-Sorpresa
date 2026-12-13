@@ -23,11 +23,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
@@ -35,8 +38,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.almanac.PressVeilMotion
 import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
 import java.time.Instant
@@ -115,6 +118,11 @@ internal fun DayScreen(
     val line = dayTypeLine(isBuilder, knownType, builderRead, openedType, recipientRead, knownEmpty = isEmptyDay)
     val pane = daySpoken(dayNumber, date)
     val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    // The scrolling area's height and the header's, for the room a centred state takes under the header (F4).
+    var viewportHeight by remember { mutableIntStateOf(0) }
+    var headerHeight by remember { mutableIntStateOf(0) }
+    val stateHeight = with(density) { (viewportHeight - headerHeight).toDp() } - ContentTop - ContentBottom
     Surface(
         modifier = modifier
             .fillMaxSize()
@@ -128,6 +136,7 @@ internal fun DayScreen(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .onSizeChanged { viewportHeight = it.height }
                     .verticalScroll(rememberScrollState()),
             ) {
                 DayHeader(
@@ -138,23 +147,31 @@ internal fun DayScreen(
                     isEmptyDay = isEmptyDay,
                     isSpecial = isSpecialDay,
                     slot = slot,
-                    modifier = headerModifier,
+                    modifier = headerModifier.onSizeChanged { headerHeight = it.height },
                     numberModifier = numberModifier,
                     glyphModifier = glyphModifier,
                 )
                 Column(
                     contentModifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 24.dp),
+                        .padding(start = Spacing.Side, end = Spacing.Side, top = ContentTop, bottom = ContentBottom),
                 ) {
-                    // Body text as the dialog had it, and as the boards' state lines are (14 sp).
+                    // Body text as the dialog had it, and as the boards' state lines are: the body style (S6).
                     ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
                         if (isBuilder) {
                             BuilderDay(calendarId, dayId, dayNumber, unlockAt, isSpecialDay, header = slot, contentSlot = contentSlot) {
                                 builderRead = it
                             }
                         } else {
-                            RecipientDay(calendarId, dayId, unlockAt, isSpecialDay, contentSlot = contentSlot) {
+                            RecipientDay(
+                                calendarId,
+                                dayId,
+                                unlockAt,
+                                isSpecialDay,
+                                contentSlot = contentSlot,
+                                onBackToCalendar = onBack,
+                                stateHeight = stateHeight.coerceAtLeast(0.dp),
+                            ) {
                                 openedType = it
                                 recipientRead = true
                             }
@@ -166,10 +183,14 @@ internal fun DayScreen(
     }
 }
 
+/** The gaps above and under the day's content, under its header. */
+private val ContentTop = 20.dp
+private val ContentBottom = 24.dp
+
 /**
  * The day's top bar (boards Abrir-*, Armar-Ruleta): the 48 dp back arrow,
  * «Volver al calendario», a button pressed with the batch's veil (abrir-dia
- * A0) instead of a ripple, and the [title] centred, 13 sp, muted.
+ * A0) instead of a ripple, and the [title] centred in the small style, muted.
  */
 @Composable
 private fun DayTopBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -198,7 +219,7 @@ private fun DayTopBar(title: String, onBack: () -> Unit, modifier: Modifier = Mo
         }
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 13.sp),
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             maxLines = 1,

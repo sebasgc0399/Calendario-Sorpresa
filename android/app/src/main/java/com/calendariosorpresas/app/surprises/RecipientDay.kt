@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.GenericShape
@@ -34,11 +35,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.calendariosorpresas.app.ui.StateAction
+import com.calendariosorpresas.app.ui.StateBlock
+import com.calendariosorpresas.app.ui.StateKind
 import com.calendariosorpresas.app.ui.almanac.LockGlyph
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
 import com.calendariosorpresas.app.ui.almanac.PencilMark
+import com.calendariosorpresas.app.ui.theme.AppType
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.time.Duration
@@ -97,9 +103,11 @@ private fun recipientStateOf(read: DayReadState<DayContent>): RecipientState = w
  * message waits for the mark ([SeenGate]), which the rules need to take it.
  * [onType] hears, once the day is read, the opened surprise's type, or null
  * with none to show, for the day's header. With nothing to show, the day
- * reads as one of board Abrir-Estados' states. The read's wait is the
- * [contentSlot]'s ([DayContentSlot]): its skeleton, and its error row with
- * «Reintentar».
+ * reads as one centred state ([recipientStateBlock], F4), at least
+ * [stateHeight] tall, with «Volver al calendario» calling [onBackToCalendar];
+ * a day the server marked empty keeps its sheet ([EmptyDay]). The read's wait
+ * is the [contentSlot]'s ([DayContentSlot]): its skeleton, and its error row
+ * with «Reintentar».
  */
 @Composable
 internal fun RecipientDay(
@@ -108,6 +116,8 @@ internal fun RecipientDay(
     unlockAt: Instant,
     isSpecialDay: Boolean = false,
     contentSlot: DaySlot = DaySlot(),
+    onBackToCalendar: (() -> Unit)? = null,
+    stateHeight: Dp = 0.dp,
     onType: (SurpriseType?) -> Unit = {},
 ) {
     val key = DayReadKey(calendarId, dayId, isBuilder = false)
@@ -143,8 +153,34 @@ internal fun RecipientDay(
         error = "No se pudo abrir la sorpresa. Inténtalo de nuevo.",
         onRetry = read::restart,
     ) {
-        RecipientContent(calendarId, dayId, unlockAt, isSpecialDay, state, seen)
+        RecipientContent(calendarId, dayId, unlockAt, isSpecialDay, state, seen, onBackToCalendar, stateHeight)
     }
+}
+
+/** A recipient's day with nothing to show, as one centred state (F4): its [kind], [message] and [action]. */
+internal data class DayStateBlock(
+    val kind: StateKind,
+    val message: String,
+    val action: StateAction = StateAction.BACK_TO_CALENDAR,
+)
+
+/**
+ * The centred state a recipient's day shows (F4): locked before [unlockAt],
+ * nothing there yet after it ([closedDayText]'s words), or the surprise still
+ * being prepared, each with «Volver al calendario». None for a day the server
+ * marked empty (its sheet stays), one with content, or a read under way.
+ */
+internal fun recipientStateBlock(state: RecipientState, unlockAt: Instant, now: Instant): DayStateBlock? = when (state) {
+    is RecipientState.Locked -> if (state.mark != null) {
+        null
+    } else {
+        DayStateBlock(
+            kind = if (closedDayTile(unlockAt, now) == StateTile.LOCKED) StateKind.LOCKED else StateKind.EMPTY,
+            message = closedDayText(unlockAt, now, isEmpty = false),
+        )
+    }
+    RecipientState.Waiting -> DayStateBlock(StateKind.EMPTY, "Tu sorpresa aún se está preparando. Vuelve más tarde.")
+    RecipientState.Loading, RecipientState.Error, is RecipientState.Ready -> null
 }
 
 /** The recipient's day once read; while it waits or failed, the slot shows its skeleton or its error row. */
@@ -156,19 +192,26 @@ private fun RecipientContent(
     isSpecialDay: Boolean,
     state: RecipientState,
     seen: SeenGate,
+    onBackToCalendar: (() -> Unit)?,
+    stateHeight: Dp,
 ) {
+    val now = Instant.now()
+    val block = recipientStateBlock(state, unlockAt, now)
+    if (block != null) {
+        StateBlock(
+            kind = block.kind,
+            message = block.message,
+            action = block.action,
+            onAction = onBackToCalendar,
+            modifier = Modifier.heightIn(min = stateHeight),
+        )
+        return
+    }
     when (val current = state) {
-        RecipientState.Loading, RecipientState.Error -> Unit
-        is RecipientState.Locked -> {
-            val now = Instant.now()
-            val mark = current.mark
-            if (mark != null) {
-                EmptyDay(unlockAt, mark, closedDayText(unlockAt, now, isEmpty = true))
-            } else {
-                StateLine(closedDayTile(unlockAt, now), closedDayText(unlockAt, now, isEmpty = false))
-            }
+        RecipientState.Loading, RecipientState.Error, RecipientState.Waiting -> Unit
+        is RecipientState.Locked -> current.mark?.let { mark ->
+            EmptyDay(unlockAt, mark, closedDayText(unlockAt, now, isEmpty = true))
         }
-        RecipientState.Waiting -> StateLine(StateTile.PREPARING, "Tu sorpresa aún se está preparando. Vuelve más tarde.")
         is RecipientState.Ready -> Column {
             SurpriseContent(
                 current.surprise,
@@ -329,14 +372,14 @@ internal fun EmptyDay(unlockAt: Instant, mark: EmptyMark?, headline: String, isB
         EmptySheet(dayDateOf(unlockAt), crossed = emptySheetCrossed(mark))
         Text(
             text = headline,
-            style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 26.4.sp),
+            style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 26.dp),
         )
         emptyDayNote(mark, isBuilder)?.let {
             Text(
                 text = it,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+                style = MaterialTheme.typography.bodyLarge,
                 color = LocalPalette.current.muted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp),
@@ -473,23 +516,23 @@ internal fun SurpriseContent(
     }
 }
 
-/** A message's body line (board Abrir-Mensaje), which its skeleton's rule lines keep too. */
-internal val MessageBodyLineHeight = 27.2.sp
+/** A message's body line (board Abrir-Mensaje): the body style's, which its skeleton's rule lines keep too. */
+internal val MessageBodyLineHeight = AppType.body.lineHeight
 
-/** A message (board Abrir-Mensaje): its title in Alfa Slab One, 24 sp, and its body in Roboto, 17 sp. */
+/** A message (board Abrir-Mensaje): its title in the title style and its body in the body style (S6). */
 @Composable
 private fun MessageContent(surprise: Surprise) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (surprise.title.isNotBlank()) {
             Text(
                 text = surprise.title,
-                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.8.sp),
+                style = MaterialTheme.typography.headlineSmall,
             )
         }
         if (surprise.body.isNotBlank()) {
             Text(
                 text = surprise.body,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = MessageBodyLineHeight),
+                style = MaterialTheme.typography.bodyLarge,
             )
         }
     }
@@ -503,7 +546,8 @@ internal fun wordsTitle(type: SurpriseType?, title: String): String? = title.tak
 
 /**
  * The words that come with a photo, a video or an audio (boards Abrir-Fotos,
- * Abrir-Video, Abrir-Audio): a 20 sp title ([wordsTitle]) and a 15 sp body.
+ * Abrir-Video, Abrir-Audio): a title ([wordsTitle]) in the title style and
+ * the body in the body style (S6).
  */
 @Composable
 private fun MediaWords(surprise: Surprise, modifier: Modifier = Modifier) {
@@ -511,13 +555,13 @@ private fun MediaWords(surprise: Surprise, modifier: Modifier = Modifier) {
         wordsTitle(surprise.type, surprise.title)?.let { title ->
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 24.sp),
+                style = MaterialTheme.typography.titleLarge,
             )
         }
         if (surprise.body.isNotBlank()) {
             Text(
                 text = surprise.body,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.5.sp),
+                style = MaterialTheme.typography.bodyLarge,
             )
         }
     }

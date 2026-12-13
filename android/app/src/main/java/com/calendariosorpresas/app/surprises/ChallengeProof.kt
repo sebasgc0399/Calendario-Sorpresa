@@ -63,11 +63,12 @@ private sealed interface ProofState {
 /** What the recipient reads once a proof went up. */
 private const val PROOF_SENT = "¡Prueba enviada!"
 
-/** Reads the proof of [dayId] once, and again whenever [revision] changes. */
+/** Reads the proof of [dayId] once, and again whenever [revision] changes; after a failure it reads as loading again. */
 @Composable
 private fun rememberProof(calendarId: String, dayId: String, revision: Int): ProofState {
     var state by remember(calendarId, dayId) { mutableStateOf<ProofState>(ProofState.Loading) }
     LaunchedEffect(calendarId, dayId, revision) {
+        if (state == ProofState.Error) state = ProofState.Loading
         state = try {
             ProofState.Loaded(fetchProof(calendarId, dayId))
         } catch (e: StorageException) {
@@ -149,20 +150,20 @@ internal fun ChallengeCard(surprise: Surprise) {
     ) {
         Text(
             text = "EL RETO",
-            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 11.sp, letterSpacing = 2.4.sp),
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary,
         )
         if (surprise.title.isNotBlank()) {
             Text(
                 text = surprise.title,
-                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.8.sp),
+                style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.padding(top = 10.dp),
             )
         }
         if (surprise.body.isNotBlank()) {
             Text(
                 text = surprise.body,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+                style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(top = 10.dp),
             )
         }
@@ -182,7 +183,7 @@ internal fun ChallengeDeadline(dueAt: Instant) {
         DeadlinePage(deadlineTile(dueAt, zone), passed = hasPassed(dueAt, now))
         Text(
             text = deadlineLine(dueAt, now, zone),
-            style = MaterialTheme.typography.labelLarge.copy(lineHeight = 18.9.sp),
+            style = MaterialTheme.typography.labelLarge,
         )
     }
 }
@@ -269,8 +270,8 @@ private fun ProofTiming(proof: ProofFile, dueAt: Instant?, canChange: Boolean, l
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-            ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.2.sp)) { lead() }
-            proofTimingText(stamp, canChange)?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.2.sp)) }
+            ProvideTextStyle(MaterialTheme.typography.labelLarge) { lead() }
+            proofTimingText(stamp, canChange)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
         when (stamp) {
             ProofStamp.ON_TIME -> InkStamp(stamp.label, MaterialTheme.colorScheme.primary, degrees = -12f, textSize = 14.dp, letterSpacing = 1f)
@@ -297,12 +298,12 @@ internal fun proofClosedText(unlockAt: Instant, dueAt: Instant?, now: Instant): 
  */
 internal fun showsProofSent(work: MediaWork, closed: Boolean): Boolean = work == MediaWork.Done && !closed
 
-/** A proof section's title (board Abrir-Reto: Alfa Slab One, 18 sp). */
+/** A proof section's title (board Abrir-Reto: Alfa Slab One, 18 sp, the button style's size). */
 @Composable
 private fun ProofTitle(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 21.6.sp),
+        style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.semantics { heading() },
     )
 }
@@ -328,13 +329,13 @@ internal fun ProofUpload(calendarId: String, dayId: String, unlockAt: Instant, d
         val proof = (state as? ProofState.Loaded)?.proof
         when (state) {
             ProofState.Loading -> Text("Buscando tu prueba…")
-            ProofState.Error -> Text("No se pudo saber si ya enviaste una prueba.")
+            ProofState.Error -> RetryStatus("No se pudo saber si ya enviaste una prueba.", onRetry = { revision++ })
             is ProofState.Loaded -> if (proof == null) {
                 if (closedText == null) {
                     Text(
                         "Cuando lo cumplas, envía una foto o un vídeo " +
                             "(de ${MediaLimits.PROOF_VIDEO_MAX.minutesLabel()} como máximo).",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+                        style = MaterialTheme.typography.bodyLarge,
                     )
                 }
             } else {
@@ -375,11 +376,13 @@ internal fun ProofUpload(calendarId: String, dayId: String, unlockAt: Instant, d
 /** The builder's side: the proof, once the recipient has sent it, with its stamp. */
 @Composable
 internal fun ProofView(calendarId: String, dayId: String, dueAt: Instant?) {
+    // «Reintentar» bumps it to read the proof again.
+    var revision by remember(calendarId, dayId) { mutableIntStateOf(0) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ProofTitle("Prueba del reto")
-        when (val state = rememberProof(calendarId, dayId, revision = 0)) {
+        when (val state = rememberProof(calendarId, dayId, revision)) {
             ProofState.Loading -> Text("Buscando la prueba…")
-            ProofState.Error -> Text("No se pudo cargar la prueba.")
+            ProofState.Error -> RetryStatus("No se pudo cargar la prueba.", onRetry = { revision++ })
             is ProofState.Loaded -> {
                 val proof = state.proof
                 if (proof == null) {
