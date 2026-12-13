@@ -558,6 +558,24 @@ internal fun landingConfirms(day: DayStage.Day, date: LocalDate, person: String,
     !day.key.isBuilder && opened.markOpened(person, day.key.calendarId, date)
 
 /**
+ * The first open's cues at [day]'s content in (U4.4 event 3): [confirm], the
+ * `CONFIRM` haptic, then [reveal], the reveal note, together and once, on the
+ * open that [landingConfirms]. A later open and the builder's day are silent.
+ */
+internal fun cueFirstOpen(
+    day: DayStage.Day,
+    date: LocalDate,
+    person: String,
+    opened: OpenedDays,
+    confirm: () -> Unit,
+    reveal: () -> Unit,
+) {
+    if (!landingConfirms(day, date, person, opened)) return
+    confirm()
+    reveal()
+}
+
+/**
  * The flights of one stage's content: [flies] puts a shared-bounds key on a
  * number or a glyph (abrir-dia O3 and "A seen day"), flown on the arc of the
  * path the host takes ([stageMotion]); with «Quitar animaciones» nothing

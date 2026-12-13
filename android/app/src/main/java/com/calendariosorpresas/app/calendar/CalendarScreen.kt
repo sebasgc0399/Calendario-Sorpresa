@@ -104,6 +104,8 @@ import com.calendariosorpresas.app.notifications.WaitingSurprise
 import com.calendariosorpresas.app.notifications.WaitingSurpriseSheet
 import com.calendariosorpresas.app.notifications.rememberWaitingSurprise
 import com.calendariosorpresas.app.notifications.waitingSheetDue
+import com.calendariosorpresas.app.sound.AppSound
+import com.calendariosorpresas.app.sound.AppSounds
 import com.calendariosorpresas.app.surprises.DayArrival
 import com.calendariosorpresas.app.surprises.DayOpening
 import com.calendariosorpresas.app.surprises.DayReadCache
@@ -790,10 +792,17 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     }
     // Content in (abrir-dia W6): the open day has landed and its content is fully in, at
     // max(R + 400, t_ready + 200), or max(R + 462, t_ready + 200) from the sheet. The first
-    // open's CONFIRM and its opened flag; the reveal sound joins them here.
+    // open's CONFIRM, its opened flag and the reveal note (U4.4 event 3).
     val dayContentIn: (DayStage.Day) -> Unit = { stage ->
         daysByCalendar?.let { findOpenDay(stage.key, it) }?.let { day ->
-            if (landingConfirms(stage, day.date, user.uid, openedDays)) haptics.perform(Haptic.CONFIRM)
+            cueFirstOpen(
+                stage,
+                day.date,
+                user.uid,
+                openedDays,
+                confirm = { haptics.perform(Haptic.CONFIRM) },
+                reveal = { AppSounds.play(AppSound.REVEAL) },
+            )
         }
     }
     // The only call site of the full-screen day (T5's header, L54), the open one or one still

@@ -133,4 +133,25 @@ class DayHandOffTest {
         assertTrue(landingConfirms(gridDay, tenthDate, person = "ana", opened = fromGrid))
         assertFalse(landingConfirms(sheetDay, tenthDate, person = "ana", opened = fromGrid))
     }
+
+    @Test
+    fun `the reveal note plays with the first open's CONFIRM, after it, and never on a later open or the builder's day`() {
+        val opened = OpenedDays(MemoryPreferences())
+        val cues = mutableListOf<String>()
+        val cue = { day: DayStage.Day, person: String ->
+            cueFirstOpen(day, tenthDate, person, opened, confirm = { cues += "confirm" }, reveal = { cues += "reveal" })
+        }
+        cue(gridDay, "ana")
+        assertEquals(listOf("confirm", "reveal"), cues)
+        // The same day again, from the grid or the sheet: silent.
+        cue(gridDay, "ana")
+        cue(sheetDay, "ana")
+        assertEquals(listOf("confirm", "reveal"), cues)
+        // The builder's day keeps the roulette's cues and has no reveal.
+        cue(DayStage.Day(tenth.copy(isBuilder = true), DaySource.GRID), "ana")
+        assertEquals(listOf("confirm", "reveal"), cues)
+        // Each person has their own first open.
+        cue(sheetDay, "leo")
+        assertEquals(listOf("confirm", "reveal", "confirm", "reveal"), cues)
+    }
 }
