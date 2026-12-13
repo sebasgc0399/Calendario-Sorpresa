@@ -281,6 +281,13 @@ private val INLINE_FIXED_DP =
 
 private const val TILE_PADDING_DP = 6f
 
+/** The most lines a tile's label may take under its icon (UX). */
+private const val TILE_MAX_LINES = 2
+
+/** The width a tile's label gets when [count] tiles share [widthDp] side by side. */
+internal fun tileLabelWidthDp(count: Int, widthDp: Float): Float =
+    (widthDp - (count - 1) * SOURCE_GAP_DP) / count - TILE_FIXED_DP
+
 /**
  * The parts of a [label] that must stay on one line: an inline button's whole
  * label, a tile's every word (a tile puts its words under its icon, line by
@@ -298,14 +305,21 @@ internal fun sourceLabelPieces(style: SourceStyle, label: String): List<String> 
  * under the other across the whole width, with the icon beside the label.
  * A button's label never wraps (UX rule 6), so this is measured, never guessed.
  */
-internal fun sourceLayout(style: SourceStyle, labelWidthsDp: List<Float>, widthDp: Float): SourceLayout {
+internal fun sourceLayout(
+    style: SourceStyle,
+    labelWidthsDp: List<Float>,
+    widthDp: Float,
+    tileLineCounts: List<Int> = emptyList(),
+): SourceLayout {
     val count = labelWidthsDp.size
     val fixed = when (style) {
         SourceStyle.Tiles -> TILE_FIXED_DP
         SourceStyle.Inline -> INLINE_FIXED_DP
     }
     val share = (widthDp - (count - 1) * SOURCE_GAP_DP) / count
-    val sideBySide = count > 1 && labelWidthsDp.all { fixed + it <= share }
+    // A tile's words may wrap under its icon like an app icon's label, but on two lines at most (UX).
+    val linesFit = style != SourceStyle.Tiles || tileLineCounts.all { it <= TILE_MAX_LINES }
+    val sideBySide = count > 1 && linesFit && labelWidthsDp.all { fixed + it <= share }
     return if (sideBySide) SourceLayout(columns = count, tiles = style == SourceStyle.Tiles) else SourceLayout(columns = 1, tiles = false)
 }
 
@@ -426,7 +440,16 @@ private fun SourceButtons(
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val layout = sourceLayout(style, labelWidths, maxWidth.value)
+        // How many lines each tile's label takes at the width a tile would get here.
+        val tileLines = if (style == SourceStyle.Tiles && labels.size > 1) {
+            val labelPx = with(density) { tileLabelWidthDp(labels.size, maxWidth.value).dp.roundToPx() }.coerceAtLeast(1)
+            labels.map { label ->
+                measurer.measure(label, labelStyle, constraints = Constraints(maxWidth = labelPx), density = density).lineCount
+            }
+        } else {
+            emptyList()
+        }
+        val layout = sourceLayout(style, labelWidths, maxWidth.value, tileLines)
         if (layout.columns > 1) {
             Row(
                 Modifier.fillMaxWidth().height(IntrinsicSize.Min),

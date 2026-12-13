@@ -69,6 +69,23 @@ class MediaSourcesTest {
     }
 
     @Test
+    fun aTilesLabelGetsItsShareLessTheTilesFixedParts() {
+        assertEquals(103.33f, tileLabelWidthDp(count = 3, widthDp = 372f), 0.01f)
+    }
+
+    @Test
+    fun tilesStayWhileEveryLabelTakesAtMostTwoLines() {
+        val layout = sourceLayout(SourceStyle.Tiles, listOf(60f, 60f, 60f), widthDp = 372f, tileLineCounts = listOf(2, 2, 1))
+        assertEquals(SourceLayout(columns = 3, tiles = true), layout)
+    }
+
+    @Test
+    fun tilesStackAsInlineButtonsWhenALabelNeedsThreeLines() {
+        val layout = sourceLayout(SourceStyle.Tiles, listOf(60f, 60f, 60f), widthDp = 372f, tileLineCounts = listOf(2, 3, 1))
+        assertEquals(SourceLayout(columns = 1, tiles = false), layout)
+    }
+
+    @Test
     fun aWideScreenNeverMakesMoreColumnsThanButtons() {
         assertEquals(SourceLayout(columns = 2, tiles = false), sourceLayout(SourceStyle.Inline, listOf(150f, 150f), widthDp = 800f))
         assertEquals(SourceLayout(columns = 3, tiles = true), sourceLayout(SourceStyle.Tiles, listOf(90f, 90f, 90f), widthDp = 800f))
