@@ -1,8 +1,5 @@
 package com.calendariosorpresas.app.surprises
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,9 +11,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
@@ -32,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -40,8 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.ui.Spacing
-import com.calendariosorpresas.app.ui.almanac.PressVeilMotion
-import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
 import java.time.Instant
 import java.time.LocalDate
 
@@ -200,17 +194,8 @@ private fun DayTopBar(title: String, onBack: () -> Unit, modifier: Modifier = Mo
             .fillMaxWidth()
             .padding(horizontal = 8.dp),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(48.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = rememberPressVeil(CircleShape, PressVeilMotion.DISC),
-                    role = Role.Button,
-                    onClick = onBack,
-                ),
-        ) {
+        // A back arrow is an icon button, with Material's ripple, as every arrow (F3).
+        IconButton(onClick = onBack) {
             Icon(
                 painter = painterResource(R.drawable.album_back),
                 contentDescription = "Volver al calendario",
