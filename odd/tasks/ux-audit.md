@@ -256,7 +256,7 @@ So "ready for the phone pass" means:
 | A1 | S1, S6 type scale, S7 | Foundations F1–F10: theme, `ui/AppButtons.kt`, StateBlock, EditorStatus rule, PageHeader, spacing tokens, PaperDialog, dead code; the shared buttons (AlmanacButton, PlainButton, EditorPrimaryButton, EditorOutlinedButton) become thin wrappers over the set | delegated writer (context backstop: the parent's session is long and coordinates the parallel units), worktree `feat/ux-audit-base` | done | d3136b0, e90c708, 304ac82, 19d8953 |
 | A2 | S2–S7 for its files | Pairing, login, account and picker, plus S9 | delegated writer, parallel with A3 and A4 (disjoint surfaces, several minutes each), worktree `feat/ux-audit-pair` | in progress (from 6ad335f) | — |
 | A3 | S2–S7 for its files | Calendar, album, ledger panel, waiting sheet | delegated writer, parallel, worktree `feat/ux-audit-cal` | done (L8) | 14c7b6f, 085d2e9, 65200ea, 5c12052, merge 8860f13 |
-| A4 | S2–S7 for its files | Day surfaces (surprises/*, ideas) | delegated writer, parallel, worktree `feat/ux-audit-day` | in progress (from 6ad335f) | — |
+| A4 | S2–S7 for its files | Day surfaces (surprises/*, ideas) | delegated writer, parallel, worktree `feat/ux-audit-day` | done (L10) | fca42c1, 099ec35, 9d22533, 0451c36, merge 19d0163, 432d2c7 |
 | A5 | S1 F10 guard, all | Merge A2–A4, the `TextButton(`/`AlertDialog(` source guard, full suite and assembleDebug once | inline | pending | — |
 | A6 | S0–S8 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | pending | — |
 
@@ -283,3 +283,18 @@ So "ready for the phone pass" means:
   - **Text side effect:** reusing EmptyDay splits the album's «Este día quedó vacío: te costó una X.» into «Este día quedó vacío.» and «Te costó una X.». I'm keeping the split and told the parent, who can object.
   - **Open with UX:** two 30 sp titles (the waiting sheet and the album month) and three numbers (26 and two at 40). My proposal: the titles go to `title` and the numbers stay as figures.
   - **Phone checks** are in the pass checklist.
+- **L9** (2026-12-13) UX's answer on A3's sizes:
+  - both 30 sp titles go to `title`, which ef4192c does;
+  - the figures stay fixed (26, 40, 40, and LedgerPage.kt:372's amount), on condition they don't clip at 1.3×.
+  - The parent keeps the album's split empty-day text, which matches answers 71 and 72.
+- **L10** (2026-12-13) A4 is done in four commits (fca42c1, 099ec35, 9d22533, 0451c36) and merged as 19d0163. On its branch the run gave 1023 tests, 0 failures, and assembleDebug built. RED was observed as 23 unresolved references.
+  - **Fixed inline in 432d2c7:**
+    - «Grabar audio» and «Detener» get their icons, the new drawables `media_record` and `media_stop`;
+    - StateBlock no longer adds its own 20 dp sides, which doubled inside the day's and the calendar's padding.
+  - **Accepted:**
+    - «¡Girar!» is drawn with the Primary's tokens, to keep the wheel's press scale and haptic, as the picker does;
+    - «Otras ideas» is an OutlinedButton on the Secondary's tokens, to keep its press haptic. It looks the same as the set;
+    - «Guardar» beside a photo is the full-height Secondary (S2 doesn't say compact);
+    - the 20 sp titles go to `title`;
+    - the ★ mark stays at 14.
+  - **Phone check:** the source buttons are now 52 dp with 15 sp labels, while `sourceLayout`'s widths assume 13 sp, so check the labels for wrapping at 1.3×.
