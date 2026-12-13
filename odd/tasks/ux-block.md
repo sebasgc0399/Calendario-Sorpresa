@@ -547,7 +547,7 @@ brackets. She can change any of them later.
 | T2 | S1 | U1 motion: U1.6–U1.12 per abrir-dia §4 W0–W6 (skeleton, breath, the 8 s timeout and «Reintentar», CONFIRM and `opened` at "content in", the sheet path max(R+462, t_ready+200), TalkBack, «Quitar animaciones») | writer A after T1 (feat/ux-open) | written, verifying | 7dfb9cf |
 | T3 | S2, S3, S5 | U2 data: birthdays per member, U2.6 anniversaries, the month rule (one calendar per builder per month, deterministic id, existence by get, eager creation 12 months ahead), specialDayOn and the countdown read the stored dates, 29 Feb on 28 Feb | writer B | done (L12) | 273fecb, ca97928 (feat/ux-data), merged 0cc10a4 |
 | T4 | S2, S3 | U2 picker: selector-cumple SPEC; the «Tu cumpleaños» and anniversary rows in «Tu cuenta» | writer C | done (L9) | 208469f..d02b392 (feat/ux-picker), merged 31483cb |
-| T4b | S2, S3 | U2.5/U2.6 in «Tu cuenta»: the date rows before «Avisos» (A19, the T40 icon), the «Tu cumpleaños» and «Aniversario» pages with the picker, «Agregar aniversario», «Quitar» | writer E (feat/ux-account) | in progress | — |
+| T4b | S2, S3 | U2.5/U2.6 in «Tu cuenta»: the date rows before «Avisos» (A19, the T40 icon), the «Tu cumpleaños» and «Aniversario» pages with the picker, «Agregar aniversario», «Quitar» | writer E (feat/ux-account) | done (L14) | c47794f, merged 634a101 |
 | T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | done (L12) | 7f460f2, 73c15e6 (feat/ux-data), merged 0cc10a4 |
 | T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | writer F (feat/ux-pair) | in progress | — |
 | T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | writer F with T6 | in progress | — |
@@ -796,3 +796,27 @@ brackets. She can change any of them later.
     - the rules give no surprise to a day whose midnight has passed, so only the days still ahead get surprises, and one more filled day unlocks per midnight;
     - to have several unopened filled days, seed just before a midnight and run the pass after it, or spread the checks over several days;
     - the phone must be truly idle, with no active call.
+- **L14** (2026-12-12) Writer E's T4b is done and merged.
+  - **The commit:** c47794f `feat(account): set the birthday and anniversaries from «Tu cuenta»`. It covers S2 U2.5 and S3 ("Where they are set and edited", "Who can edit"), with 80 A, 81 A, 85 A and 86 A.
+    - `account/AccountDates.kt` holds the pure part: the rows, their order and texts, which page each opens and how its picker starts, the edits, and the T40 icon geometry as data.
+    - `account/AccountDatePages.kt` holds the icon, the rows, the two pages and `DateSaves` (through `saveCoupleSettings`).
+    - `AccountRow` gained an icon slot and an optional secondary line, and the existing rows look the same.
+    - A choice saves at once (SPEC A14). A failed save shows the existing `SaveFailed(SAVE_FAILED)` line.
+    - The dates come from the ledger's existing couple listener.
+    - Tests: RED with 252 compile errors; GREEN with AccountDatesTest 26. Full run: 810 tests, 0 failures (784 + 26). The doc's 722 baseline in the brief was stale.
+  - **Merged into `feat/ux-app`** as 634a101. The seam run waits for the next merges.
+  - **Departures, all accepted as advisories:**
+    1. «Quitar»'s close is a fade on the sheet's content, with the SPEC's timings (out 90 ms ACC, in 210 ms DEC from R+90, touches blocked until R+300).
+    2. The icons are drawn in code.
+    3. A user who isn't paired, including a waiting inviter, sees no date rows. The dates are set in P1 and P4 instead.
+    4. A missing birthday shows no secondary text.
+    5. Changing an anniversary to the other one's date merges them.
+    6. If the partner adds a second anniversary while «Agregar aniversario» is open, the save is refused with the generic connection line. This is rare.
+    7. After a failed save, the picker keeps showing the unsaved choice. The page's own date goes back to the stored one.
+    8. `DateSaves` lives in AccountAction, under the day's host, not above it. A rejection that arrives after a day opened goes unreported, but the listener restores the row.
+  - **Risk:**
+    - item 1: the anniversaries are written as a whole list, so the last write wins (accepted by S3), and a phone with a stale list can drop the partner's newer date;
+    - item 4: the order of the writes;
+    - item 6: the phone checks.
+
+    Verification joins the feature-end verifier (the same rule as T8), because the write path (`saveCoupleSettings`) was already verified in L12. The phone checks are listed in the writer's report: the rows and icons, the pages, the sheet layout, the back paths, «Quitar»'s fade-through, TalkBack, a rejected save, and two phones.
