@@ -1,8 +1,15 @@
 package com.calendariosorpresas.app.calendar
 
+import com.calendariosorpresas.app.notifications.WaitingSurprise
+import com.calendariosorpresas.app.surprises.Surprise
+import com.calendariosorpresas.app.surprises.SurpriseType
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** The calendar page with the waiting sheet in its own window (T5 D1). */
 class WaitingSheetPageTest {
@@ -15,5 +22,23 @@ class WaitingSheetPageTest {
         // Another window over the page (the notification shade, a dialog) still holds it.
         assertTrue(pageCovered(album = false, day = false, sheet = false, windowFocused = false))
         assertFalse(pageCovered(album = false, day = false, sheet = false, windowFocused = true))
+    }
+
+    private val date = LocalDate.of(2026, 12, 9)
+    private val waiting = WaitingSurprise(
+        CalendarDay(dayId(9), 9, date, opensAt(date, ZoneId.of("America/Bogota"))),
+        Surprise(type = SurpriseType.AUDIO, title = "", body = ""),
+    )
+
+    @Test
+    fun `a day opened from the sheet knows its type from the sheet, before its own read`() {
+        val key = OpenDayKey("cal", dayId(9), isBuilder = false)
+        assertEquals(SurpriseType.AUDIO, sheetDayType(key, sheetCalendarId = "cal", found = waiting))
+        // Another day, another calendar, or the builder's day: the sheet knows nothing of them.
+        assertNull(sheetDayType(key.copy(dayId = dayId(8)), sheetCalendarId = "cal", found = waiting))
+        assertNull(sheetDayType(key, sheetCalendarId = "other", found = waiting))
+        assertNull(sheetDayType(key.copy(isBuilder = true), sheetCalendarId = "cal", found = waiting))
+        assertNull(sheetDayType(key, sheetCalendarId = null, found = waiting))
+        assertNull(sheetDayType(key, sheetCalendarId = "cal", found = null))
     }
 }
