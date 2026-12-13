@@ -850,6 +850,13 @@ private val RoomAlphas = floatArrayOf(0.45f, 0.3f, 0.18f)
 /** The dashed slots fade away from the last photo: the board's three, then fainter. */
 internal fun roomAlpha(rank: Int): Float = RoomAlphas.getOrElse(rank) { 0.1f }
 
+/**
+ * Whether the grid is the board's named list for TalkBack: only with [items] in
+ * it (the photos, and the upload when it speaks in its slot). With none, the
+ * dashed slots are drawing only, and an empty list would be a stop of its own.
+ */
+internal fun thumbnailListNamed(items: Int): Boolean = items > 0
+
 /** The upload slot's words: «Foto 2 de 3» in a batch, then «Subiendo: 64 %» or that it is being prepared. */
 internal fun uploadSlotLines(upload: PhotoUpload): List<String> = listOfNotNull(
     if (upload.total > 1) "Foto ${upload.number} de ${upload.total}" else null,
@@ -967,10 +974,16 @@ internal fun PhotoThumbnails(
                 columns,
                 Modifier
                     .padding(vertical = 4.dp)
-                    .semantics {
-                        contentDescription = listName
-                        collectionInfo = CollectionInfo(rowCount = items, columnCount = 1)
-                    },
+                    .then(
+                        if (thumbnailListNamed(items)) {
+                            Modifier.semantics {
+                                contentDescription = listName
+                                collectionInfo = CollectionInfo(rowCount = items, columnCount = 1)
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 thumbnailSlots(paths.size, upload != null, columns, max).forEach { slot ->
                     // Keyed outermost, by the photo or the kind of slot, so each keeps its state when it moves:
