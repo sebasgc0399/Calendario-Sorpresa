@@ -1,0 +1,140 @@
+package com.calendariosorpresas.app.ui.picker
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+
+/*
+ * The picker's layout (selector-cumple SPEC.md, "Layout", and the kit's
+ * `AK.screens.PICKER`), in dp in the picker's region: 372 dp wide on the
+ * storyboard's 412 dp phone, the screen's margins outside it. A narrower
+ * region keeps the outer grid columns and the page's days at its edges.
+ */
+internal object PickerSize {
+    /** The storyboard's region width. */
+    const val DESIGN_WIDTH = 372f
+
+    /** The region with the grid or a page. */
+    const val GRID_HEIGHT = 464.8f
+
+    /** The region with the result. */
+    const val RESULT_HEIGHT = 126f
+
+    /** A grid sheet: the album thumbnail × 1.6. */
+    const val SHEET_WIDTH = 96f
+    const val SHEET_HEIGHT = 107.2f
+    const val SHEET_BAND = 14.4f
+
+    /** Every sheet's top corners: the album thumbnail's 2 dp × 1.6. */
+    const val SHEET_CORNER = 3.2f
+
+    /** The grid's rows (its columns follow the width: [PickerGeometry.sheet]). */
+    val ROWS = listOf(0f, 119.2f, 238.4f, 357.6f)
+
+    /** A grid sheet's abbreviation (Alfa Slab). */
+    const val ABBREVIATION = 28f
+
+    /** The band's two rings, 23.5 % in from each side, centred on the band's height. */
+    const val RING_WIDTH = 13f
+    const val RING_HEIGHT = 4f
+    const val RING_INSET = 0.235f
+
+    /** The page's band, with the month's name (Roboto 500, letter spacing 2.4). */
+    const val PAGE_BAND = 28f
+    const val BAND_LABEL = 12f
+    const val BAND_LETTER_SPACING = 2.4f
+
+    /** The page's back arrow: its 48 dp target. */
+    val BACK = Rect(4f, 32f, 52f, 80f)
+
+    /** The page's days: 7 columns between 6 dp margins, rows of 72 dp from y 88, a grid line on each cell's top. */
+    const val DAYS_X = 6f
+    const val DAYS_TOP = 88f
+    const val ROW_HEIGHT = 72f
+
+    /** A day's number (Main's cell type, as `dayNumberSp` caps it). */
+    const val DAY_NUMBER = 25f
+
+    /** The pencil circle around a day's number: the kit's today circle. */
+    const val DAY_RING_WIDTH = 44f
+    const val DAY_RING_HEIGHT = 50f
+
+    /** The result: the board's chosen page without its torn strip, unrotated. */
+    val RESULT = Rect(0f, 0f, 178f, 118f)
+    const val RESULT_BAND = 14f
+
+    /** The result's caps («ABRIL», Roboto 500, letter spacing 2.4) from this y, centred on the sheet. */
+    const val CAPS_TOP = 31f
+    const val CAPS = 10f
+
+    /** The result's number (Alfa Slab, primary), centred on the sheet's face, and its circle. */
+    val RESULT_NUMBER_CENTRE = Offset(89f, 72f)
+    const val RESULT_NUMBER = 58f
+    const val RESULT_RING_WIDTH = 92f
+    const val RESULT_RING_HEIGHT = 78f
+
+    /** «Cambiar» and, under it, an anniversary's «Quitar» (Roboto 500 15, primary, 12 dp side padding). */
+    const val BUTTONS_X = 194f
+    const val CAMBIAR_TOP = 15f
+    const val QUITAR_TOP = 63f
+    const val BUTTON_HEIGHT = 48f
+    const val BUTTON_PADDING = 12f
+    const val BUTTON_TEXT = 15f
+
+    /** The press veil on «Cambiar» and «Quitar»: a stadium of this radius, 4 dp in from the top and bottom. */
+    const val BUTTON_VEIL_RADIUS = 20f
+    const val BUTTON_VEIL_INSET = 4f
+}
+
+/** The picker's places in a region [width] dp wide; [dayNumber]: a day's number in dp, as the cell shows it. */
+internal class PickerGeometry(val width: Float, val dayNumber: Float = PickerSize.DAY_NUMBER) {
+    /** [month]'s grid sheet (1-12): 3 columns, the outer ones at the region's edges. */
+    fun sheet(month: Int): Rect {
+        val column = (month - 1) % 3
+        val left = column * (width - PickerSize.SHEET_WIDTH) / 2f
+        val top = PickerSize.ROWS[(month - 1) / 3]
+        return Rect(left, top, left + PickerSize.SHEET_WIDTH, top + PickerSize.SHEET_HEIGHT)
+    }
+
+    /** The page: the whole region. */
+    val page: Rect get() = Rect(0f, 0f, width, PickerSize.GRID_HEIGHT)
+
+    /** A day's column. */
+    val columnWidth: Float get() = (width - 2 * PickerSize.DAYS_X) / 7f
+
+    /** [day]'s cell on the page, day 1 in the first column. */
+    fun dayCell(day: Int): Rect {
+        val left = PickerSize.DAYS_X + (day - 1) % 7 * columnWidth
+        val top = PickerSize.DAYS_TOP + (day - 1) / 7 * PickerSize.ROW_HEIGHT
+        return Rect(left, top, left + columnWidth, top + PickerSize.ROW_HEIGHT)
+    }
+
+    /** The centre of [day]'s number: its cell's, under the cell's 1 dp grid line. */
+    fun dayCentre(day: Int): Offset {
+        val cell = dayCell(day)
+        return Offset(cell.center.x, cell.top + 1f + (PickerSize.ROW_HEIGHT - 1f) / 2f)
+    }
+
+    /** [day]'s number's box, [dayNumber] square around its centre: where its flight starts or ends. */
+    fun dayNumber(day: Int): Rect = Rect(dayCentre(day), dayNumber / 2f)
+
+    /** [day]'s pencil circle. */
+    fun dayRing(day: Int): Rect = around(dayCentre(day), PickerSize.DAY_RING_WIDTH, PickerSize.DAY_RING_HEIGHT)
+
+    /** The result's number's box. */
+    val resultNumber: Rect get() = Rect(PickerSize.RESULT_NUMBER_CENTRE, PickerSize.RESULT_NUMBER / 2f)
+
+    /** The result's pencil circle. */
+    val resultRing: Rect get() = around(PickerSize.RESULT_NUMBER_CENTRE, PickerSize.RESULT_RING_WIDTH, PickerSize.RESULT_RING_HEIGHT)
+
+    /** [button]'s place beside the result, to the region's edge. */
+    fun button(button: ResultButton): Rect {
+        val top = when (button) {
+            ResultButton.CAMBIAR -> PickerSize.CAMBIAR_TOP
+            ResultButton.QUITAR -> PickerSize.QUITAR_TOP
+        }
+        return Rect(PickerSize.BUTTONS_X, top, width, top + PickerSize.BUTTON_HEIGHT)
+    }
+
+    private fun around(centre: Offset, width: Float, height: Float) =
+        Rect(centre.x - width / 2f, centre.y - height / 2f, centre.x + width / 2f, centre.y + height / 2f)
+}

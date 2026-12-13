@@ -1,0 +1,160 @@
+package com.calendariosorpresas.app.ui.picker
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import com.calendariosorpresas.app.ui.almanac.AccelerateEasing
+import com.calendariosorpresas.app.ui.almanac.DecelerateEasing
+import com.calendariosorpresas.app.ui.almanac.NumberFlight
+import com.calendariosorpresas.app.ui.almanac.PencilDraw
+import com.calendariosorpresas.app.ui.almanac.PencilEasing
+import com.calendariosorpresas.app.ui.almanac.StandardEasing
+import com.calendariosorpresas.app.ui.almanac.Timing
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.MonthDay
+
+/**
+ * The picker's timing table and layout (selector-cumple SPEC.md, §1-§5 and
+ * "Layout"): every row's numbers, the moves' lengths, and the region's
+ * geometry the scene draws from.
+ */
+class PickerMotionTest {
+
+    private val design = PickerGeometry(width = PickerSize.DESIGN_WIDTH)
+
+    private fun assertTiming(durationMs: Int, delayMs: Int, easing: Any, timing: Timing) {
+        assertEquals(durationMs, timing.durationMs)
+        assertEquals(delayMs, timing.delayMs)
+        assertEquals(easing, timing.easing)
+    }
+
+    private fun assertRect(expected: Rect, actual: Rect, delta: Float = 0.01f) {
+        assertEquals(expected.left, actual.left, delta)
+        assertEquals(expected.top, actual.top, delta)
+        assertEquals(expected.right, actual.right, delta)
+        assertEquals(expected.bottom, actual.bottom, delta)
+    }
+
+    @Test
+    fun `M2 and M3 open a sheet into its page in 400 ms on STD and bring it back in 300 on DEC`() {
+        assertTiming(400, 0, StandardEasing, PickerTiming.sheetGrow)
+        assertTiming(90, 0, AccelerateEasing, PickerTiming.gridLeave)
+        assertTiming(300, 100, StandardEasing, PickerTiming.pageEnter)
+        assertEquals(24f, PickerTiming.RISE_DP)
+        assertTiming(90, 0, AccelerateEasing, PickerTiming.pageLeave)
+        assertTiming(300, 0, DecelerateEasing, PickerTiming.sheetShrink)
+        assertTiming(210, 90, DecelerateEasing, PickerTiming.gridReturn)
+    }
+
+    @Test
+    fun `D1 to D3 draw the circle in 450 ms, hold 200 and fly 400, at rest 1050 ms after the lift`() {
+        // D1: the batch's draw-on, the same mark and curve as today's circle.
+        assertTiming(450, 0, PencilEasing, PickerTiming.circle)
+        assertEquals(PencilDraw.CIRCLE.durationMs, PickerTiming.circle.durationMs.toLong())
+        assertEquals(200L, PickerTiming.HOLD_MS)
+        assertTiming(90, 0, AccelerateEasing, PickerTiming.markFade)
+        assertEquals(NumberFlight.Arc(400, StandardEasing), PickerTiming.flight)
+        assertTiming(400, 0, StandardEasing, PickerTiming.sheetToResult)
+        assertTiming(90, 0, AccelerateEasing, PickerTiming.pageFade)
+        assertTiming(300, 100, StandardEasing, PickerTiming.resultEnter)
+        assertTiming(400, 0, StandardEasing, PickerTiming.region)
+        assertEquals(
+            PickerTiming.CHOICE_AT_REST_MS,
+            PickerTiming.circle.durationMs + PickerTiming.HOLD_MS + moveDurationMs(PickerMove.Choose(MonthDay.of(4, 7))),
+        )
+        assertEquals(1050L, PickerTiming.CHOICE_AT_REST_MS)
+    }
+
+    @Test
+    fun `«Cambiar» and «Quitar» leave in 90 ms, and «Quitar»'s grid enters on the page's tween`() {
+        assertTiming(90, 0, AccelerateEasing, PickerTiming.resultLeave)
+        assertTiming(300, 100, StandardEasing, PickerTiming.gridEnter)
+    }
+
+    @Test
+    fun `each move is at rest when its longest row ends`() {
+        val april7 = MonthDay.of(4, 7)
+        assertEquals(400, moveDurationMs(PickerMove.OpenMonth(4))) // M2e
+        assertEquals(300, moveDurationMs(PickerMove.Back(4))) // M3e
+        assertEquals(400, moveDurationMs(PickerMove.Choose(april7))) // D4, R + 650 + 400
+        assertEquals(400, moveDurationMs(PickerMove.Change(april7))) // C6
+        assertEquals(400, moveDurationMs(PickerMove.Remove(april7))) // Q4
+    }
+
+    @Test
+    fun `a row's eased fraction waits for its delay and stops at its end`() {
+        val enter = PickerTiming.pageEnter
+        assertEquals(0f, enter.fractionAt(0f), 0f)
+        assertEquals(0f, enter.fractionAt(100f), 0f)
+        assertEquals(StandardEasing.transform(0.5f), enter.fractionAt(250f), 0.0001f)
+        assertEquals(1f, enter.fractionAt(400f), 0f)
+        assertEquals(1f, enter.fractionAt(5000f), 0f)
+    }
+
+    @Test
+    fun `the predictive back seeks M3 by the finger's progress`() {
+        assertEquals(0f, seekMs(PickerMove.Back(4), 0f), 0f)
+        assertEquals(150f, seekMs(PickerMove.Back(4), 0.5f), 0.001f)
+        assertEquals(300f, seekMs(PickerMove.Back(4), 1f), 0.001f)
+        assertEquals(300f, seekMs(PickerMove.Back(4), 1.4f), 0.001f)
+    }
+
+    @Test
+    fun `the grid is 3 columns by 4 rows of 96 by 107_2 dp sheets, 464_8 dp tall`() {
+        assertRect(Rect(0f, 0f, 96f, 107.2f), design.sheet(1))
+        assertRect(Rect(138f, 0f, 234f, 107.2f), design.sheet(2))
+        assertRect(Rect(276f, 0f, 372f, 107.2f), design.sheet(3))
+        // ABR, the storyboard's sheet.
+        assertRect(Rect(0f, 119.2f, 96f, 226.4f), design.sheet(4))
+        assertRect(Rect(138f, 238.4f, 234f, 345.6f), design.sheet(8))
+        assertRect(Rect(276f, 357.6f, 372f, 464.8f), design.sheet(12))
+        assertEquals(PickerSize.GRID_HEIGHT, design.sheet(12).bottom, 0.001f)
+        assertEquals(14.4f, PickerSize.SHEET_BAND)
+    }
+
+    @Test
+    fun `the page is the whole region, its days in 7 columns of 51_43 dp and rows of 72 from y 88`() {
+        assertRect(Rect(0f, 0f, 372f, 464.8f), design.page)
+        assertEquals(360f / 7f, design.columnWidth, 0.001f)
+        // The 7, as the storyboard measures it, with its 44 x 50 circle around it.
+        assertEquals(Offset(340.29f, 124.5f).x, design.dayCentre(7).x, 0.01f)
+        assertEquals(124.5f, design.dayCentre(7).y, 0.01f)
+        assertRect(Rect(318.29f, 99.5f, 362.29f, 149.5f), design.dayRing(7))
+        // Day 1 in the first column, no weekdays; the 31st on the fifth row still inside the page.
+        assertRect(Rect(6f, 88f, 6f + 360f / 7f, 160f), design.dayCell(1))
+        assertRect(Rect(6f, 376f, 6f + 360f / 7f, 448f), design.dayCell(29))
+        assertTrue(design.dayCell(31).bottom <= PickerSize.GRID_HEIGHT)
+        assertRect(Rect(4f, 32f, 52f, 80f), PickerSize.BACK)
+        assertEquals(28f, PickerSize.PAGE_BAND)
+    }
+
+    @Test
+    fun `the result is a 178 by 118 sheet with its number at (89, 72) and «Cambiar» and «Quitar» beside it`() {
+        assertRect(Rect(0f, 0f, 178f, 118f), PickerSize.RESULT)
+        assertEquals(14f, PickerSize.RESULT_BAND)
+        assertRect(Rect(60f, 43f, 118f, 101f), design.resultNumber)
+        assertRect(Rect(43f, 33f, 135f, 111f), design.resultRing)
+        assertRect(Rect(194f, 15f, 372f, 63f), design.button(ResultButton.CAMBIAR))
+        // «Quitar» in the place reserved under «Cambiar»: x 194-372, y 63-111.
+        assertRect(Rect(194f, 63f, 372f, 111f), design.button(ResultButton.QUITAR))
+        assertEquals(126f, PickerSize.RESULT_HEIGHT)
+    }
+
+    @Test
+    fun `every sheet, day, arrow and button is a target of 48 dp or more`() {
+        (1..12).map(design::sheet).forEach { assertTrue(it.width >= 48f && it.height >= 48f) }
+        (1..31).map(design::dayCell).forEach { assertTrue(it.width >= 48f && it.height >= 48f) }
+        assertTrue(PickerSize.BACK.width >= 48f && PickerSize.BACK.height >= 48f)
+        ResultButton.entries.map(design::button).forEach { assertTrue(it.height >= 48f) }
+    }
+
+    @Test
+    fun `a narrower region keeps the outer columns at its edges`() {
+        val narrow = PickerGeometry(width = 320f)
+        assertRect(Rect(112f, 0f, 208f, 107.2f), narrow.sheet(2))
+        assertRect(Rect(224f, 0f, 320f, 107.2f), narrow.sheet(3))
+        assertEquals(44f, narrow.columnWidth, 0.001f)
+        assertRect(Rect(0f, 0f, 320f, 464.8f), narrow.page)
+    }
+}
