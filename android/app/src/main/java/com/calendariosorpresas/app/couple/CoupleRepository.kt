@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.couple
 
 import android.util.Log
+import com.calendariosorpresas.app.calendar.CoupleDates
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -20,16 +21,18 @@ private const val TAG = "CoupleRepository"
  * own uid. Calendars name their couple in `coupleId`, and the rules let a
  * builder create a calendar only for the other member of a complete couple.
  *
- * [inviterBirthday] is the birthday the creator picked as theirs; the one who
- * joins has the other one. It decides who builds each birthday calendar.
+ * [dates]: each member's own birthday and the couple's anniversaries, which
+ * decide who builds which month ([com.calendariosorpresas.app.calendar.plannedCalendars]).
+ * [inviteCode]: the pending invitation's code, while nobody has joined.
  */
 data class Couple(
     val id: String,
     val memberUids: List<String>,
     val createdBy: String,
-    val inviterEmail: String,
-    val invitedEmail: String,
-    val inviterBirthday: MonthDay?,
+    val dates: CoupleDates = CoupleDates.NONE,
+    val inviteCode: String? = null,
+    val inviterEmail: String = "",
+    val invitedEmail: String = "",
 ) {
     /** Two members: the app is for two people for now, and the rules allow no more. */
     val isComplete: Boolean get() = memberUids.size == 2
@@ -77,7 +80,7 @@ suspend fun loadCoupleStatus(user: FirebaseUser): CoupleStatus {
 
 /**
  * Invites [partnerEmail], stored in lowercase, and records [myBirthday] as the
- * inviter's birthday.
+ * inviter's own birthday (U2.1: under their uid in `birthdays`).
  *
  * Throws [FirebaseFirestoreException] when Firestore fails or the rules reject
  * the write, and [IllegalStateException] when [user] has no email.
@@ -90,10 +93,59 @@ suspend fun invitePartner(user: FirebaseUser, partnerEmail: String, myBirthday: 
             "createdBy" to user.uid,
             "inviterEmail" to myEmail,
             "invitedEmail" to partnerEmail.trim().lowercase(),
-            "inviterBirthday" to myBirthday.toString(),
+            "birthdays" to mapOf(user.uid to myBirthday.toString()),
             "createdAt" to FieldValue.serverTimestamp(),
         ),
     ).await()
+}
+
+/** The most anniversaries a couple keeps (U2.6). */
+const val MAX_ANNIVERSARIES = 2
+
+/**
+ * The «Tu cuenta» settings write (the contract's call sequence 6): any mix of
+ * [uid]'s own pay account ([ledgerSettingsWrite]), their own birthday and the
+ * couple's anniversaries, which either member edits (the last write wins), and
+ * nothing else. A null leaves that field as it is; an empty [anniversaries]
+ * clears them. Anniversaries are written distinct and ascending, as the rules
+ * require.
+ *
+ * Throws [IllegalArgumentException] for more than [MAX_ANNIVERSARIES] distinct anniversaries.
+ */
+internal fun coupleSettingsWrite(
+    uid: String,
+    account: String? = null,
+    birthday: MonthDay? = null,
+    anniversaries: List<MonthDay>? = null,
+): Map<String, Any> = buildMap {
+    account?.let { putAll(ledgerSettingsWrite(uid, it)) }
+    // Firebase Auth uids hold no dots, so "birthdays.<uid>" names one map entry.
+    birthday?.let { put("birthdays.$uid", it.toString()) }
+    anniversaries?.let { days ->
+        val stored = days.distinct().sorted()
+        require(stored.size <= MAX_ANNIVERSARIES) { "A couple keeps at most $MAX_ANNIVERSARIES anniversaries" }
+        put("anniversaries", stored.map(MonthDay::toString))
+    }
+}
+
+/**
+ * Saves [uid]'s settings on the couple ([coupleSettingsWrite]); nothing is
+ * written when every one is null. A birthday or anniversary changed here
+ * applies to the calendars not made yet (U2.5, U2.6).
+ *
+ * Throws [FirebaseFirestoreException] when Firestore fails or the rules reject
+ * the write, and [IllegalArgumentException] for more than [MAX_ANNIVERSARIES]
+ * anniversaries.
+ */
+suspend fun saveCoupleSettings(
+    coupleId: String,
+    uid: String,
+    account: String? = null,
+    birthday: MonthDay? = null,
+    anniversaries: List<MonthDay>? = null,
+) {
+    val write = coupleSettingsWrite(uid, account, birthday, anniversaries)
+    if (write.isNotEmpty()) couples().document(coupleId).update(write).await()
 }
 
 /**
@@ -154,21 +206,44 @@ private suspend fun invitesFor(user: FirebaseUser): List<Couple> {
     return found.mapNotNull(::toCouple).filter { it.memberUids.size == 1 && user.uid !in it.memberUids }
 }
 
-private fun toCouple(doc: DocumentSnapshot): Couple? {
-    val members = (doc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: return null
+private fun toCouple(doc: DocumentSnapshot): Couple? = doc.data?.let { coupleFrom(doc.id, it) }
+
+/** The couple stored as [data] under [id]; null without its members. */
+internal fun coupleFrom(id: String, data: Map<String, Any?>): Couple? {
+    val members = (data["memberUids"] as? List<*>)?.filterIsInstance<String>() ?: return null
     return Couple(
-        id = doc.id,
+        id = id,
         memberUids = members,
-        createdBy = doc.getString("createdBy").orEmpty(),
-        inviterEmail = doc.getString("inviterEmail").orEmpty(),
-        invitedEmail = doc.getString("invitedEmail").orEmpty(),
-        inviterBirthday = doc.getString("inviterBirthday")?.let(::parseMonthDay),
+        createdBy = data["createdBy"] as? String ?: "",
+        dates = coupleDatesFrom(data["birthdays"], data["anniversaries"]),
+        inviteCode = data["inviteCode"] as? String,
+        inviterEmail = data["inviterEmail"] as? String ?: "",
+        invitedEmail = data["invitedEmail"] as? String ?: "",
     )
 }
 
-private fun parseMonthDay(text: String): MonthDay? = try {
-    MonthDay.parse(text)
-} catch (e: DateTimeParseException) {
-    Log.w(TAG, "Unreadable birthday $text", e)
-    null
+/**
+ * The couple's dates from its stored `birthdays` (uid → "--MM-DD") and
+ * `anniversaries` (a list of "--MM-DD"): an entry that is not a real day of
+ * the year (--02-30, --04-31) or not text is left out; 29 February is a day.
+ * The anniversaries read distinct and ascending, at most [MAX_ANNIVERSARIES].
+ */
+internal fun coupleDatesFrom(birthdays: Any?, anniversaries: Any?): CoupleDates = CoupleDates(
+    birthdays = (birthdays as? Map<*, *>).orEmpty().entries
+        .mapNotNull { (uid, day) -> (uid as? String)?.let { key -> monthDayOf(day)?.let { key to it } } }
+        .toMap(),
+    anniversaries = (anniversaries as? List<*>).orEmpty()
+        .mapNotNull(::monthDayOf)
+        .distinct()
+        .sorted()
+        .take(MAX_ANNIVERSARIES),
+)
+
+/** "--MM-DD" ([MonthDay.toString]) as a day of the year; null for anything else. */
+private fun monthDayOf(value: Any?): MonthDay? = (value as? String)?.let { text ->
+    try {
+        MonthDay.parse(text)
+    } catch (e: DateTimeParseException) {
+        null
+    }
 }

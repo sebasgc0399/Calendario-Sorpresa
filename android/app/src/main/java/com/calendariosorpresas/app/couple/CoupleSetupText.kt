@@ -27,13 +27,12 @@ internal const val WAITING_NEXT =
 internal fun invitationTitle(inviterEmail: String): String = "$inviterEmail te invitó a armar calendarios juntos."
 
 /**
- * The two birthday pages over the waiting and invitation screens: the
- * inviter's first, then the other one. A couple saved without the inviter's
- * birthday, or with one that is not among [birthdays], keeps their order.
+ * The two birthday pages over the waiting and invitation screens, as [couple]
+ * stores them (U2.2): the inviter's first, then their partner's. A page is
+ * null while its birthday is unknown, as the partner's is until they join.
+ * Both may be the same day.
  */
-internal fun pairingPages(inviterBirthday: MonthDay?, birthdays: List<MonthDay>): List<MonthDay> =
-    if (inviterBirthday == null || inviterBirthday !in birthdays) {
-        birthdays
-    } else {
-        listOf(inviterBirthday) + birthdays.filter { it != inviterBirthday }
-    }
+internal fun pairingPages(couple: Couple): List<MonthDay?> {
+    val partner = couple.memberUids.firstOrNull { it != couple.createdBy }
+    return listOf(couple.dates.birthdays[couple.createdBy], partner?.let { couple.dates.birthdays[it] })
+}

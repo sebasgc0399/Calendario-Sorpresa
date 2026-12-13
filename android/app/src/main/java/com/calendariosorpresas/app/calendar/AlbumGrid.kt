@@ -84,6 +84,7 @@ internal fun AlbumGrid(
     days: List<CalendarDay>,
     isBuilder: Boolean,
     now: Instant,
+    dates: CoupleDates,
     onDayClick: (CalendarDay) -> Unit,
     modifier: Modifier = Modifier,
     types: Map<String, SurpriseType> = emptyMap(),
@@ -135,6 +136,7 @@ internal fun AlbumGrid(
                             day?.let {
                                 AlbumDayCell(
                                     day = it,
+                                    special = specialDayOn(it.date, dates),
                                     type = types[it.id],
                                     locked = !isBuilder && it.unlockAt.isAfter(now),
                                     onClick = { onDayClick(it) },
@@ -155,9 +157,8 @@ internal fun AlbumGrid(
  * whole and still: the album shows past marks.
  */
 @Composable
-private fun AlbumDayCell(day: CalendarDay, type: SurpriseType?, locked: Boolean, onClick: () -> Unit) {
+private fun AlbumDayCell(day: CalendarDay, special: SpecialDay?, type: SurpriseType?, locked: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val special = specialDayOn(day.date)
     val description = albumDayDescription(day, special?.occasion?.title, locked, type)
     val number = when {
         day.emptyAt != null || locked -> colors.onSurfaceVariant

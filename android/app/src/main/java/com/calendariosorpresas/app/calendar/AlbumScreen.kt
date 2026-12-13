@@ -133,6 +133,7 @@ internal fun AlbumScreen(
     entries: List<AlbumEntry>,
     now: Instant,
     owesDebt: Boolean,
+    dates: CoupleDates,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -157,6 +158,7 @@ internal fun AlbumScreen(
                 entry = selected,
                 now = now,
                 owesDebt = owesDebt,
+                dates = dates,
                 onBack = { flip.leave() },
                 modifier = Modifier
                     .fillMaxSize()
@@ -408,6 +410,7 @@ private fun AlbumMonth(
     entry: AlbumEntry,
     now: Instant,
     owesDebt: Boolean,
+    dates: CoupleDates,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -475,6 +478,7 @@ private fun AlbumMonth(
                                 days = loaded.days,
                                 isBuilder = isBuilder,
                                 now = now,
+                                dates = dates,
                                 onDayClick = { openDayId = it.id },
                                 modifier = Modifier.padding(top = 8.dp),
                                 types = types,
@@ -491,7 +495,7 @@ private fun AlbumMonth(
         }
 
         openDay?.let { day ->
-            AlbumDayDialog(day = day, onClose = { openDayId = null }) {
+            AlbumDayDialog(day = day, special = specialDayOn(day.date, dates)?.occasion?.title, onClose = { openDayId = null }) {
                 AlbumDay(calendarId = calendar.id, day = day, isBuilder = isBuilder, owesDebt = owesDebt)
             }
         }
@@ -552,8 +556,7 @@ private fun LoadNotice(modifier: Modifier = Modifier) {
  * first when it opens (no pane title besides).
  */
 @Composable
-private fun AlbumDayDialog(day: CalendarDay, onClose: () -> Unit, content: @Composable () -> Unit) {
-    val special = specialDayOn(day.date)?.occasion?.title
+private fun AlbumDayDialog(day: CalendarDay, special: String?, onClose: () -> Unit, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tones = LocalPalette.current.almanac
     val sheet = RoundedCornerShape(4.dp)

@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.couple
 
 import android.util.Log
+import com.calendariosorpresas.app.calendar.CoupleDates
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -33,7 +34,9 @@ data class Debt(val amount: Long?, val since: Instant?)
  * ([clearPartnerDebt]). The rules also keep a debtor from opening a day they
  * have not seen yet and from building (answer 45). [fromCache]: the phone's
  * cache answered and the server has not confirmed it yet, so a debt may have
- * been paid, or another opened, since.
+ * been paid, or another opened, since. [dates]: the couple's birthdays and
+ * anniversaries, from the same document, which mark the special days
+ * ([com.calendariosorpresas.app.calendar.specialDayOn]).
  */
 data class Ledger(
     val coupleId: String,
@@ -43,6 +46,7 @@ data class Ledger(
     val xCounts: Map<String, Long>,
     val debts: Map<String, Debt>,
     val fromCache: Boolean = false,
+    val dates: CoupleDates = CoupleDates.NONE,
 ) {
     fun partnerOf(uid: String): String? = memberUids.firstOrNull { it != uid }
 
@@ -119,15 +123,18 @@ suspend fun clearPartnerDebt(coupleId: String, partnerUid: String) {
         .await()
 }
 
-private fun toLedger(doc: DocumentSnapshot): Ledger? {
-    val members = (doc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: return null
+private fun toLedger(doc: DocumentSnapshot): Ledger? = doc.data?.let { ledgerFrom(doc.id, it) }
+
+/** The ledger of the couple stored as [data] under [coupleId]; null without its members. */
+internal fun ledgerFrom(coupleId: String, data: Map<String, Any?>): Ledger? {
+    val members = (data["memberUids"] as? List<*>)?.filterIsInstance<String>() ?: return null
     return Ledger(
-        coupleId = doc.id,
+        coupleId = coupleId,
         memberUids = members,
-        payAccounts = stringMap(doc.get("payAccounts")) { it as? String },
-        debtAmount = (doc.get("debtAmount") as? Number)?.toLong(),
-        xCounts = stringMap(doc.get("xCounts")) { (it as? Number)?.toLong() },
-        debts = stringMap(doc.get("debts")) { value ->
+        payAccounts = stringMap(data["payAccounts"]) { it as? String },
+        debtAmount = (data["debtAmount"] as? Number)?.toLong(),
+        xCounts = stringMap(data["xCounts"]) { (it as? Number)?.toLong() },
+        debts = stringMap(data["debts"]) { value ->
             (value as? Map<*, *>)?.let { debt ->
                 Debt(
                     amount = (debt["amount"] as? Number)?.toLong(),
@@ -135,6 +142,7 @@ private fun toLedger(doc: DocumentSnapshot): Ledger? {
                 )
             }
         },
+        dates = coupleDatesFrom(data["birthdays"], data["anniversaries"]),
     )
 }
 

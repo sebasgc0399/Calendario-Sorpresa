@@ -62,18 +62,25 @@ private sealed interface SetupState {
 }
 
 /**
+ * STOPGAP until T6 puts the birthday picker (T4, U2.4) on P1 and P4: the
+ * choices the old screen offered. Each member now stores only their own
+ * birthday (U2.1), and nothing else reads these dates.
+ */
+private val STOPGAP_BIRTHDAY_CHOICES = listOf(MonthDay.of(11, 3), MonthDay.of(4, 7))
+
+/**
  * Pairing, shown while the user has no calendar: invite the partner by their
- * Google email, wait for them, or accept their invitation. [birthdays] are the
- * two birthdays the inviter picks theirs from. [onPaired] runs once the couple
- * is complete, so the caller can load (and create) the calendars.
+ * Google email, wait for them, or accept their invitation. [onPaired] runs
+ * once the couple is complete, so the caller can load (and create) the
+ * calendars.
  */
 @Composable
 fun CoupleSetup(
     user: FirebaseUser,
-    birthdays: List<MonthDay>,
     onPaired: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val birthdays = STOPGAP_BIRTHDAY_CHOICES
     var state by remember(user.uid) { mutableStateOf<SetupState>(SetupState.Loading) }
     var reloads by remember { mutableIntStateOf(0) }
     // The partner's join can arrive more than once; report it once.
@@ -108,11 +115,10 @@ fun CoupleSetup(
                 CoupleStatus.Single -> InviteForm(user, birthdays, onInvited = { reloads++ })
                 is CoupleStatus.Waiting -> WaitingForPartner(
                     couple = status.couple,
-                    birthdays = birthdays,
                     onJoined = reportPaired,
                     onCancelled = { reloads++ },
                 )
-                is CoupleStatus.Invited -> Invitations(user, status.invites, birthdays, onJoined = reportPaired)
+                is CoupleStatus.Invited -> Invitations(user, status.invites, onJoined = reportPaired)
                 // Paired, yet no calendar showed: creating them failed earlier.
                 is CoupleStatus.Paired -> RetryLine(
                     "Ya están unidos, pero no se pudieron crear los calendarios.",
@@ -263,7 +269,6 @@ private fun InviteForm(user: FirebaseUser, birthdays: List<MonthDay>, onInvited:
 @Composable
 private fun WaitingForPartner(
     couple: Couple,
-    birthdays: List<MonthDay>,
     onJoined: () -> Unit,
     onCancelled: () -> Unit,
 ) {
@@ -278,7 +283,7 @@ private fun WaitingForPartner(
     }
 
     PairingPages(
-        pages = pairingPages(couple.inviterBirthday, birthdays),
+        pages = pairingPages(couple),
         partnerJoined = false,
         modifier = Modifier.padding(top = 16.dp),
     )
@@ -317,14 +322,14 @@ private fun WaitingForPartner(
 
 /** Board Entrar-Invitacion: each invitation with its pages, its title and «Unirme». */
 @Composable
-private fun Invitations(user: FirebaseUser, invites: List<Couple>, birthdays: List<MonthDay>, onJoined: () -> Unit) {
+private fun Invitations(user: FirebaseUser, invites: List<Couple>, onJoined: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     invites.forEach { invite ->
         PairingPages(
-            pages = pairingPages(invite.inviterBirthday, birthdays),
+            pages = pairingPages(invite),
             partnerJoined = true,
             modifier = Modifier.padding(top = 16.dp),
         )
