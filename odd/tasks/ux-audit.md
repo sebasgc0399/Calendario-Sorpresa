@@ -270,7 +270,7 @@ So "ready for the phone pass" means:
 | A4 | S2–S7 for its files | Day surfaces (surprises/*, ideas) | delegated writer, parallel, worktree `feat/ux-audit-day` | done (L10) | fca42c1, 099ec35, 9d22533, 0451c36, merge 19d0163, 432d2c7 |
 | A5 | S1 F10 guard, all | Merge A2–A4, the `TextButton(`/`AlertDialog(` source guard, full suite and assembleDebug once | inline | done (L13) | 08b8288, fcae760, 7afbb4c, cf0f523 |
 | A7 | S10 | UX's pairing answers: «Tengo una invitación» into P2's content, P3 read-only while checking, EditorStatus's check only for a finished success | inline | done (L14) | 9019ae7 |
-| A6 | S0–S10 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | pending | — |
+| A6 | S0–S10 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | done (L15) | B1, N1 and N4 corrected in ec07940, 944472e; scoped recheck FIXED |
 
 ## Log
 
@@ -336,3 +336,21 @@ So "ready for the phone pass" means:
   - The other `failed = false` callers were checked. «Código copiado», «Guardado.» and «Fotos guardadas.» are finished successes and keep the check. P3's «Comprobando…» is its own line, with its progress mark.
   - P3: the field is `readOnly`, not disabled, while it checks. The docs say a read-only field keeps its focus; whether the keyboard stays open is a phone check. P3 shows no button while it checks: «Reintentar» appears only after a failed read.
   - Test-first: the RED was unresolved `invitationLineWaits`/`editorStatusMark`, then GREEN. The P3 swap has no JVM test, because there are no Compose UI tests. The full run gives 1085 tests, 0 failures, and assembleDebug built.
+- **L15** (2026-12-13) A6, the scoped verifier, ran on `1f2a335` against the baseline `3b4c64e`.
+  - **Verdicts:**
+    - MET: S1–S5, S7, S9 and S10.
+    - Accepted deviations: the grid-day Role.Button, text 99 and the ✕ labels, all cut in L4.
+    - PARTLY MET: S6. **B1:** A1's `DisplayText` (36 shrinking to 24) had no callers, so the calendar header, the login title and P2's codes still wrapped.
+  - **Corrected in one batch:**
+    - **B1** (ec07940): `DisplayText` now prefers one line. `displaySizeSp` picks the largest size from 36 down to 24 that keeps the words on one line, then the largest that fits their `maxLines`, else 24 with «…». The calendar header and the login title use up to 2 lines, the codes 1. The guard `ui/theme/DisplayTextTest` bans the plain display style outside `ui/theme`; its RED named the same four sites.
+    - **N1** (944472e): `RemoveQuestion.round`, so a cancelled dialog's late fade can't drop a «Quitar» confirmed again inside 150 ms. The verifier's probes are now regression tests.
+    - **N4** (944472e): `PageHeader(backEnabled)`, so the ledger's arrow is drawn disabled while it saves, as at the baseline.
+  - **Recheck on `944472e`:** B1, N1 and N4 are FIXED. For B1, the verifier read Compose 1.13.1's bytecode: an ellipsized last line counts as overflow, so a code steps down rather than ending in «…».
+  - **Advisories left:**
+    - N2: a «Reintentar» that fails again shows no change.
+    - N3: the press veil on the album arrow, the album card and the day arrow, unchanged from the baseline; the parent decides whether F3 covers them.
+    - N5: «A la tercera, se paga» at 12 sp in `NotebookCard`, not in S6's list.
+    - N6, N7: phone checks.
+    - At 2.0× the P2 skeleton keeps a 40 sp line under a code shrunk to 28 sp.
+  - **For UX:** the login title is now one line at about 26 sp instead of two at 36.
+  - **Totals:** the full run gives 1093 tests, 0 failures, and assembleDebug built. A6's phone checks are added to the pass checklist.
