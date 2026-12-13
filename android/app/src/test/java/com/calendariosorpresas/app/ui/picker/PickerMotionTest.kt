@@ -67,9 +67,13 @@ class PickerMotionTest {
     }
 
     @Test
-    fun `«Cambiar» and «Quitar» leave in 90 ms, and «Quitar»'s grid enters on the page's tween`() {
+    fun `«Cambiar» and the caps leave in 90 ms (C3)`() {
         assertTiming(90, 0, AccelerateEasing, PickerTiming.resultLeave)
-        assertTiming(300, 100, StandardEasing, PickerTiming.gridEnter)
+    }
+
+    @Test
+    fun `the step caption crossfades in 150 ms on STD from its step's own trigger (M2s, M3s, D3s, C1s)`() {
+        assertTiming(150, 0, StandardEasing, PickerTiming.captionFade)
     }
 
     @Test
@@ -79,7 +83,6 @@ class PickerMotionTest {
         assertEquals(300, moveDurationMs(PickerMove.Back(4))) // M3e
         assertEquals(400, moveDurationMs(PickerMove.Choose(april7))) // D4, R + 650 + 400
         assertEquals(400, moveDurationMs(PickerMove.Change(april7))) // C6
-        assertEquals(400, moveDurationMs(PickerMove.Remove(april7))) // Q4
     }
 
     @Test
@@ -139,6 +142,22 @@ class PickerMotionTest {
         // «Quitar» in the place reserved under «Cambiar»: x 194-372, y 63-111.
         assertRect(Rect(194f, 63f, 372f, 111f), design.button(ResultButton.QUITAR))
         assertEquals(126f, PickerSize.RESULT_HEIGHT)
+    }
+
+    @Test
+    fun `the step caption keeps its 20 dp line in every view, so the region starts 36 dp under the question line (A20)`() {
+        assertEquals(4f, PickerSize.CAPTION_TOP)
+        assertEquals(20f, PickerSize.CAPTION_LINE)
+        assertEquals(14f, PickerSize.CAPTION_TEXT)
+        assertEquals(12f, PickerSize.CAPTION_GAP)
+        assertEquals(36f, PickerSize.REGION_TOP, 0.001f)
+        // On P1 the question line ends at 197.4 dp: the region 233.4-698.2 under the grid, 233.4-359.4 under the result,
+        // and «Invitar», 26 dp under the region, at 724.2 and at 385.4 (338.8 dp of travel in D3f and C5).
+        val questionEnd = 197.4f
+        assertEquals(233.4f, questionEnd + PickerSize.REGION_TOP, 0.001f)
+        assertEquals(724.2f, questionEnd + pickerHeight(PickerSize.GRID_HEIGHT) + 26f, 0.001f)
+        assertEquals(385.4f, questionEnd + pickerHeight(PickerSize.RESULT_HEIGHT) + 26f, 0.001f)
+        assertEquals(338.8f, pickerHeight(PickerSize.GRID_HEIGHT) - pickerHeight(PickerSize.RESULT_HEIGHT), 0.001f)
     }
 
     @Test

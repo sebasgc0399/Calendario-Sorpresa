@@ -1,14 +1,15 @@
 package com.calendariosorpresas.app.ui.picker
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.MonthDay
 
 /**
  * What the picker prints and says (U2.4 and selector-cumple's layout; S7,
  * answers 80 and 86): the sheets' abbreviations, the page's band, the result
- * «7 / ABRIL», the buttons, and every sheet and day described like «7 de
- * abril».
+ * «7 / ABRIL», the buttons, the step caption, and every sheet and day
+ * described like «7 de abril».
  */
 class PickerTextTest {
 
@@ -65,5 +66,12 @@ class PickerTextTest {
     fun `the result's buttons read as answers 80 and 86 give them`() {
         assertEquals("Cambiar", buttonLabel(ResultButton.CAMBIAR))
         assertEquals("Quitar", buttonLabel(ResultButton.QUITAR))
+    }
+
+    @Test
+    fun `the step caption asks for the month on the grid, for the day on a page, and nothing on the result (80 A)`() {
+        assertEquals("¿En qué mes?", stepCaption(PickerView.Grid))
+        (1..12).forEach { assertEquals("¿Qué día?", stepCaption(PickerView.Page(it))) }
+        assertNull(stepCaption(PickerView.Result(MonthDay.of(4, 7))))
     }
 }

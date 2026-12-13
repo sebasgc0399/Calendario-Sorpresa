@@ -7,15 +7,22 @@ import java.util.Locale
 
 /*
  * What the picker prints and says. The words come from the ticket's answers
- * (S7: 80 A «Cambiar», 86 A «Quitar») and from selector-cumple's layout (the
- * sheets' ENE…DIC, the page's band, the result «7 / ABRIL»). A date is said
- * as the pairing pages already say it ([birthdayLabel], «7 de abril»).
+ * (S7: 80 A «¿En qué mes?», «¿Qué día?» and «Cambiar», 86 A «Quitar») and
+ * from selector-cumple's layout (the sheets' ENE…DIC, the page's band, the
+ * result «7 / ABRIL»). A date is said as the pairing pages already say it
+ * ([birthdayLabel], «7 de abril»).
  */
 
 private val spanish = Locale.forLanguageTag("es")
 
 /** The grid sheets' faces (selector-cumple, "Layout", grid), in the boards' spelling. */
 private val ABBREVIATIONS = listOf("ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC")
+
+/** Answer 80 A: the step caption while the grid of twelve is up. */
+internal const val CAPTION_MONTH = "¿En qué mes?"
+
+/** Answer 80 A: the step caption while a month's page is up. */
+internal const val CAPTION_DAY = "¿Qué día?"
 
 /** Answer 80 A: the result's button that opens the month again. */
 internal const val CAMBIAR = "Cambiar"
@@ -55,4 +62,15 @@ internal fun resultText(date: MonthDay): ResultText =
 internal fun buttonLabel(button: ResultButton): String = when (button) {
     ResultButton.CAMBIAR -> CAMBIAR
     ResultButton.QUITAR -> QUITAR
+}
+
+/**
+ * The step caption under the screen's question line for [view] (selector-cumple,
+ * "The step caption"): the grid asks for the month, a page for the day, the
+ * result asks nothing (null), its line kept empty (A20).
+ */
+internal fun stepCaption(view: PickerView): String? = when (view) {
+    PickerView.Grid -> CAPTION_MONTH
+    is PickerView.Page -> CAPTION_DAY
+    is PickerView.Result -> null
 }

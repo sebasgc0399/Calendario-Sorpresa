@@ -9,11 +9,12 @@ import com.calendariosorpresas.app.ui.almanac.Timing
 
 /*
  * The picker's timing table (Video Studio's
- * `storyboards/almanaque/selector-cumple/SPEC.md`, §1-§5): every row's
- * numbers, timed from the lift R that starts its move. The press veil (M1,
- * D0, C0, Q0) is the batch's `PressVeilMotion`. With «Quitar animaciones»
- * every move is a cut and the circle is whole at once; the hold (D2) stays,
- * a pause to read the mark, not motion (A11).
+ * `storyboards/almanaque/selector-cumple/SPEC.md`, §1-§4 and "The step
+ * caption"): every row's numbers, timed from the lift R that starts its
+ * move. The press veil (M1, D0, C0, Q0) is the batch's `PressVeilMotion`.
+ * «Quitar» (§5, Q1-Q4) moves nothing in the picker: the screen closes. With
+ * «Quitar animaciones» every move is a cut and the circle is whole at once;
+ * the hold (D2) stays, a pause to read the mark, not motion (A11).
  */
 internal object PickerTiming {
     /** M2a-M2b, C1: the sheet grows into the page, its band 14.4 → 28 (14 → 28) riding the bounds. */
@@ -25,7 +26,7 @@ internal object PickerTiming {
     /** M2d, C4: the page's content enters; the days and the arrow also rise [RISE_DP] (abrir-dia's O5). */
     val pageEnter = Timing(300, 100, StandardEasing)
 
-    /** M2d, C4, Q2: the rise. */
+    /** M2d, C4: the rise. */
     const val RISE_DP = 24f
 
     /** M3b: the page's content leaves (abrir-dia's A2). */
@@ -58,26 +59,29 @@ internal object PickerTiming {
     /** D3e: «Cambiar» (and an anniversary's «Quitar») and the sheet's caps enter. */
     val resultEnter = Timing(300, 100, StandardEasing)
 
-    /** C3, Q1: «Cambiar», «Quitar» and the caps leave; on «Quitar» the whole result sheet with them. */
+    /** C3: «Cambiar» (and an anniversary's «Quitar») and the caps leave. */
     val resultLeave = Timing(90, 0, AccelerateEasing)
 
-    /** Q2: the empty grid enters (abrir-dia's O5). */
-    val gridEnter = Timing(300, 100, StandardEasing)
-
-    /** D3f, C5, Q3: the region's height, 464.8 ↔ 126; on P1 and P4 the button under it rides with it. */
+    /** D3f, C5: the region's height, 464.8 ↔ 126; on P1 and P4 the button under it rides with it. */
     val region = Timing(400, 0, StandardEasing)
+
+    /**
+     * M2s, M3s, D3s, C1s: the step caption's crossfade, the old line out and
+     * the new one in, from its step's own trigger (M2's and «Cambiar»'s lift,
+     * the arrow's lift or the back's commit, D3's start).
+     */
+    val captionFade = Timing(150, 0, StandardEasing)
 
     /** D4: from the lift on a day to the result at rest, 450 + 200 + 400. */
     const val CHOICE_AT_REST_MS = 1050L
 }
 
-/** How long [move] runs from its lift: until its longest row ends (M2e, M3e, D4, C6, Q4). */
+/** How long [move] runs from its lift: until its longest row ends (M2e, M3e, D4, C6). */
 internal fun moveDurationMs(move: PickerMove): Int = when (move) {
     is PickerMove.OpenMonth -> PickerTiming.sheetGrow.durationMs
     is PickerMove.Back -> PickerTiming.sheetShrink.durationMs
     is PickerMove.Choose -> PickerTiming.sheetToResult.durationMs
     is PickerMove.Change -> PickerTiming.sheetGrow.durationMs
-    is PickerMove.Remove -> PickerTiming.region.durationMs
 }
 
 /** This row's eased share of its way [ms] after its move's lift: 0 until its delay ends, 1 from its end. */

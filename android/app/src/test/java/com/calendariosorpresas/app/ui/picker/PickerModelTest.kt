@@ -110,11 +110,10 @@ class PickerModelTest {
     @Test
     fun `while the picker moves nothing takes touches, but «Cambiar» counts during the number's flight`() {
         val result = PickerView.Result(april7)
-        // M2: the page takes touches from M2e, its rest; M3 and «Quitar»: the grid from their rest.
+        // M2: the page takes touches from M2e, its rest; M3: the grid from its rest.
         assertFalse(takesTouches(PickerPart.PAGE, PickerView.Page(4), PickerMove.OpenMonth(4)))
         assertFalse(takesTouches(PickerPart.PAGE, PickerView.Page(4), PickerMove.Change(april7)))
         assertFalse(takesTouches(PickerPart.GRID, PickerView.Grid, PickerMove.Back(4)))
-        assertFalse(takesTouches(PickerPart.GRID, PickerView.Grid, PickerMove.Remove(december4)))
         // D3: a tap on «Cambiar» during its fade-in counts; «Quitar» waits for D4.
         assertTrue(takesTouches(PickerPart.CAMBIAR, result, PickerMove.Choose(april7)))
         assertFalse(takesTouches(PickerPart.QUITAR, result, PickerMove.Choose(april7)))
@@ -127,7 +126,6 @@ class PickerModelTest {
         assertEquals(PickerView.Grid, PickerMove.Back(4).to)
         assertEquals(PickerView.Result(april7), PickerMove.Choose(april7).to)
         assertEquals(PickerView.Page(4), PickerMove.Change(april7).to)
-        assertEquals(PickerView.Grid, PickerMove.Remove(december4).to)
     }
 
     @Test

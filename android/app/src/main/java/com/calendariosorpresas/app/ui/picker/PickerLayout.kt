@@ -4,10 +4,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 
 /*
- * The picker's layout (selector-cumple SPEC.md, "Layout", and the kit's
- * `AK.screens.PICKER`), in dp in the picker's region: 372 dp wide on the
- * storyboard's 412 dp phone, the screen's margins outside it. A narrower
- * region keeps the outer grid columns and the page's days at its edges.
+ * The picker's layout (selector-cumple SPEC.md, "Conventions" and "Layout",
+ * and the kit's `AK.screens.PICKER`), in dp in the picker's region: 372 dp
+ * wide on the storyboard's 412 dp phone, the screen's margins outside it. A
+ * narrower region keeps the outer grid columns and the page's days at its
+ * edges. Above the region, under the screen's question line, the step
+ * caption.
  */
 internal object PickerSize {
     /** The storyboard's region width. */
@@ -18,6 +20,17 @@ internal object PickerSize {
 
     /** The region with the result. */
     const val RESULT_HEIGHT = 126f
+
+    /** The step caption: 4 dp under the question line, a 20 dp line in every view (A20), Roboto 400 14 sp. */
+    const val CAPTION_TOP = 4f
+    const val CAPTION_LINE = 20f
+    const val CAPTION_TEXT = 14f
+
+    /** The region follows 12 dp under the caption's line. */
+    const val CAPTION_GAP = 12f
+
+    /** Where the region starts under the question line: on P1 at 197.4 + 36 = 233.4 dp. */
+    const val REGION_TOP = CAPTION_TOP + CAPTION_LINE + CAPTION_GAP
 
     /** A grid sheet: the album thumbnail × 1.6. */
     const val SHEET_WIDTH = 96f
@@ -84,6 +97,13 @@ internal object PickerSize {
     const val BUTTON_VEIL_RADIUS = 20f
     const val BUTTON_VEIL_INSET = 4f
 }
+
+/**
+ * The picker's whole height under the screen's question line with its region
+ * [regionHeight] tall: the caption's block and the region. A button under it
+ * rides D3f and C5 with the region.
+ */
+internal fun pickerHeight(regionHeight: Float): Float = PickerSize.REGION_TOP + regionHeight
 
 /** The picker's places in a region [width] dp wide; [dayNumber]: a day's number in dp, as the cell shows it. */
 internal class PickerGeometry(val width: Float, val dayNumber: Float = PickerSize.DAY_NUMBER) {

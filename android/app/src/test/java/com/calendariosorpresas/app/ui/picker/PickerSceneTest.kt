@@ -18,7 +18,6 @@ class PickerSceneTest {
 
     private val g = PickerGeometry(width = PickerSize.DESIGN_WIDTH)
     private val april7 = MonthDay.of(4, 7)
-    private val december4 = MonthDay.of(12, 4)
 
     private fun assertRect(expected: Rect, actual: Rect, delta: Float = 0.01f) {
         assertEquals(expected.left, actual.left, delta)
@@ -40,7 +39,6 @@ class PickerSceneTest {
         val grid = pickerFrame(PickerView.Grid, null, 0f, g)
         assertEquals(464.8f, grid.regionHeight, 0.001f)
         assertEquals(1f, grid.grid, 0f)
-        assertEquals(0f, grid.gridRise, 0f)
         assertNull(grid.gridHides)
         assertNull(grid.sheet)
         assertNull(grid.number)
@@ -198,32 +196,6 @@ class PickerSceneTest {
         assertRect(g.dayNumber(7), end.number!!.number)
         assertRect(g.dayRing(7), end.number!!.ring)
         assertEquals(0f, end.number!!.primary, 0f)
-        assertEquals(464.8f, end.regionHeight, 0.001f)
-    }
-
-    @Test
-    fun `«Quitar» fades the result and its buttons in 90 ms, and the empty grid rises in from R + 100`() {
-        val remove = PickerMove.Remove(december4)
-        val start = frame(remove, 0f)
-        assertRect(PickerSize.RESULT, start.sheet!!.bounds)
-        assertEquals(1f, start.sheet!!.alpha, 0f)
-        assertEquals(1f, start.number!!.alpha, 0f)
-        assertEquals(0f, start.grid, 0f)
-        assertEquals(126f, start.regionHeight, 0.001f)
-        // No shared bounds: the sheet stays where it is and fades, it does not fly home into DIC.
-        assertRect(PickerSize.RESULT, frame(remove, 60f).sheet!!.bounds)
-
-        val gone = frame(remove, 90f)
-        assertEquals(0f, gone.sheet!!.alpha, 0f)
-        assertEquals(0f, gone.number!!.alpha, 0f)
-        assertEquals(0f, frame(remove, 100f).grid, 0f)
-        assertEquals(24f, frame(remove, 100f).gridRise, 0.001f)
-
-        val end = frame(remove, 400f)
-        assertEquals(1f, end.grid, 0f)
-        assertEquals(0f, end.gridRise, 0f)
-        // All twelve sheets, nothing marked; the region grown back with C5's tween (Q3).
-        assertNull(end.gridHides)
         assertEquals(464.8f, end.regionHeight, 0.001f)
     }
 }

@@ -8,7 +8,7 @@ import java.time.MonthDay
 import androidx.compose.ui.util.lerp as lerpFloat
 
 /*
- * The picker's frames (selector-cumple §1-§5): what it draws [ms] after the
+ * The picker's frames (selector-cumple §1-§4): what it draws [ms] after the
  * lift that starts a move, as the SPEC's rows give it, or at rest. The
  * region holds one sheet that is the shared element in its three states
  * (grid sheet, page, result sheet): one surface that grows and shrinks, its
@@ -20,16 +20,14 @@ import androidx.compose.ui.util.lerp as lerpFloat
 
 /**
  * The one sheet that moves, [month]'s: its [bounds] in the region, its
- * [band]'s height, and the opacity of the whole ([alpha]) and of each part
- * inside it: the grid [face]'s abbreviation, the [page]'s content (risen
- * [pageRise] dp), the page band's month name ([label]), and the result's
- * caps with its buttons ([result]).
+ * [band]'s height, and the opacity of each part inside it: the grid [face]'s
+ * abbreviation, the [page]'s content (risen [pageRise] dp), the page band's
+ * month name ([label]), and the result's caps with its buttons ([result]).
  */
 internal data class MovingSheet(
     val month: Int,
     val bounds: Rect,
     val band: Float,
-    val alpha: Float = 1f,
     val face: Float = 0f,
     val page: Float = 0f,
     val pageRise: Float = 0f,
@@ -47,18 +45,16 @@ internal data class FlyingNumber(
     val number: Rect,
     val ring: Rect,
     val primary: Float,
-    val alpha: Float = 1f,
 )
 
 /**
- * One frame: the region's height, the grid's twelve sheets ([grid] opacity,
- * risen [gridRise] dp; [gridHides] the one the moving [sheet] stands for), the
- * moving sheet and the flying [number].
+ * One frame: the region's height, the grid's twelve sheets ([grid] opacity;
+ * [gridHides] the one the moving [sheet] stands for), the moving sheet and
+ * the flying [number].
  */
 internal data class PickerFrame(
     val regionHeight: Float,
     val grid: Float,
-    val gridRise: Float = 0f,
     val gridHides: Int? = null,
     val sheet: MovingSheet? = null,
     val number: FlyingNumber? = null,
@@ -90,7 +86,6 @@ internal fun moveFrame(move: PickerMove, ms: Float, geometry: PickerGeometry): P
     is PickerMove.Back -> back(move.month, ms, geometry)
     is PickerMove.Choose -> choose(move.date, ms, geometry)
     is PickerMove.Change -> change(move.date, ms, geometry)
-    is PickerMove.Remove -> remove(move.date, ms, geometry)
 }
 
 /** M2: the sheet grows into the page (M2a, its band riding it, M2b), the rest leaves (M2c), the page enters (M2d). */
@@ -191,22 +186,6 @@ private fun change(date: MonthDay, ms: Float, g: PickerGeometry): PickerFrame {
             ring = flightAt(g.resultRing, g.dayRing(day), ms),
             primary = 1f - grow,
         ),
-    )
-}
-
-/**
- * «Quitar»: the result sheet, its number and its buttons fade where they are
- * (Q1, no flight home), the empty grid rises in (Q2), the region grows (Q3).
- */
-private fun remove(date: MonthDay, ms: Float, g: PickerGeometry): PickerFrame {
-    val leave = 1f - PickerTiming.resultLeave.fractionAt(ms)
-    val enter = PickerTiming.gridEnter.fractionAt(ms)
-    return PickerFrame(
-        regionHeight = lerpFloat(PickerSize.RESULT_HEIGHT, PickerSize.GRID_HEIGHT, PickerTiming.region.fractionAt(ms)),
-        grid = enter,
-        gridRise = PickerTiming.RISE_DP * (1f - enter),
-        sheet = MovingSheet(date.monthValue, PickerSize.RESULT, PickerSize.RESULT_BAND, alpha = leave, result = 1f),
-        number = FlyingNumber(date, g.resultNumber, g.resultRing, primary = 1f, alpha = leave),
     )
 }
 

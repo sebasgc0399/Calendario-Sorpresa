@@ -76,10 +76,8 @@ internal sealed interface PickerMove {
         override val to: PickerView get() = PickerView.Page(date.monthValue)
     }
 
-    /** Q1-Q4: «Quitar»: the result fades and the empty grid enters. */
-    data class Remove(val date: MonthDay) : PickerMove {
-        override val to: PickerView get() = PickerView.Grid
-    }
+    // «Quitar» (A17, decided at T38) has no move here: the screen deletes the anniversary and closes back to
+    // «Tu cuenta», with the picker as it is.
 }
 
 /** What a tap on a day of the page does. */
@@ -133,8 +131,8 @@ internal enum class PickerPart {
 /**
  * Whether [part] takes touches, the picker at or heading for [rest] while
  * [move] runs (selector-cumple, "Finger and time"): only the view at rest,
- * so the page from M2e, the grid from M3e and Q4, the result from D4; but a
- * tap on «Cambiar» during D3, as it fades in, counts.
+ * so the page from M2e, the grid from M3e, the result from D4; but a tap on
+ * «Cambiar» during D3, as it fades in, counts.
  */
 internal fun takesTouches(part: PickerPart, rest: PickerView, move: PickerMove?): Boolean = when (part) {
     PickerPart.GRID -> rest == PickerView.Grid && move == null
