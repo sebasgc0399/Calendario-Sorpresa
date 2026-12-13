@@ -672,3 +672,12 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - No web install page: the app is sideloaded.
   - The texts wait for the partner's answers to questions 75–83; placeholders until the parent relays them.
   - This front's standing limits (no `firestore.rules`, `storage.rules`, `functions/` or deploy) clash with proposal 1. Raised with the parent: who writes the rules and deploys the Hosting App Links.
+  - The parent's answer: option (b), without the user step. The limit was the parent's own wording for front D (S9 quotes the parent), so it lifts it for the UX block. Front D keeps it.
+    - The UX block's owner writes the whole contract:
+      - the couple and user rule changes for proposals 1 and 2, with their `check:lock` probes;
+      - the Hosting config: `firebase.json`'s hosting section, `assetlinks.json` and a minimal link page;
+      - the app side.
+    - The rule contract goes into that block's feature doc as specs before the app side.
+    - The rules get their own work-unit commit (risk items 2 and 5), with an independent verifier before the hand-over. They are tested on the local emulators, as front A did, with scratch outside the worktree.
+    - `assetlinks.json` needs the SHA-256 of every signing cert that installs the app. The phone's debug key is 227d27e0…36ae; take the full value from the keystore. Hosting defaults to `calendario-sorpresa.web.app`.
+    - The parent deploys (the rules, storage if touched, Hosting), runs the seed and `check:lock` against the cloud, and merges into main. No pairing backfill.
