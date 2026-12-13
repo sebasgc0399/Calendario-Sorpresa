@@ -237,13 +237,24 @@ So "ready for the phone pass" means:
 - one scoped verifier has run over the batch.
 ```
 
+### S9. Pinned pairing actions (UX, 2026-12-13, after Video Studio's T43 contact sheet)
+
+```
+1. E1 also covers the pairing steps P1, P2 and P4. Their action block is pinned at the bottom: navigationBars + 24 dp, 20 dp sides, Primary on top and the Secondary 12 dp under it. The content stays top-aligned under the title, scrolling on short phones.
+   - P1: «Invitar» + «Tengo una invitación».
+   - P2: the buttons from section 3.
+   - P4: «Unirme».
+   - Why: on P1, «Invitar» today jumps about 170 dp when the grid collapses into the result, and the lower half of the page goes empty. With the block pinned, it never moves, and the free space sits between the content and the actions.
+   - P3 keeps its centred field, as specified.
+```
+
 ## Tasks
 
 | ID | Specs | Unit | Route | Status | Commit |
 |---|---|---|---|---|---|
 | A0 | S1 (F2's picker note) | Merge writer H's T10 (feat/ux-picker-result) first: it changes `account/AccountParts.kt`, which A1 also changes | inline | done | f07c556 |
 | A1 | S1, S6 type scale, S7 | Foundations F1–F10: theme, `ui/AppButtons.kt`, StateBlock, EditorStatus rule, PageHeader, spacing tokens, PaperDialog, dead code; the shared buttons (AlmanacButton, PlainButton, EditorPrimaryButton, EditorOutlinedButton) become thin wrappers over the set | delegated writer (context backstop: the parent's session is long and coordinates the parallel units), worktree `feat/ux-audit-base` | pending | — |
-| A2 | S2–S7 for its files | Pairing, login, account and picker | delegated writer, parallel with A3 and A4 (disjoint surfaces, several minutes each), worktree `feat/ux-audit-pair` | pending | — |
+| A2 | S2–S7 for its files | Pairing, login, account and picker, plus S9 | delegated writer, parallel with A3 and A4 (disjoint surfaces, several minutes each), worktree `feat/ux-audit-pair` | pending | — |
 | A3 | S2–S7 for its files | Calendar, album, ledger panel, waiting sheet | delegated writer, parallel, worktree `feat/ux-audit-cal` | pending | — |
 | A4 | S2–S7 for its files | Day surfaces (surprises/*, ideas) | delegated writer, parallel, worktree `feat/ux-audit-day` | pending | — |
 | A5 | S1 F10 guard, all | Merge A2–A4, the `TextButton(`/`AlertDialog(` source guard, full suite and assembleDebug once | inline | pending | — |
@@ -255,3 +266,4 @@ So "ready for the phone pass" means:
 - **L2** (2026-12-13) The parent reversed the order, verbatim: "Change of plan: build the K1–K12 batch BEFORE the phone pass, not after it." "Split the batch into parallel writers by area if that's faster: buttons and theme first, since the others depend on them, then pairing/login/account and calendar/days/album. That's your call." Decision: foundations first (A1), then three area writers in parallel (A2–A4), each in its own worktree so their builds never see each other's half-written files.
 - **L3** (2026-12-13) Forecast: well over 400 authored changed lines (four units of roughly 300–700 each). Delivery strategy: work-unit commits per unit on its branch, merged into `feat/ux-app`; the parent merges `feat/ux-app` into main whole, as for the UX block.
 - **L4** (2026-12-13) A scope cut from the user, relayed by the parent: «TalkBack eso no lo necesitamos ningun tienen ninguna dificultad». K12 is dropped: no TalkBack-specific work and no tests for it, and nothing in the phone pass. Semantics that standard components already give stay. UX confirmed which items drop: 99, 97's ✕ labels and the grid-day Role.Button. It also confirmed what stays: 91, 94, the «+», the photo dialog, K7 and K11. The notes under S5–S7 mark the cut.
+- **L5** (2026-12-13) UX added S9 (P1, P2 and P4 actions pinned at the bottom). The verbatim text is in S9, and it goes to A2. UX's second note asked to keep the hero's number 80 and caps 13.8 fixed under font scale. They already are: `MonthDayPicker.kt` draws them through `drawnSize` (dp→sp at the current density, lines 362 and 619-629), like the picker's other numbers.
