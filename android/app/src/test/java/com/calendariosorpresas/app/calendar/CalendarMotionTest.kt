@@ -133,6 +133,22 @@ class CalendarMotionTest {
     }
 
     @Test
+    fun `the motion waits while P5 holds the pairing screen over the calendars, so today's ritual isn't spent unseen`() {
+        assertFalse(
+            motionReady(
+                hasCalendar = true, ledgerAnswered = true, owesDebt = false, seenKnown = true, debtDatesKnown = true, waited = true,
+                pairingHeld = true,
+            ),
+        )
+        assertTrue(
+            motionReady(
+                hasCalendar = true, ledgerAnswered = true, owesDebt = false, seenKnown = true, debtDatesKnown = true, waited = true,
+                pairingHeld = false,
+            ),
+        )
+    }
+
+    @Test
     fun `today unlocks when it shows its circle`() {
         val page = loaded(day(8), day(9), day(10))
         assertEquals(day(9), unlockingToday(page, isBuilder = false, now = morning) { false })

@@ -7,6 +7,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.calendariosorpresas.app.sound.AppSound
+import com.calendariosorpresas.app.sound.AppSounds
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.joinAll
@@ -19,7 +21,8 @@ import kotlinx.coroutines.withContext
  * fades, its number fills, and its [circle] draws on in the pencil queue.
  * When it [runs] every value starts at the before-state, so the first frame
  * with data shows yesterday's sheet and today locked; otherwise all of it is
- * at rest from the first frame. Nothing in it vibrates (decision 3).
+ * at rest from the first frame. Nothing in it vibrates (decision 3); only
+ * the tear sounds (U4.4).
  */
 @Stable
 class DailyRitual(val runs: Boolean, val tear: Tear?) {
@@ -57,8 +60,19 @@ class DailyRitual(val runs: Boolean, val tear: Tear?) {
     var started = !runs
         private set
 
-    /** Plays [plan] from t = 0 on [clock]; today's circle draws from [circleStart] in the pencil queue. */
-    suspend fun play(clock: MotionClock, plan: RitualPlan, circleStart: Long?) {
+    /**
+     * Plays [plan] from t = 0 on [clock]; today's circle draws from
+     * [circleStart] in the pencil queue. [onTear] sounds the tear as the fall
+     * starts, at the lift's end (U4.4), unless a touch already ended the
+     * ritual. With "Quitar animaciones" the ritual doesn't play: the page
+     * sounds the tear at the cut to the new number instead ([tearsAtCut]).
+     */
+    suspend fun play(
+        clock: MotionClock,
+        plan: RitualPlan,
+        circleStart: Long?,
+        onTear: () -> Unit = { AppSounds.play(AppSound.TEAR) },
+    ) {
         started = true
         try {
             coroutineScope {
@@ -69,6 +83,7 @@ class DailyRitual(val runs: Boolean, val tear: Tear?) {
                     }
                     launch {
                         clock.until(RitualTiming.START_MS + RitualTiming.LIFT_MS)
+                        if (!ended) onTear()
                         fall.animateTo(1f, tween(RitualTiming.FALL_MS.toInt(), easing = FallEasing))
                     }
                     launch {

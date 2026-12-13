@@ -1,0 +1,342 @@
+package com.calendariosorpresas.app.account
+
+import com.calendariosorpresas.app.calendar.CoupleDates
+import com.calendariosorpresas.app.couple.Ledger
+import com.calendariosorpresas.app.couple.MAX_ANNIVERSARIES
+import com.calendariosorpresas.app.couple.coupleSettingsWrite
+import com.calendariosorpresas.app.ui.picker.PickerGeometry
+import com.calendariosorpresas.app.ui.picker.PickerMode
+import com.calendariosorpresas.app.ui.picker.PickerSize
+import com.calendariosorpresas.app.ui.picker.PickerView
+import com.calendariosorpresas.app.ui.picker.ResultLayout
+import com.calendariosorpresas.app.ui.picker.initialView
+import com.calendariosorpresas.app.ui.picker.parsePickerDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.MonthDay
+import kotlin.math.hypot
+
+/**
+ * «Tu cuenta»'s date rows and their pages (U2.5, U2.6; A17-A19 and T40 in
+ * selector-cumple's SPEC): which rows show and in what order, what they say,
+ * which page each opens and how its picker starts, the anniversaries' list
+ * after an add, a change and «Quitar», and the rows' icon.
+ */
+class AccountDatesTest {
+
+    private val april7 = MonthDay.of(4, 7)
+    private val november3 = MonthDay.of(11, 3)
+    private val july9 = MonthDay.of(7, 9)
+    private val december4 = MonthDay.of(12, 4)
+    private val january15 = MonthDay.of(1, 15)
+
+    private fun ledger(dates: CoupleDates) = Ledger(
+        coupleId = "couple",
+        memberUids = listOf("dev", "partner"),
+        payAccounts = emptyMap(),
+        debtAmount = null,
+        xCounts = emptyMap(),
+        debts = emptyMap(),
+        dates = dates,
+    )
+
+    private val both = mapOf("dev" to november3, "partner" to april7)
+
+    // ── The rows ──
+
+    @Test
+    fun `the rows are the own birthday, each anniversary by month and day, then «Agregar aniversario»`() {
+        val one = ledger(CoupleDates(birthdays = both, anniversaries = listOf(december4)))
+        assertEquals(
+            listOf(DateRow.Birthday(april7), DateRow.Anniversary(december4), DateRow.AddAnniversary),
+            dateRows(one, uid = "partner"),
+        )
+        // Each member sees their own birthday, never the partner's.
+        assertEquals(DateRow.Birthday(november3), dateRows(one, uid = "dev").first())
+    }
+
+    @Test
+    fun `the anniversaries show sorted by month and day, and «Agregar aniversario» only while fewer than two`() {
+        // Stored out of order: the rows still read July before December.
+        val two = ledger(CoupleDates(birthdays = both, anniversaries = listOf(december4, july9)))
+        assertEquals(
+            listOf(DateRow.Birthday(april7), DateRow.Anniversary(july9), DateRow.Anniversary(december4)),
+            dateRows(two, uid = "partner"),
+        )
+        assertEquals(2, MAX_ANNIVERSARIES)
+        val none = ledger(CoupleDates(birthdays = both))
+        assertEquals(listOf(DateRow.Birthday(april7), DateRow.AddAnniversary), dateRows(none, uid = "partner"))
+    }
+
+    @Test
+    fun `a member with no saved birthday still gets the birthday row, with no date`() {
+        val noBirthday = ledger(CoupleDates(birthdays = mapOf("dev" to november3)))
+        assertEquals(listOf(DateRow.Birthday(null), DateRow.AddAnniversary), dateRows(noBirthday, uid = "partner"))
+    }
+
+    @Test
+    fun `without a couple of two there are no date rows`() {
+        // The ledger's listener gives only a complete couple: no ledger, nowhere to store the dates.
+        assertEquals(emptyList<DateRow>(), dateRows(null, uid = "dev"))
+    }
+
+    @Test
+    fun `the rows' titles are the approved texts`() {
+        assertEquals("Tu cumpleaños", dateRowTitle(DateRow.Birthday(april7)))
+        assertEquals("Tu cumpleaños", dateRowTitle(DateRow.Birthday(null)))
+        assertEquals("Aniversario", dateRowTitle(DateRow.Anniversary(december4)))
+        assertEquals("Agregar aniversario", dateRowTitle(DateRow.AddAnniversary))
+    }
+
+    @Test
+    fun `a date row's secondary text is its date, «7 de abril»`() {
+        assertEquals("7 de abril", dateRowSummary(DateRow.Birthday(april7)))
+        assertEquals("4 de diciembre", dateRowSummary(DateRow.Anniversary(december4)))
+        // 29 February can be chosen (83 A), and reads as itself.
+        assertEquals("29 de febrero", dateRowSummary(DateRow.Birthday(MonthDay.of(2, 29))))
+        assertEquals("29 de febrero", dateRowSummary(DateRow.Anniversary(MonthDay.of(2, 29))))
+        // Nothing saved, and «Agregar aniversario»: no secondary text.
+        assertNull(dateRowSummary(DateRow.Birthday(null)))
+        assertNull(dateRowSummary(DateRow.AddAnniversary))
+    }
+
+    @Test
+    fun `the date rows open the home list, before «Avisos» and the other entries`() {
+        val dates = listOf(DateRow.Birthday(april7), DateRow.AddAnniversary)
+        val entries = listOf(AccountEntry.NOTICES, AccountEntry.COLORS, AccountEntry.LEDGER, AccountEntry.ALBUM)
+        assertEquals(
+            listOf(
+                HomeRow.Date(DateRow.Birthday(april7)),
+                HomeRow.Date(DateRow.AddAnniversary),
+                HomeRow.Entry(AccountEntry.NOTICES),
+                HomeRow.Entry(AccountEntry.COLORS),
+                HomeRow.Entry(AccountEntry.LEDGER),
+                HomeRow.Entry(AccountEntry.ALBUM),
+            ),
+            homeRows(dates, entries),
+        )
+    }
+
+    @Test
+    fun `with no date rows the home list is the entries as before`() {
+        val entries = listOf(AccountEntry.NOTICES, AccountEntry.ALBUM)
+        assertEquals(entries.map(HomeRow::Entry), homeRows(emptyList(), entries))
+    }
+
+    // ── The pages ──
+
+    @Test
+    fun `each row opens its own page`() {
+        assertEquals(AccountPage.Birthday, pageOf(DateRow.Birthday(april7)))
+        assertEquals(AccountPage.Birthday, pageOf(DateRow.Birthday(null)))
+        assertEquals(AccountPage.Anniversary(december4), pageOf(DateRow.Anniversary(december4)))
+        // «Agregar aniversario» is the anniversary page with no date yet.
+        assertEquals(AccountPage.Anniversary(null), pageOf(DateRow.AddAnniversary))
+    }
+
+    @Test
+    fun `the birthday page asks its question and starts on the saved result`() {
+        val saved = datePicker(AccountPage.Birthday, april7)!!
+        assertEquals("¿Cuál es tu cumpleaños?", saved.question)
+        assertEquals(PickerMode.BIRTHDAY, saved.mode)
+        assertEquals("--04-07", saved.value)
+        assertEquals(PickerView.Result(april7), initialView(parsePickerDate(saved.value), saved.startOnResult))
+        // Nothing saved: the month grid.
+        val none = datePicker(AccountPage.Birthday, null)!!
+        assertNull(none.value)
+        assertEquals(PickerView.Grid, initialView(parsePickerDate(none.value), none.startOnResult))
+    }
+
+    @Test
+    fun `an anniversary's page is titled «Aniversario» and starts on its result, with «Quitar»`() {
+        val page = datePicker(AccountPage.Anniversary(december4), december4)!!
+        assertEquals("Aniversario", page.question)
+        assertEquals(PickerMode.ANNIVERSARY, page.mode)
+        assertEquals("--12-04", page.value)
+        assertEquals(PickerView.Result(december4), initialView(parsePickerDate(page.value), page.startOnResult))
+    }
+
+    @Test
+    fun `«Agregar aniversario» is the «Aniversario» page on the month grid, with no value`() {
+        val page = datePicker(AccountPage.Anniversary(null), null)!!
+        assertEquals("Aniversario", page.question)
+        assertEquals(PickerMode.ANNIVERSARY, page.mode)
+        assertNull(page.value)
+        assertEquals(PickerView.Grid, initialView(parsePickerDate(page.value), page.startOnResult))
+    }
+
+    @Test
+    fun `every date page shows its result as the hero page (B), whatever it opens on`() {
+        listOf(
+            datePicker(AccountPage.Birthday, april7)!!,
+            datePicker(AccountPage.Birthday, null)!!,
+            datePicker(AccountPage.Anniversary(december4), december4)!!,
+            datePicker(AccountPage.Anniversary(null), null)!!,
+        ).forEach { assertEquals(ResultLayout.HERO, it.resultLayout) }
+        // The geometry account mode gets: the hero sheet, not P1 and P4's RESULT.
+        val hero = PickerGeometry(width = PickerSize.DESIGN_WIDTH, layout = datePicker(AccountPage.Birthday, april7)!!.resultLayout)
+        assertEquals(246f, hero.result.bounds.width, 0f)
+        assertEquals(163f, hero.result.bounds.height, 0f)
+    }
+
+    @Test
+    fun `the home and the notices have no picker`() {
+        assertNull(datePicker(AccountPage.Home, april7))
+        assertNull(datePicker(AccountPage.Notices, april7))
+    }
+
+    @Test
+    fun `a page is kept by its key and comes back the same`() {
+        listOf(
+            AccountPage.Home,
+            AccountPage.Notices,
+            AccountPage.Birthday,
+            AccountPage.Anniversary(december4),
+            AccountPage.Anniversary(MonthDay.of(2, 29)),
+            AccountPage.Anniversary(null),
+        ).forEach { page -> assertEquals(page, pageFromKey(pageKey(page))) }
+        // Anything else is the home list.
+        assertEquals(AccountPage.Home, pageFromKey("anniversary:--02-30"))
+        assertEquals(AccountPage.Home, pageFromKey("elsewhere"))
+    }
+
+    @Test
+    fun `a date page needs a couple of two, and falls back to the home list without one`() {
+        assertEquals(AccountPage.Birthday, shownPage(AccountPage.Birthday, paired = true))
+        assertEquals(AccountPage.Anniversary(null), shownPage(AccountPage.Anniversary(null), paired = true))
+        assertEquals(AccountPage.Home, shownPage(AccountPage.Birthday, paired = false))
+        assertEquals(AccountPage.Home, shownPage(AccountPage.Anniversary(december4), paired = false))
+        // The pages that need no couple stay as they were.
+        assertEquals(AccountPage.Notices, shownPage(AccountPage.Notices, paired = false))
+        assertEquals(AccountPage.Home, shownPage(AccountPage.Home, paired = false))
+    }
+
+    // ── Saving ──
+
+    @Test
+    fun `a new birthday is written, the same one is not`() {
+        assertEquals(april7, birthdayWrite(saved = null, chosen = april7))
+        assertEquals(november3, birthdayWrite(saved = april7, chosen = november3))
+        assertNull(birthdayWrite(saved = april7, chosen = april7))
+    }
+
+    @Test
+    fun `adding an anniversary writes the whole list, sorted`() {
+        assertEquals(AnniversaryEdit.Write(listOf(december4)), anniversaryEdit(emptyList(), replacing = null, chosen = december4))
+        assertEquals(
+            AnniversaryEdit.Write(listOf(july9, december4)),
+            anniversaryEdit(listOf(december4), replacing = null, chosen = july9),
+        )
+    }
+
+    @Test
+    fun `adding a date already saved writes nothing`() {
+        assertEquals(AnniversaryEdit.Unchanged, anniversaryEdit(listOf(december4), replacing = null, chosen = december4))
+    }
+
+    @Test
+    fun `a couple keeps at most two anniversaries`() {
+        // The partner added the second one while this page was open.
+        assertEquals(AnniversaryEdit.Full, anniversaryEdit(listOf(july9, december4), replacing = null, chosen = january15))
+        // The date this page changes was removed meanwhile, and two others are kept.
+        assertEquals(AnniversaryEdit.Full, anniversaryEdit(listOf(july9, december4), replacing = april7, chosen = january15))
+    }
+
+    @Test
+    fun `changing an anniversary replaces it and keeps the list sorted`() {
+        assertEquals(
+            AnniversaryEdit.Write(listOf(january15, july9)),
+            anniversaryEdit(listOf(july9, december4), replacing = december4, chosen = january15),
+        )
+        assertEquals(
+            AnniversaryEdit.Write(listOf(january15)),
+            anniversaryEdit(listOf(december4), replacing = december4, chosen = january15),
+        )
+        // Choosing the same day again writes nothing.
+        assertEquals(AnniversaryEdit.Unchanged, anniversaryEdit(listOf(july9, december4), replacing = july9, chosen = july9))
+    }
+
+    @Test
+    fun `a change onto the other anniversary's date leaves one anniversary, never a duplicate`() {
+        assertEquals(
+            AnniversaryEdit.Write(listOf(july9)),
+            anniversaryEdit(listOf(july9, december4), replacing = december4, chosen = july9),
+        )
+    }
+
+    @Test
+    fun `«Quitar» removes that anniversary only`() {
+        assertEquals(
+            AnniversaryEdit.Write(listOf(december4)),
+            anniversaryEdit(listOf(july9, december4), replacing = july9, chosen = null),
+        )
+        assertEquals(AnniversaryEdit.Write(emptyList()), anniversaryEdit(listOf(december4), replacing = december4, chosen = null))
+        // Already gone (the partner removed it): nothing to write.
+        assertEquals(AnniversaryEdit.Unchanged, anniversaryEdit(listOf(december4), replacing = july9, chosen = null))
+        // «Agregar aniversario» left before a choice: nothing to remove.
+        assertEquals(AnniversaryEdit.Unchanged, anniversaryEdit(listOf(december4), replacing = null, chosen = null))
+    }
+
+    @Test
+    fun `every list written passes the couple's settings write as it is`() {
+        val saved = listOf(july9, december4)
+        val writes = listOf(
+            anniversaryEdit(emptyList(), replacing = null, chosen = december4),
+            anniversaryEdit(listOf(december4), replacing = null, chosen = july9),
+            anniversaryEdit(saved, replacing = december4, chosen = january15),
+            anniversaryEdit(saved, replacing = december4, chosen = july9),
+            anniversaryEdit(saved, replacing = july9, chosen = null),
+            anniversaryEdit(listOf(december4), replacing = december4, chosen = null),
+        ).filterIsInstance<AnniversaryEdit.Write>()
+        assertEquals(6, writes.size)
+        writes.forEach { write ->
+            val stored = coupleSettingsWrite("dev", anniversaries = write.anniversaries)
+            // Distinct and strictly ascending already: the write stores it unchanged.
+            assertEquals(mapOf("anniversaries" to write.anniversaries.map(MonthDay::toString)), stored)
+            assertTrue(write.anniversaries.zipWithNext().all { (a, b) -> a < b })
+        }
+    }
+
+    // ── The icon (T40) ──
+
+    @Test
+    fun `the date rows' icon is the month sheet, «Agregar aniversario»'s with a «+»`() {
+        assertEquals(DateIcon.SHEET, dateRowIcon(DateRow.Birthday(april7)))
+        assertEquals(DateIcon.SHEET, dateRowIcon(DateRow.Birthday(null)))
+        assertEquals(DateIcon.SHEET, dateRowIcon(DateRow.Anniversary(december4)))
+        assertEquals(DateIcon.SHEET_PLUS, dateRowIcon(DateRow.AddAnniversary))
+    }
+
+    @Test
+    fun `the icon's sheet, band and rings are T40's, in a 24 viewport with a 1_8 stroke`() {
+        assertEquals(24f, DateIconGeometry.VIEWPORT)
+        assertEquals(1.8f, DateIconGeometry.STROKE)
+        assertEquals(IconRect(left = 3.5f, top = 3.5f, width = 17f, height = 17.5f, corner = 1.5f), DateIconGeometry.sheet)
+        // The band's lower edge, across the sheet at y 8.5, and the two rings at y 6.
+        assertEquals(
+            listOf(
+                IconLine(3.5f, 8.5f, 20.5f, 8.5f),
+                IconLine(7.5f, 6f, 9f, 6f),
+                IconLine(15f, 6f, 16.5f, 6f),
+            ),
+            dateIconLines(DateIcon.SHEET),
+        )
+    }
+
+    @Test
+    fun `the «+» is 5_5 long, centred on the sheet's face at 12, 14_75`() {
+        val sheetLines = dateIconLines(DateIcon.SHEET)
+        val plus = dateIconLines(DateIcon.SHEET_PLUS) - sheetLines.toSet()
+        assertEquals(sheetLines, dateIconLines(DateIcon.SHEET_PLUS).take(sheetLines.size))
+        assertEquals(2, plus.size)
+        plus.forEach { line ->
+            assertEquals(12f, (line.x1 + line.x2) / 2, 1e-6f)
+            assertEquals(14.75f, (line.y1 + line.y2) / 2, 1e-6f)
+            assertEquals(5.5f, hypot(line.x2 - line.x1, line.y2 - line.y1), 1e-6f)
+        }
+        // One upright stroke and one across.
+        assertEquals(setOf(true, false), plus.map { it.x1 == it.x2 }.toSet())
+    }
+}

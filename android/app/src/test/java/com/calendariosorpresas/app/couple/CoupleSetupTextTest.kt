@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.couple
 
+import com.calendariosorpresas.app.calendar.CoupleDates
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.MonthDay
@@ -26,31 +27,49 @@ class CoupleSetupTextTest {
     }
 
     @Test
-    fun `the waiting title and the line under it keep the old message`() {
-        assertEquals(
-            "Invitaste a valen.r@gmail.com. Cuando entre en la app con esa cuenta de Google y acepte, " +
-                "se crearán los calendarios de los dos.",
-            "${waitingTitle("valen.r@gmail.com")} $WAITING_NEXT",
-        )
-    }
-
-    @Test
     fun `the invitation names who sent it`() {
         assertEquals(
             "andres.p@gmail.com te invitó a armar calendarios juntos.",
             invitationTitle("andres.p@gmail.com"),
         )
+        // Answer 80 A: the inviter's Google display name.
+        assertEquals("Andrés te invitó a armar calendarios juntos.", invitationTitle("Andrés"))
+    }
+
+    private fun couple(members: List<String>, birthdays: Map<String, MonthDay>) = Couple(
+        id = "couple-1",
+        memberUids = members,
+        createdBy = "dev",
+        dates = CoupleDates(birthdays),
+    )
+
+    @Test
+    fun `the pages show the inviter's stored birthday first, then the partner's`() {
+        assertEquals(
+            listOf(november3, april7),
+            pairingPages(couple(listOf("dev", "partner"), mapOf("partner" to april7, "dev" to november3))),
+        )
+        assertEquals(
+            listOf(april7, november3),
+            pairingPages(couple(listOf("partner", "dev"), mapOf("dev" to april7, "partner" to november3))),
+        )
     }
 
     @Test
-    fun `the inviter's birthday comes first`() {
-        assertEquals(listOf(april7, november3), pairingPages(april7, listOf(november3, april7)))
-        assertEquals(listOf(november3, april7), pairingPages(november3, listOf(april7, november3)))
+    fun `the partner's page has no date until they join`() {
+        assertEquals(listOf(november3, null), pairingPages(couple(listOf("dev"), mapOf("dev" to november3))))
     }
 
     @Test
-    fun `a missing or unknown inviter birthday keeps the birthdays' order`() {
-        assertEquals(listOf(november3, april7), pairingPages(null, listOf(november3, april7)))
-        assertEquals(listOf(november3, april7), pairingPages(MonthDay.of(1, 1), listOf(november3, april7)))
+    fun `both pages may show the same day`() {
+        assertEquals(
+            listOf(april7, april7),
+            pairingPages(couple(listOf("dev", "partner"), mapOf("dev" to april7, "partner" to april7))),
+        )
+    }
+
+    @Test
+    fun `a birthday nobody stored shows no date`() {
+        assertEquals(listOf(null, april7), pairingPages(couple(listOf("dev", "partner"), mapOf("partner" to april7))))
     }
 }

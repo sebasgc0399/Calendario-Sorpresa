@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,7 +34,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.calendariosorpresas.app.auth.rememberCurrentUser
 import com.calendariosorpresas.app.surprises.ideas.IdeaTarget
@@ -144,14 +143,25 @@ internal fun composerHint(message: String, problem: MessageProblem?, isFirstRepl
  * both members once the recipient has opened the day. Both write ("los dos",
  * 46), only that day ("solo eso día", 48); the recipient's first reply has 100
  * to 200 characters (47). The phone's clock only decides whether the box to
- * write shows: `firestore.rules` holds the window on the server clock.
+ * write shows: `firestore.rules` holds the window on the server clock. Each
+ * message goes once [beforeSend] returns (the recipient's seen mark, which the
+ * rules need to take a message: [SeenGate]); a throw there fails the send.
  */
 @Composable
-internal fun DayConversation(calendarId: String, dayId: String, unlockAt: Instant, isRecipient: Boolean) {
+internal fun DayConversation(
+    calendarId: String,
+    dayId: String,
+    unlockAt: Instant,
+    isRecipient: Boolean,
+    beforeSend: suspend () -> Unit = {},
+) {
     val myUid = rememberCurrentUser()?.uid
     var messages by remember(calendarId, dayId) { mutableStateOf<List<DayMessage>?>(null) }
     var failed by remember(calendarId, dayId) { mutableStateOf(false) }
-    LaunchedEffect(calendarId, dayId) {
+    // «Reintentar» bumps it, which starts the listener again.
+    var listening by remember(calendarId, dayId) { mutableIntStateOf(0) }
+    LaunchedEffect(calendarId, dayId, listening) {
+        failed = false
         try {
             dayMessages(calendarId, dayId).collect { messages = it }
         } catch (e: FirebaseFirestoreException) {
@@ -169,7 +179,7 @@ internal fun DayConversation(calendarId: String, dayId: String, unlockAt: Instan
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 14.dp)) {
             val status = MaterialTheme.typography.bodyMedium
             when {
-                failed -> Text("No se pudo cargar la conversación.", style = status)
+                failed -> RetryStatus("No se pudo cargar la conversación.", onRetry = { listening++ })
                 current == null -> Text("Cargando la conversación…", style = status, color = muted)
                 current.isEmpty() ->
                     Text(if (isOpen) "Todavía no hay mensajes." else "Nadie escribió ese día.", style = status, color = muted)
@@ -179,7 +189,7 @@ internal fun DayConversation(calendarId: String, dayId: String, unlockAt: Instan
         when (footer) {
             ConversationFooter.Closed -> Text(
                 text = "La conversación de este día ya se cerró.",
-                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.2.sp),
+                style = MaterialTheme.typography.bodySmall,
                 color = muted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
@@ -189,6 +199,7 @@ internal fun DayConversation(calendarId: String, dayId: String, unlockAt: Instan
                 // The AI's quick replies to the partner's last message (to the surprise, before the first reply).
                 val replies = rememberQuickReplies(calendarId, dayId, replyTarget(footer.messages, footer.myUid, isRecipient))
                 MessageComposer(footer.isFirstReply, replies, Modifier.padding(top = 14.dp)) { text ->
+                    beforeSend()
                     sendMessage(calendarId, dayId, footer.myUid, text, footer.isFirstReply)
                 }
             }
@@ -205,7 +216,7 @@ private fun ConversationTitle(closed: Boolean) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
         Text(
             text = "La conversación del día",
-            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 17.sp, lineHeight = 20.4.sp),
+            style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f).alignByBaseline().semantics { heading() },
         )
         if (closed) {
@@ -248,7 +259,7 @@ private fun MessageBubble(message: DayMessage, isMine: Boolean) {
         )
         Text(
             text = message.text,
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+            style = MaterialTheme.typography.bodyLarge,
             color = scheme.onSurface,
             modifier = Modifier
                 .widthIn(max = 300.dp)
@@ -288,7 +299,7 @@ private fun MessageComposer(
         if (isFirstReply) {
             Text(
                 text = "Tu primera respuesta va de $FIRST_REPLY_MIN a $FIRST_REPLY_MAX caracteres. Después, escribe lo que quieras.",
-                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.3.sp),
+                style = MaterialTheme.typography.bodyMedium,
                 color = LocalPalette.current.muted,
             )
         }
@@ -325,34 +336,42 @@ private fun MessageComposer(
                 isError = hint.isError,
                 errorText = hint.text,
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                ComposerHintText(hint, Modifier.weight(1f))
-                EditorPrimaryButton(
-                    text = "Enviar",
-                    enabled = canSend(problem, sending = status == SendStatus.Sending, flying = flying),
-                    modifier = Modifier.height(48.dp),
-                    compact = true,
+            // «Enviar» and the line about it under it, 8 dp apart (F5).
+            Column {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    status = SendStatus.Sending
-                    scope.launch {
-                        status = try {
-                            send(message)
-                            // The box held still while it went, so it holds just what was sent.
-                            text = TextFieldValue("")
-                            SendStatus.Idle
-                        } catch (e: FirebaseFirestoreException) {
-                            Log.w("MessageComposer", "Could not send the message", e)
-                            SendStatus.Failed
+                    ComposerHintText(hint, Modifier.weight(1f))
+                    // The compact Primary: 44 drawn in its own 48 touch target.
+                    EditorPrimaryButton(
+                        text = "Enviar",
+                        enabled = canSend(problem, sending = status == SendStatus.Sending, flying = flying),
+                        compact = true,
+                        busy = status == SendStatus.Sending,
+                    ) {
+                        status = SendStatus.Sending
+                        scope.launch {
+                            status = try {
+                                send(message)
+                                // The box held still while it went, so it holds just what was sent.
+                                text = TextFieldValue("")
+                                SendStatus.Idle
+                            } catch (e: FirebaseFirestoreException) {
+                                Log.w("MessageComposer", "Could not send the message", e)
+                                SendStatus.Failed
+                            }
                         }
                     }
                 }
-            }
-            if (status == SendStatus.Failed) {
-                EditorStatus("No se pudo enviar. Revisa tu conexión: solo se puede escribir el mismo día.", failed = true)
+                if (status == SendStatus.Failed) {
+                    EditorStatus(
+                        "No se pudo enviar. Revisa tu conexión: solo se puede escribir el mismo día.",
+                        failed = true,
+                        placement = StatusPlacement.UNDER_CONTROL,
+                    )
+                }
             }
         }
     }

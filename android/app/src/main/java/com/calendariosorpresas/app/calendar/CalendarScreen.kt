@@ -8,6 +8,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -35,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
@@ -61,6 +63,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -84,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -96,19 +100,34 @@ import com.calendariosorpresas.app.couple.DebtCard
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.LedgerPanel
 import com.calendariosorpresas.app.couple.PaidFlow
+import com.calendariosorpresas.app.couple.PairedMoments
 import com.calendariosorpresas.app.couple.buildBlockedNotice
 import com.calendariosorpresas.app.couple.debtCardMarks
 import com.calendariosorpresas.app.couple.debtXDates
+import com.calendariosorpresas.app.couple.holdsPairingScreen
 import com.calendariosorpresas.app.couple.rememberLedgerWatch
 import com.calendariosorpresas.app.notifications.WaitingSurprise
 import com.calendariosorpresas.app.notifications.WaitingSurpriseSheet
 import com.calendariosorpresas.app.notifications.rememberWaitingSurprise
 import com.calendariosorpresas.app.notifications.waitingSheetDue
+import com.calendariosorpresas.app.sound.AppSound
+import com.calendariosorpresas.app.sound.AppSounds
+import com.calendariosorpresas.app.surprises.DayArrival
+import com.calendariosorpresas.app.surprises.DayOpening
+import com.calendariosorpresas.app.surprises.DayReadCache
 import com.calendariosorpresas.app.surprises.DayScreen
+import com.calendariosorpresas.app.surprises.EditorStatus
+import com.calendariosorpresas.app.surprises.StatusPlacement
 import com.calendariosorpresas.app.surprises.SurpriseType
+import com.calendariosorpresas.app.surprises.sheetContent
 import com.calendariosorpresas.app.surprises.glyph
 import com.calendariosorpresas.app.surprises.hasPassed
 import com.calendariosorpresas.app.surprises.isClosedForFilling
+import com.calendariosorpresas.app.ui.RETRY_TEXT
+import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.Spacing
+import com.calendariosorpresas.app.ui.StateBlock
+import com.calendariosorpresas.app.ui.StateKind
 import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
 import com.calendariosorpresas.app.ui.almanac.DailyRitual
 import com.calendariosorpresas.app.ui.almanac.DayFlightKey
@@ -140,11 +159,13 @@ import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
 import com.calendariosorpresas.app.ui.almanac.ritualPlan
 import com.calendariosorpresas.app.ui.almanac.ritualRuns
 import com.calendariosorpresas.app.ui.almanac.tearFor
+import com.calendariosorpresas.app.ui.almanac.tearsAtCut
 import com.calendariosorpresas.app.ui.almanac.tornCount
 import com.calendariosorpresas.app.ui.almanac.xWaiting
 import com.calendariosorpresas.app.ui.rememberPaletteChoice
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
+import com.calendariosorpresas.app.ui.theme.DisplayText
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.calendariosorpresas.app.ui.theme.paletteById
 import com.google.firebase.auth.FirebaseUser
@@ -184,10 +205,13 @@ private val weekdays = listOf(
     "D" to "domingo",
 )
 
-private sealed interface ScreenState {
+internal sealed interface ScreenState {
     data object Loading : ScreenState
 
-    /** The calendars could not load; [before]: what was shown until then, which an open day keeps showing. */
+    /**
+     * The calendars could not load; [before]: what was shown until then, which
+     * stays on the page and which an open day keeps showing.
+     */
     data class Error(val before: Ready?) : ScreenState
 
     /**
@@ -202,6 +226,55 @@ private sealed interface ScreenState {
         val provisional: Boolean,
     ) : ScreenState
 }
+
+/** The calendars' failure, as the page has always said it. */
+internal const val CALENDAR_LOAD_FAILED = "No se pudo cargar el calendario."
+
+/** What the calendar page shows for its [ScreenState] (UX batch S4, K10). */
+internal enum class CalendarPage {
+    /** The countdown's sheet and the grid as a skeleton, while the calendars load. */
+    SKELETON,
+
+    /** The failure in a StateBlock with «Reintentar»: no calendar was on the page before it. */
+    FAILED,
+
+    /** The calendars, or the pairing screens when there is none. */
+    CALENDARS,
+
+    /** The calendars shown before a failure, with the failure as a status line. */
+    CALENDARS_FAILED,
+}
+
+/**
+ * The calendars on the page: the loaded ones, or, while a failure passes, the
+ * ones shown before it, when there were any; null while loading.
+ */
+internal fun calendarsOnScreen(state: ScreenState): ScreenState.Ready? = when (state) {
+    ScreenState.Loading -> null
+    is ScreenState.Error -> state.before?.takeIf { it.shown.isNotEmpty() }
+    is ScreenState.Ready -> state
+}
+
+internal fun calendarPage(state: ScreenState): CalendarPage = when (state) {
+    ScreenState.Loading -> CalendarPage.SKELETON
+    is ScreenState.Error -> if (calendarsOnScreen(state) != null) CalendarPage.CALENDARS_FAILED else CalendarPage.FAILED
+    is ScreenState.Ready -> CalendarPage.CALENDARS
+}
+
+/** A failure from [state]: it keeps what showed before it, after a failed «Reintentar» too. */
+internal fun failedFrom(state: ScreenState): ScreenState.Error = when (state) {
+    is ScreenState.Error -> state
+    is ScreenState.Ready -> ScreenState.Error(before = state)
+    ScreenState.Loading -> ScreenState.Error(before = null)
+}
+
+/**
+ * The page as «Reintentar» leaves it, while the calendars load again: the
+ * skeleton, unless calendars stay on the page meanwhile (with their failure
+ * line until the new answer replaces them).
+ */
+internal fun retriedState(state: ScreenState): ScreenState =
+    if (calendarsOnScreen(state) != null) state else ScreenState.Loading
 
 /** The day whose surprise is open, with what the surprise dialog may need. */
 private data class OpenDay(val calendarId: String, val day: CalendarDay, val isBuilder: Boolean)
@@ -255,6 +328,10 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     var roleAfterCover by rememberSaveable(user.uid) { mutableStateOf<Role?>(null) }
     // The page and the open day over it, in this one window (DayDestination).
     val dayHost = remember(user.uid) { DayHost() }
+    // One read per day, shared by the cell's touch-down, the waiting sheet and the day (U1).
+    val dayReads = remember(user.uid) { DayReadCache.signedIn(user.uid) }
+    // The open day's landing and its content in, the later of which confirms (abrir-dia W6).
+    val dayArrival = remember(user.uid) { DayArrival<OpenDayKey>() }
     var notice by remember { mutableStateOf<String?>(null) }
     // The builder's palette choices by calendar id, shown before any reload.
     var chosenPalettes by remember(user.uid) { mutableStateOf(emptyMap<String, String>()) }
@@ -286,11 +363,13 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             }
         } catch (e: FirebaseFirestoreException) {
             Log.w("CalendarScreen", "Could not load the calendars", e)
-            state = ScreenState.Error(before = state as? ScreenState.Ready)
+            state = failedFrom(state)
         }
     }
 
-    val shown = (state as? ScreenState.Ready)?.shown.orEmpty()
+    // The calendars on the page: while a failure passes, the ones shown before it stay (UX S4).
+    val onScreen = calendarsOnScreen(state)
+    val shown = onScreen?.shown.orEmpty()
     val openKey = openDayKey?.let(::decodeOpenDay)
     // Where a day is looked for: the shown calendars, or those shown before a passing error.
     val dayCalendars = (state as? ScreenState.Ready)?.shown?.values ?: (state as? ScreenState.Error)?.before?.shown?.values
@@ -308,7 +387,12 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // Once the calendars are in, a saved day that is gone closes quietly; never while
     // loading, nor while an error passes (the day shown before it stays, with its draft).
     val openDayGone = openDayKey != null && openDay == null && state is ScreenState.Ready
-    LaunchedEffect(openDayGone) { if (openDayGone) openDayKey = null }
+    LaunchedEffect(openDayGone) {
+        if (openDayGone) {
+            dayArrival.left()
+            openDayKey = null
+        }
+    }
     // Opening is the daily ritual, so it comes first when the user has both.
     val role = chosenRole?.takeIf { it in shown } ?: listOf(Role.RECIPIENT, Role.BUILDER).firstOrNull { it in shown }
     val current = role?.let { shown[it] }
@@ -328,6 +412,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // ([fillReads]): they may have just opened one.
     val ledgerWatch = rememberLedgerWatch(user.uid, reloads)
     val ledger = ledgerWatch.ledger
+    // The couple's birthdays and anniversaries mark the special days (U2.2), from the ledger's listener.
+    val coupleDates = ledger?.dates ?: CoupleDates.NONE
     val owesDebt = ledger?.owes(user.uid) == true
     // No countdown while either member owes, so no sheet tears while it is hidden.
     val countdownHidden = coupleOwes(ledger, user.uid)
@@ -351,7 +437,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val openedDayIds = seenDaysFor(loadedSeenDays, openingCalendarId)
 
     // The calendars whose month has ended (requirement 11), from both sides.
-    val album = (state as? ScreenState.Ready)?.all?.let { albumEntries(it, now) }.orEmpty()
+    val album = onScreen?.all?.let { albumEntries(it, now) }.orEmpty()
     val albumShown = albumOpen && album.isNotEmpty()
 
     // The page's motion, on this device and per person: today's ritual at the
@@ -363,12 +449,20 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val ritualSeen = remember { RitualSeen.of(context) }
     // Each day's first open, which lands with CONFIRM (abrir-dia O6).
     val openedDays = remember { OpenedDays.of(context) }
+    // P5 keeps the pairing screen up over the couple's calendars until it has played (P5-A2):
+    // due on a start after the partner joined while this phone waited, or held from its t0.
+    val pairedMoments = remember { PairedMoments.of(context) }
+    var momentHeld by remember(user.uid) { mutableStateOf(false) }
+    var momentReleased by remember(user.uid) { mutableStateOf(false) }
+    val momentDue = ledger?.coupleId?.let(pairedMoments::playsOnStart) == true
+    val holdsPairing = holdsPairingScreen(due = momentDue, held = momentHeld, released = momentReleased)
     val haptics = rememberHaptics()
     val calendarId = current?.calendar?.id
     val today = current?.calendar?.let { now.atZone(it.timeZone).toLocalDate() }
-    val ritual = remember(user.uid, today) {
+    // Not under P5: the page's ritual waits for the calendar it plays on.
+    val ritual = remember(user.uid, today, holdsPairing) {
         DailyRitual(
-            runs = today != null && animatorsEnabled() && ritualRuns(ritualSeen.lastRitual(user.uid), today),
+            runs = today != null && !holdsPairing && animatorsEnabled() && ritualRuns(ritualSeen.lastRitual(user.uid), today),
             tear = today?.let(::tearFor),
         )
     }
@@ -378,7 +472,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // The debt card's X by the days they were earned: the debtor's days that
     // cost an X up to the debt's opening, which the third X opened; a grace
     // month's empty days cost none ([xDays]).
-    val building = (state as? ScreenState.Ready)?.all?.building.orEmpty()
+    val building = onScreen?.all?.building.orEmpty()
     val debtKey = ledger?.takeIf { owesDebt }?.let {
         DebtKey(it.debts[user.uid]?.since, debtCardMarks(it.xCount(user.uid)), building.map(Calendar::id))
     }
@@ -476,10 +570,12 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         debtSlots?.filterNotNull()?.forEach { add(it to marks.ink(it)) }
         circleMark?.let { add(it to ritual.circle) }
     }
+    val currentRitual by rememberUpdatedState(ritual)
     val motion = rememberUpdatedState(
         MotionInputs(
             ready = motionReady(
                 hasCalendar = current != null && !albumShown,
+                pairingHeld = holdsPairing,
                 // A provisional debt is not an answer yet: the page waits for the server's.
                 ledgerAnswered = ledgerWatch.answered && !provisionalDebt,
                 owesDebt = owesDebt,
@@ -505,6 +601,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         val clock = MotionClock.start()
         val start = motion.value
         val day = today ?: return@LaunchedEffect
+        // Without animations there is no ritual, yet its tear sounds at the cut to the new number (U4.6).
+        if (tearsAtCut(animatorsEnabled(), ritualSeen.lastRitual(user.uid), day, start.tear)) AppSounds.play(AppSound.TEAR)
         ritualSeen.markRitual(user.uid, day)
         val shownId = calendarId ?: return@LaunchedEffect
         start.sheetCount?.let { ritualSeen.saveCount(user.uid, shownId, it) }
@@ -515,10 +613,12 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         launch {
             snapshotFlow { motion.value.debtCard to motion.value.debtSince }.collect { (card, since) -> keeper.keep(card, since) }
         }
-        val playsRitual = ritual.runs && !ritual.started
+        // The ritual as of t = 0: P5's hold rebuilds it once the calendar shows.
+        val dayRitual = currentRitual
+        val playsRitual = dayRitual.runs && !dayRitual.started
         val plan = ritualPlan(playsRitual, start.tear, start.todayRow, todayUnlocks = start.circleId != null)
         val slots = marks.play(effect, clock, start.marks, plan.queueStart)
-        if (playsRitual) launch { ritual.play(clock, plan, start.circleId?.let(slots::get)) }
+        if (playsRitual) launch { dayRitual.play(clock, plan, start.circleId?.let(slots::get)) }
         snapshotFlow { motion.value.marks }.collect { later ->
             marks.play(effect, clock, later, clock.now() + PENCIL_READ_MS)
         }
@@ -527,7 +627,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // reload. As before, the album takes the page and the search with it: back from the
     // album, it searches again, and a sheet put away comes back.
     val opening = shown[Role.RECIPIENT]
-    val waiting = if (albumShown) null else rememberWaitingSurprise(opening)
+    val waiting = if (albumShown || holdsPairing) null else rememberWaitingSurprise(opening)
     // The found day open, from wherever (the grid, the sheet, a restore), is done with its
     // sheet, as «Más tarde» leaves it: the day reopened from the grid shows no sheet (sorpresa
     // SPEC). The open day's key decides; no seen mark is written here.
@@ -574,13 +674,13 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     }
 
     if (albumShown) {
-        AlbumScreen(entries = album, now = now, owesDebt = owesDebt, onClose = { albumOpen = false }, modifier = modifier)
+        AlbumScreen(entries = album, now = now, owesDebt = owesDebt, dates = coupleDates, onClose = { albumOpen = false }, modifier = modifier)
         return
     }
 
     // The calendar is one page that scrolls, as on the boards, so a small phone
     // reaches the whole grid; pairing scrolls on its own, so that page does not.
-    val showsCalendar = state is ScreenState.Ready && current != null
+    val showsCalendar = onScreen != null && current != null && !holdsPairing
     val page = rememberScrollState()
     // The queued day opens once the back has landed.
     val released = releasedOpen(queue.day, dayHost.currentState, dayHost.targetState)
@@ -616,33 +716,54 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                     .then(if (showsCalendar) Modifier.verticalScroll(page) else Modifier)
                     .padding(horizontal = 20.dp),
             ) {
-                Header(title = current?.calendar?.title ?: DEFAULT_TITLE) {
+                // Under P5's hold the header is pairing's, as with no calendar: no title, no album.
+                val headerCalendar = current?.calendar?.takeUnless { holdsPairing }
+                Header(title = headerCalendar?.title ?: DEFAULT_TITLE) {
                     AccountAction(
                         user = user,
                         ledger = ledger,
                         built = built,
                         colorChoice = colorChoice,
                         // The album's entry names the shown month while it runs; once kept, it opens.
-                        albumMonth = current?.calendar?.takeUnless { it.isMonthOver(now) }?.month(),
-                        onAlbum = if (album.isNotEmpty()) ({ albumOpen = true }) else null,
+                        albumMonth = headerCalendar?.takeUnless { it.isMonthOver(now) }?.month(),
+                        onAlbum = if (album.isNotEmpty() && !holdsPairing) ({ albumOpen = true }) else null,
                     )
                 }
                 if ((state as? ScreenState.Ready)?.provisional == true) UpdatingHint()
-                when (state) {
-                    ScreenState.Loading -> Status("Cargando…")
-                    is ScreenState.Error -> Status("No se pudo cargar el calendario.")
-                    is ScreenState.Ready -> if (role == null || current == null) {
+                // «Reintentar» listens again (UX S4): the skeleton comes back, unless calendars stay meanwhile.
+                val retry: () -> Unit = {
+                    state = retriedState(state)
+                    reloads++
+                }
+                when (val shows = calendarPage(state)) {
+                    CalendarPage.SKELETON -> StateBlock(
+                        kind = StateKind.LOADING,
+                        message = LOADING_TEXT,
+                        skeleton = { CalendarSkeleton(spoken = LOADING_TEXT) },
+                    )
+                    CalendarPage.FAILED -> StateBlock(
+                        kind = StateKind.ERROR,
+                        message = CALENDAR_LOAD_FAILED,
+                        onAction = retry,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CalendarPage.CALENDARS, CalendarPage.CALENDARS_FAILED -> if (role == null || current == null || holdsPairing) {
                         // The only call site of pairing: once paired, reload to create and show the calendars.
                         CoupleSetup(
                             user = user,
-                            birthdays = BIRTHDAYS,
                             onPaired = {
+                                momentReleased = true
                                 state = ScreenState.Loading
                                 reloads++
                             },
+                            onMoment = { momentHeld = true },
+                            // Held over calendars that already show: a pairing screen that can't load lets them show.
+                            onUnavailable = if (current != null) ({ momentReleased = true }) else null,
                         )
                     } else {
                         val isBuilder = role == Role.BUILDER
+                        // The calendars shown before a failure stay; the failure is a status line under the header.
+                        if (shows == CalendarPage.CALENDARS_FAILED) LoadFailedLine(onRetry = retry)
                         if (shown.size > 1) {
                             RoleTabs(
                                 roles = roleLabels.filter { (option, _) -> option in shown },
@@ -682,6 +803,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             loaded = current,
                             isBuilder = isBuilder,
                             now = now,
+                            dates = coupleDates,
                             blocked = { day -> gridBlocked(owesDebt, seen, day) },
                             inkFor = { day, overlay ->
                                 when (overlay) {
@@ -726,6 +848,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             },
                             // A cancelled tap (O1c) drops it too.
                             onDayPressCancel = { queue.clear() },
+                            // The day's read starts at the touch-down (W0), a queued day's too.
+                            onDayPress = { day -> dayReads.prefetch(OpenDayKey(current.calendar.id, day.id, isBuilder).readKey()) },
                             modifier = Modifier.padding(top = if (isBuilder) 6.dp else 14.dp),
                         )
                         if (isBuilder) FillLegend(Modifier.padding(top = 12.dp))
@@ -765,9 +889,26 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // The day's back arrow and the system back: the page comes back at once (openDayKey's change).
     val closeDay: () -> Unit = {
         switchRoleAfterCover()
+        // A back before the content is in writes nothing, so the next open confirms.
+        dayArrival.left()
         openDayKey = null
         // The builder may have just drawn or filled the day.
         fillReads++
+    }
+    // Content in (abrir-dia W6): the open day has landed and its content is fully in, at
+    // max(R + 400, t_ready + 200), or max(R + 462, t_ready + 200) from the sheet. The first
+    // open's CONFIRM, its opened flag and the reveal note (U4.4 event 3).
+    val dayContentIn: (DayStage.Day) -> Unit = { stage ->
+        daysByCalendar?.let { findOpenDay(stage.key, it) }?.let { day ->
+            cueFirstOpen(
+                stage,
+                day.date,
+                user.uid,
+                openedDays,
+                confirm = { haptics.perform(Haptic.CONFIRM) },
+                reveal = { AppSounds.play(AppSound.REVEAL) },
+            )
+        }
     }
     // The only call site of the full-screen day (T5's header, L54), the open one or one still
     // leaving, each found by its own key. A day that is gone shows nothing as it leaves.
@@ -777,7 +918,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         daysByCalendar?.let { findOpenDay(key, it) }?.let { day ->
             val calendar = dayCalendars?.firstOrNull { it.calendar.id == key.calendarId }?.calendar
             val dayToday = calendar?.let { now.atZone(it.timeZone).toLocalDate() }
-            val special = specialDayOn(day.date) != null
+            val special = specialDayOn(day.date, coupleDates) != null
             // The type the grid already read for this day and role, so the header shows it
             // before the day's own read. The recipient's reading holds only opened days.
             val reading = loadedFills.of(FillSource(key.calendarId, key.isBuilder))
@@ -806,15 +947,18 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 topBarModifier = flights.rises(),
                 headerModifier = flights.rises(),
                 contentModifier = flights.rises(),
+                opening = if (handsOff(stage)) DayOpening.SHEET else DayOpening.GRID,
+                // Held while a back gesture has the day under the finger: a cancel lands it again.
+                onContentIn = { if (dayArrival.contentIn(key, held = dayHost.gesture)) dayContentIn(stage) },
+                onContentOut = { dayArrival.contentOut(key) },
             )
         }
     }
-    // The open day has landed (abrir-dia O6): the sheet's role switch, and the first open's CONFIRM.
+    // The open day has landed (abrir-dia O6, sorpresa H6): the sheet's role switch, and content in
+    // once the day's content is in too.
     val dayLanded: (DayStage.Day) -> Unit = { stage ->
         switchRoleAfterCover()
-        daysByCalendar?.let { findOpenDay(stage.key, it) }?.let { day ->
-            if (landingConfirms(stage, day.date, user.uid, openedDays)) haptics.perform(Haptic.CONFIRM)
-        }
+        if (dayArrival.landed(stage.key, held = dayHost.gesture)) dayContentIn(stage)
     }
 
     // «¡Tienes una sorpresa!» in this window, over the page (sheetShows). Handed off, it
@@ -827,13 +971,15 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             WaitingSurpriseSheet(
                 waiting = shown,
                 calendarTitle = opening.calendar.title,
-                special = specialDayOn(date) != null,
+                special = specialDayOn(date, coupleDates) != null,
                 // The short variant (sorpresa §3): this device has seen the sheet's entry that day.
                 avisoSeen = openedDays.isAvisoSeen(user.uid, calendarId, date),
                 onAvisoSeen = { openedDays.markAvisoSeen(user.uid, calendarId, date) },
                 onLater = { waiting?.dismissed = true },
                 onOpen = { day ->
                     handedOff = shown
+                    // The day shows the surprise the sheet read, with no read of its own (U1.1).
+                    dayReads.handOver(OpenDayKey(calendarId, day.id, isBuilder = false).readKey(), sheetContent(shown.surprise))
                     waiting?.dismissed = true
                     roleAfterCover = Role.RECIPIENT
                     openSource = DaySource.SHEET
@@ -1177,7 +1323,9 @@ internal fun debtMonths(building: List<Calendar>, since: Instant?): List<Calenda
 /**
  * Whether the page's motion may start (t = 0): with a calendar on screen, once
  * the ledger has answered and, while the person owes, their seen days and the
- * debt card's dates are in; or once the page has [waited] for them.
+ * debt card's dates are in; or once the page has [waited] for them. Never
+ * while P5 holds the pairing screen over the calendars ([pairingHeld]): the
+ * page isn't seen, so today's ritual waits for it.
  */
 internal fun motionReady(
     hasCalendar: Boolean,
@@ -1186,7 +1334,8 @@ internal fun motionReady(
     seenKnown: Boolean,
     debtDatesKnown: Boolean,
     waited: Boolean,
-): Boolean = hasCalendar && (waited || ledgerAnswered && (!owesDebt || seenKnown && debtDatesKnown))
+    pairingHeld: Boolean = false,
+): Boolean = hasCalendar && !pairingHeld && (waited || ledgerAnswered && (!owesDebt || seenKnown && debtDatesKnown))
 
 /**
  * Today's day when the ritual unlocks it on [loaded]'s grid at [now]: it shows
@@ -1513,8 +1662,9 @@ internal fun dayNumberSp(cellWidthDp: Float, fontScale: Float): Float =
 
 /**
  * The title, with the [account] button on its row at the right edge, top-aligned (T8, board
- * Cuenta-Hoja: the single entry for the album, the notices, the colors and signing out). A long
- * title wraps beside it. As board Cal-Armo spaces them under the status bar: the row 8 dp down
+ * Cuenta-Hoja: the single entry for the album, the notices, the colors and signing out). The
+ * title is S6's display: a long one shrinks to stay on one line, down to 24 sp, and only past that
+ * wraps beside the button ([DisplayText]). As board Cal-Armo spaces them under the status bar: the row 8 dp down
  * ([HEADER_TOP]), the title 6 more ([TITLE_TOP]), so the title and the button's 36 dp circle,
  * centered in its 48 dp, both start 14 dp below the bar (L69, FAIL 2).
  */
@@ -1527,10 +1677,10 @@ private fun Header(title: String, account: @Composable () -> Unit) {
             .fillMaxWidth()
             .padding(top = HEADER_TOP),
     ) {
-        Text(
+        DisplayText(
             text = title,
-            style = MaterialTheme.typography.headlineLarge,
             color = MaterialTheme.colorScheme.primary,
+            maxLines = 2,
             modifier = Modifier
                 .weight(1f)
                 .padding(top = TITLE_TOP)
@@ -1557,16 +1707,104 @@ private fun UpdatingHint() {
     )
 }
 
+/** What the calendar and the album say while they load: TalkBack hears it on their skeletons. */
+internal const val LOADING_TEXT = "Cargando…"
+
+/**
+ * A failure that came after the calendars showed (UX S4): they stay, and this
+ * status line under the header says it, with «Reintentar» under it.
+ */
 @Composable
-private fun Status(message: String) {
-    Text(
-        text = message,
-        textAlign = TextAlign.Center,
+private fun LoadFailedLine(onRetry: () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        EditorStatus(text = CALENDAR_LOAD_FAILED, failed = true, placement = StatusPlacement.UNDER_CONTROL)
+        SecondaryButton(
+            text = RETRY_TEXT,
+            onClick = onRetry,
+            compact = true,
+            modifier = Modifier.padding(top = Spacing.TextToControl),
+        )
+    }
+}
+
+/** The skeletons' ink: the grid's rule (as the day's skeleton and Album-Mes draw it). */
+@Composable
+internal fun skeletonInk(): Color = LocalPalette.current.muted.copy(alpha = 0.28f)
+
+/**
+ * The page while its calendars load (UX S4): the countdown's sheet and the
+ * month's ruled weeks, each day a block where its number goes, still and in
+ * the grid's rule ink. TalkBack hears [spoken], as it heard the text before.
+ */
+@Composable
+private fun CalendarSkeleton(spoken: String) {
+    val ink = skeletonInk()
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 48.dp),
+            .clearAndSetSemantics { contentDescription = spoken },
+    ) {
+        // The sheet: its band, then its face with the number's place.
+        Column(modifier = Modifier.padding(top = 22.dp).fillMaxWidth()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(18.dp)
+                    .background(ink, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)),
+            )
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(SkeletonSheetFace)
+                    .border(1.dp, ink)
+                    .padding(horizontal = 16.dp),
+            ) {
+                Box(Modifier.size(width = 64.dp, height = 72.dp).background(ink, MaterialTheme.shapes.small))
+            }
+        }
+        // The month's line, then its weeks.
+        Box(
+            Modifier
+                .padding(top = 26.dp)
+                .size(width = 128.dp, height = 22.dp)
+                .background(ink, MaterialTheme.shapes.small),
+        )
+        Column(modifier = Modifier.padding(top = 14.dp).fillMaxWidth()) {
+            repeat(SKELETON_WEEKS) { SkeletonWeek(ink, height = 56.dp) }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(ink))
+        }
+    }
+}
+
+/** One week of a skeleton's grid, the calendar's or the album's: a row [height] tall under its rule, a block in each day's place. */
+@Composable
+internal fun SkeletonWeek(ink: Color, height: Dp) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .drawBehind {
+                drawRect(ink, Offset.Zero, Size(size.width, 1.dp.toPx()))
+                val cell = size.width / 7
+                val block = Size(18.dp.toPx(), 14.dp.toPx())
+                val corner = CornerRadius(2.dp.toPx())
+                repeat(7) { day ->
+                    val left = cell * day + (cell - block.width) / 2
+                    drawRoundRect(ink, Offset(left, (size.height - block.height) / 2), block, corner)
+                }
+            },
     )
 }
+
+/** The skeleton sheet's face, under its band: about the countdown's. */
+private val SkeletonSheetFace = 120.dp
+
+/** A skeleton's weeks: a month's usual five. */
+internal const val SKELETON_WEEKS = 5
+
+/** A role tab's least height: the touch target's (UX S6, K7). */
+internal val TabMinHeight = 48.dp
 
 /** The leaving tab's underline fades on this curve (U1). */
 private val UnderlineLeaveEasing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
@@ -1651,7 +1889,7 @@ private fun RoleTabs(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = TabMinHeight)
                     .selectable(
                         selected = active,
                         role = SemanticsRole.Tab,
@@ -1865,7 +2103,7 @@ private fun Notice(message: String) {
         )
         Text(
             text = message,
-            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 1.45.em),
+            style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
@@ -1885,6 +2123,7 @@ private fun CalendarGrid(
     loaded: LoadedCalendar,
     isBuilder: Boolean,
     now: Instant,
+    dates: CoupleDates,
     onDayClick: (day: CalendarDay, locked: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     blocked: (CalendarDay) -> Boolean = { false },
@@ -1896,6 +2135,7 @@ private fun CalendarGrid(
     opens: (day: CalendarDay, locked: Boolean) -> Boolean = { _, locked -> !locked },
     flights: DayFlights? = null,
     onDayPressCancel: () -> Unit = {},
+    onDayPress: (CalendarDay) -> Unit = {},
 ) {
     val calendar = loaded.calendar
     val today = now.atZone(calendar.timeZone).toLocalDate()
@@ -1917,7 +2157,7 @@ private fun CalendarGrid(
                             if (day != null) {
                                 // This check only drives the UI; the real lock lives in firestore.rules.
                                 val locked = !isBuilder && day.unlockAt.isAfter(now)
-                                val special = specialDayOn(day.date)
+                                val special = specialDayOn(day.date, dates)
                                 val look = dayLook(day, isBuilder, now, today, special != null, blocked(day), fills, fillsComplete)
                                 val unlock = ritual?.takeIf { day.date == unlockingDay }
                                 val cellDay = OpenDayKey(calendar.id, day.id, isBuilder)
@@ -1930,6 +2170,7 @@ private fun CalendarGrid(
                                     numberSize = numberSize,
                                     onClick = { onDayClick(day, locked) },
                                     onPressCancel = onDayPressCancel,
+                                    onPress = { onDayPress(day) },
                                     ink = look.overlay?.let { inkFor(day, it) },
                                     unlock = unlock?.let { it to lookBeforeOpening(day, isBuilder, special != null, fills) },
                                     opens = opens(day, locked),
@@ -2004,6 +2245,7 @@ private fun DayCell(
     numberFlight: Modifier = Modifier,
     glyphFlight: Modifier = Modifier,
     onPressCancel: () -> Unit = {},
+    onPress: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
@@ -2032,9 +2274,11 @@ private fun DayCell(
     val haptics = rememberHaptics()
     val opensNow by rememberUpdatedState(opens)
     val pressCancelled by rememberUpdatedState(onPressCancel)
+    val pressed by rememberUpdatedState(onPress)
     LaunchedEffect(press) {
         press.interactions.collect { interaction ->
             cellPressHaptic(interaction, opensNow)?.let(haptics::perform)
+            if (cellPressReads(interaction, opensNow)) pressed()
             cellPress(interaction)?.let { step -> launch { pressScale.animateTo(step.scale, step.spec()) } }
             // A cancelled tap (O1c): the page scrolled, or the finger left the cell.
             if (interaction is PressInteraction.Cancel) pressCancelled()
@@ -2174,8 +2418,11 @@ private fun DayCell(
 /** A surprise type's glyph under a day's number (boards Main and Cal-Armo). */
 private val DayGlyphSize = DAY_GLYPH_DP.dp
 
-/** How much of its hue, muted ink or gold, a builder's day keeps while it waits for its fill ([DayTone.faint]). */
-private const val FAINT_ALPHA = 0.45f
+/**
+ * How much of its hue, muted ink or gold, a builder's day keeps while it waits
+ * for its fill ([DayTone.faint]): at least 0.7 (UX S4), so the number still reads.
+ */
+internal const val FAINT_ALPHA = 0.7f
 
 /** How long a builder's day takes to fade from waiting for its fill into its state. */
 private const val FILL_REVEAL_MS = 150

@@ -1,7 +1,6 @@
 package com.calendariosorpresas.app.account
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,12 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -39,12 +34,17 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.ui.ButtonStack
+import com.calendariosorpresas.app.ui.CANCEL_TEXT
+import com.calendariosorpresas.app.ui.DestructiveButton
+import com.calendariosorpresas.app.ui.PrimaryButton
+import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.Spacing
+import com.calendariosorpresas.app.ui.primaryLabel
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 
 /** The torn edge under the sheet's band, as boards Cuenta-* draw it (x and y in hundredths of the strip). */
@@ -60,14 +60,13 @@ private val TornStripShape = GenericShape { size, _ ->
     close()
 }
 
-/** An entry's name (Roboto 500, 16). */
+/** An entry's name: bodyStrong, Roboto Medium 15/20. */
 @Composable
-internal fun entryTitleStyle(): TextStyle =
-    MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, lineHeight = 20.sp)
+internal fun entryTitleStyle(): TextStyle = MaterialTheme.typography.labelLarge
 
-/** The pages' running text (Roboto 15, 1.5). */
+/** The pages' running text: body, Roboto 15/22. */
 @Composable
-internal fun pageTextStyle(): TextStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp)
+internal fun pageTextStyle(): TextStyle = MaterialTheme.typography.bodyLarge
 
 /**
  * The top of the account's sheets and dialogs: the almanac's band ([height]
@@ -103,29 +102,6 @@ internal fun PaperTop(height: Int, handle: Boolean) {
     }
 }
 
-/** A page's title with the way back to the sheet's list before it (board Cuenta-Avisos). */
-@Composable
-internal fun BackTitle(title: String, onBack: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 8.dp, top = 12.dp, end = 20.dp),
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(painterResource(R.drawable.account_back), contentDescription = BACK_TO_ACCOUNT, modifier = Modifier.size(24.dp))
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 25.sp),
-            modifier = Modifier
-                .weight(1f)
-                .semantics { heading() },
-        )
-    }
-}
-
 /**
  * One entry of the sheet's list (board Cuenta-Hoja): its icon, its [title] over
  * its [summary], [trailing] marks and a chevron. The whole row is one button,
@@ -136,6 +112,30 @@ internal fun AccountRow(
     @DrawableRes icon: Int,
     title: String,
     summary: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    AccountRow(
+        icon = { ink -> Icon(painterResource(icon), contentDescription = null, tint = ink, modifier = Modifier.size(24.dp)) },
+        title = title,
+        summary = summary,
+        onClick = onClick,
+        enabled = enabled,
+        trailing = trailing,
+    )
+}
+
+/**
+ * [AccountRow] with a drawn [icon], 24 dp in the given ink; with no
+ * [summary] the row shows its title alone (a date row with nothing saved,
+ * «Agregar aniversario»).
+ */
+@Composable
+internal fun AccountRow(
+    icon: @Composable (ink: Color) -> Unit,
+    title: String,
+    summary: String?,
     onClick: () -> Unit,
     enabled: Boolean = true,
     trailing: @Composable RowScope.() -> Unit = {},
@@ -151,10 +151,10 @@ internal fun AccountRow(
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(start = 20.dp, top = 10.dp, end = 16.dp, bottom = 10.dp),
     ) {
-        Icon(painterResource(icon), contentDescription = null, tint = ink, modifier = Modifier.size(24.dp))
+        icon(ink)
         Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
             Text(text = title, style = entryTitleStyle(), color = ink)
-            Text(text = summary, style = MaterialTheme.typography.bodySmall, color = muted)
+            summary?.let { Text(text = it, style = MaterialTheme.typography.bodySmall, color = muted) }
         }
         trailing()
         if (enabled) {
@@ -195,57 +195,40 @@ internal fun DashedRule(modifier: Modifier = Modifier) {
     )
 }
 
-/** The boards' main button: the palette's primary, 52 high, its words in Alfa Slab One. */
+/**
+ * The boards' main button, now the set's full-width Primary (UX batch F2).
+ * [busy] shows the primary at 85 % and takes no tap, with [text] as the busy
+ * words («Saliendo…»); [enabled] false is the disabled look.
+ */
 @Composable
-internal fun AlmanacButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val colors = MaterialTheme.colorScheme
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(6.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = colors.primary,
-            contentColor = colors.onPrimary,
-            // Busy rather than unavailable ("Saliendo…"): the same colors, a little faded.
-            disabledContainerColor = colors.primary.copy(alpha = 0.7f),
-            disabledContentColor = colors.onPrimary,
-        ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp),
-    ) {
-        Text(text = text, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 21.sp))
-    }
+internal fun AlmanacButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+) {
+    PrimaryButton(text = text, onClick = onClick, modifier = modifier, enabled = enabled, busy = busy)
 }
 
-/** The boards' second button: outlined in a soft muted line, 48 high. */
+/** The boards' second button, now the set's full-width Secondary: the muted outline at full strength, ink words. */
 @Composable
 internal fun PlainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, LocalPalette.current.muted.copy(alpha = 0.55f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onBackground),
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp),
-    ) {
-        Text(text = text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
-    }
+    SecondaryButton(text = text, onClick = onClick, modifier = modifier, enabled = enabled)
 }
 
 /**
  * A question on a sheet of paper over the page (boards Cuenta-Salir and
- * Cuenta-YaPago): the almanac's band and torn edge on top, the [title], the
- * [text], then its [buttons], each the full width. [onDismissRequest] runs on
- * a tap outside it and on the system's back.
+ * Cuenta-YaPago), the app's only dialog chrome (F9): the almanac's band and
+ * torn edge on top, the [title] at 24, the [text] when there is one, then its
+ * [buttons] stacked 12 dp apart ([ButtonStack]), each the full width and 52
+ * tall: the confirming one first, «Cancelar» as a Secondary under it.
+ * [onDismissRequest] runs on a tap outside it and on the system's back.
  */
 @Composable
 internal fun PaperDialog(
     title: String,
-    text: String,
+    text: String?,
     onDismissRequest: () -> Unit,
     buttons: @Composable ColumnScope.() -> Unit,
 ) {
@@ -264,19 +247,54 @@ internal fun PaperDialog(
             Column(Modifier.padding(start = 22.dp, top = 16.dp, end = 22.dp, bottom = 20.dp)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 26.sp),
+                    style = MaterialTheme.typography.headlineSmall,
                     color = colors.onBackground,
                     modifier = Modifier.semantics { heading() },
                 )
-                Text(
-                    text = text,
-                    style = pageTextStyle(),
-                    color = colors.onBackground,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-                buttons()
+                text?.let {
+                    Text(
+                        text = it,
+                        style = pageTextStyle(),
+                        color = colors.onBackground,
+                        modifier = Modifier.padding(top = Spacing.TitleToText),
+                    )
+                }
+                ButtonStack(Modifier.padding(top = Spacing.TextToControl), content = buttons)
             }
         }
+    }
+}
+
+/**
+ * A [PaperDialog] that confirms one action (F9, the confirmations of S5):
+ * [confirmText] on top, a Primary, or a Destructive with [destructiveIcon]
+ * when [destructive]; «Cancelar» under it runs [onDismissRequest]. While
+ * [busy] the confirming button shows [busyText] and takes no tap, «Cancelar»
+ * is off, and neither a tap outside nor back closes it.
+ */
+@Composable
+internal fun PaperDialog(
+    title: String,
+    text: String?,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    onDismissRequest: () -> Unit,
+    destructive: Boolean = false,
+    @DrawableRes destructiveIcon: Int = R.drawable.armar_remove,
+    busy: Boolean = false,
+    busyText: String? = null,
+) {
+    PaperDialog(title = title, text = text, onDismissRequest = { if (!busy) onDismissRequest() }) {
+        if (destructive) {
+            DestructiveButton(
+                text = primaryLabel(confirmText, busy, busyText),
+                onClick = { if (!busy) onConfirm() },
+                icon = destructiveIcon,
+            )
+        } else {
+            PrimaryButton(text = confirmText, onClick = onConfirm, busy = busy, busyText = busyText)
+        }
+        SecondaryButton(text = CANCEL_TEXT, onClick = onDismissRequest, enabled = !busy)
     }
 }
 

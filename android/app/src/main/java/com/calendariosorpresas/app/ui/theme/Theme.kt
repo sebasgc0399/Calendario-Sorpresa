@@ -1,6 +1,8 @@
 package com.calendariosorpresas.app.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -11,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 // The classic look (DefaultPalette). The other palettes live in Palettes.kt.
 val Brand = Color(0xFFB3123A)
@@ -69,9 +72,23 @@ fun CalendarioTheme(paletteId: String? = null, content: @Composable () -> Unit) 
     PaletteTheme(palette, content)
 }
 
+/**
+ * The app's corners (UX batch F1): `small`, 6 dp, is every button's and the
+ * fields' controls'; the other sizes stay Material's.
+ */
+val AppShapes = Shapes(small = RoundedCornerShape(6.dp))
+
+/**
+ * Press feedback (F3) comes from here too: MaterialTheme provides Material's
+ * ripple as `LocalIndication`, so the buttons, and the rows and cards that are
+ * plain `clickable`s, answer with a ripple bounded to their shape (clip the
+ * row to its shape before `clickable`). The press veil
+ * ([com.calendariosorpresas.app.ui.almanac.PressVeil]) is only for the drawn
+ * almanac objects, which ask for it by name.
+ */
 @Composable
 private fun PaletteTheme(palette: Palette, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalPalette provides palette) {
-        MaterialTheme(colorScheme = palette.colorScheme, typography = AlmanacTypography, content = content)
+        MaterialTheme(colorScheme = palette.colorScheme, shapes = AppShapes, typography = AlmanacTypography, content = content)
     }
 }

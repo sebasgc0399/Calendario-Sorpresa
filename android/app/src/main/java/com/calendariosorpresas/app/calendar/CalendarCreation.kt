@@ -11,30 +11,49 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import java.time.Instant
-import java.time.MonthDay
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
 /**
- * The partner's birthday: the creator of the couple picked theirs, and the one
- * who joined has the other one. Null when the couple has no birthday stored.
+ * The calendars [uid] builds for their partner in [couple] (see
+ * [plannedCalendars]), each under its id ([calendarId]), from the couple's
+ * stored birthdays and anniversaries, less the months [building] already
+ * holds a calendar for, under any id: one calendar per builder per month,
+ * whatever its occasion (S3: the existence check is builder + month). Empty
+ * while the couple has no partner.
  */
-fun partnerBirthday(couple: Couple, partnerUid: String): MonthDay? {
-    val inviter = couple.inviterBirthday ?: return null
-    return if (partnerUid == couple.createdBy) inviter else otherBirthday(inviter)
+internal fun plansToCreate(
+    uid: String,
+    couple: Couple,
+    building: List<Calendar>,
+    today: LocalDate,
+): List<Pair<String, PlannedCalendar>> {
+    val partnerUid = couple.partnerOf(uid) ?: return emptyList()
+    return plannedCalendars(
+        ownBirthday = couple.dates.birthdays[uid],
+        partnerBirthday = couple.dates.birthdays[partnerUid],
+        anniversaries = couple.dates.anniversaries,
+        today = today,
+    )
+        .filter { plan -> building.none { it.month() == YearMonth.from(plan.date) } }
+        .map { plan -> calendarId(YearMonth.from(plan.date), uid) to plan }
 }
 
 /**
  * Creates the calendars [uid] builds for their partner in [couple] that do not
- * exist yet (see [plannedCalendars]), each with all its day documents, and
- * returns them. A planned calendar already exists when [building] holds one for
- * the same occasion and month, whatever its id.
+ * exist yet ([plansToCreate]), each with all its day documents, and returns
+ * them. [building] must be the server's complete list of the calendars [uid]
+ * builds: it alone decides which months exist, because the rules deny a get on
+ * a calendar that does not exist yet (its read rule needs the stored
+ * memberUids). A calendar keeps its target date when a birthday or an
+ * anniversary changes later (U2.5, U2.6).
  *
  * A new calendar takes [zone], the builder's zone at creation; its target date
  * and each day's `unlockAt` are local midnights there. The rules accept it only
  * when the recipient is the builder's partner in [couple].
  *
- * One occasion that fails does not stop the others: every planned calendar is
+ * One month that fails does not stop the others: every planned calendar is
  * tried, and only then the first failure is thrown, with the later ones
  * attached as suppressed exceptions.
  *
@@ -49,15 +68,12 @@ suspend fun createMissingCalendars(
     zone: ZoneId = ZoneId.systemDefault(),
 ): List<Calendar> {
     val partnerUid = couple.partnerOf(uid) ?: return emptyList()
-    val plans = plannedCalendars(partnerBirthday(couple, partnerUid), now.atZone(zone).toLocalDate())
-        .filter { plan ->
-            building.none { it.occasion == plan.occasion.id && it.month() == YearMonth.from(plan.date) }
-        }
+    val plans = plansToCreate(uid, couple, building, now.atZone(zone).toLocalDate())
     val created = mutableListOf<Calendar>()
     var failure: FirebaseFirestoreException? = null
-    for (plan in plans) {
+    for ((id, plan) in plans) {
         try {
-            created += createCalendar(uid, partnerUid, couple.id, plan, zone)
+            created += createCalendar(id, uid, partnerUid, couple.id, plan, zone)
         } catch (e: FirebaseFirestoreException) {
             val first = failure
             if (first == null) failure = e else first.addSuppressed(e)
@@ -68,6 +84,7 @@ suspend fun createMissingCalendars(
 }
 
 private suspend fun createCalendar(
+    id: String,
     uid: String,
     partnerUid: String,
     coupleId: String,
@@ -75,7 +92,7 @@ private suspend fun createCalendar(
     zone: ZoneId,
 ): Calendar {
     val calendar = Calendar(
-        id = "${plan.occasion.id}-${plan.date.year}-$uid",
+        id = id,
         title = "${plan.occasion.title} ${plan.date.year}",
         occasion = plan.occasion.id,
         builderUid = uid,

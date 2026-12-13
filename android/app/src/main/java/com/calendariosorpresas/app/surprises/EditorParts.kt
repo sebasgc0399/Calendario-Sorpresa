@@ -1,25 +1,19 @@
 package com.calendariosorpresas.app.surprises
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -53,11 +46,16 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.ui.PrimaryButton
+import com.calendariosorpresas.app.ui.RETRY_TEXT
+import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 
 /*
@@ -66,16 +64,13 @@ import com.calendariosorpresas.app.ui.theme.LocalPalette
  * rules. Every color comes from the palette on screen.
  */
 
-private val ButtonShape = RoundedCornerShape(6.dp)
-private val FieldShape = RoundedCornerShape(4.dp)
-
 /** Where a field's label sits: from this far in, centered on the top border. */
 private val LabelInset = 12.dp
 
 /**
- * The boards' filled button: Alfa Slab One on the primary, with a soft shadow
- * in the primary; disabled, the locked tone with muted text. [compact] is the
- * dialogs' 44-high one («Listo»); otherwise it is 52 high and full width.
+ * The boards' filled button, now the set's Primary (UX batch F2): [compact]
+ * is 44 high in a 48 touch target («Enviar»); otherwise it is full width, at
+ * least 52 high. [busy] while its tap works: the busy look, taking no other.
  */
 @Composable
 internal fun EditorPrimaryButton(
@@ -83,69 +78,118 @@ internal fun EditorPrimaryButton(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    busy: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val size = if (compact) 16.sp else 18.sp
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = ButtonShape,
-        elevation = null,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = scheme.primary,
-            contentColor = scheme.onPrimary,
-            disabledContainerColor = scheme.surfaceVariant,
-            disabledContentColor = scheme.onSurfaceVariant,
-        ),
-        contentPadding = PaddingValues(horizontal = if (compact) 22.dp else 16.dp),
-        modifier = modifier
-            .then(if (compact) Modifier.height(44.dp) else Modifier.fillMaxWidth().height(52.dp))
-            .shadow(if (enabled) 4.dp else 0.dp, ButtonShape, clip = false, ambientColor = scheme.primary, spotColor = scheme.primary),
-    ) {
-        Text(text, style = MaterialTheme.typography.titleMedium.copy(fontSize = size, lineHeight = size))
-    }
+    PrimaryButton(text = text, onClick = onClick, modifier = modifier, enabled = enabled, busy = busy, compact = compact)
 }
 
-/** The boards' outlined button: ink on no fill, a muted border, Roboto 500 14, at least 44 high. */
+/** The boards' outlined button, now the set's compact Secondary (F2): as wide as its words, 44 drawn in a 48 target. */
 @Composable
 internal fun EditorOutlinedButton(text: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val muted = LocalPalette.current.muted
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = ButtonShape,
-        border = BorderStroke(1.dp, muted.copy(alpha = if (enabled) 0.55f else 0.25f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-        contentPadding = PaddingValues(horizontal = 14.dp),
-        modifier = modifier.heightIn(min = 44.dp),
+    SecondaryButton(text = text, onClick = onClick, modifier = modifier, enabled = enabled, compact = true)
+}
+
+/** Where an [EditorStatus] goes (UX batch F5). */
+internal enum class StatusPlacement {
+    /** 8 dp under the control it speaks of: the line brings that gap above it. */
+    UNDER_CONTROL,
+
+    /** That control is in the bottom-pinned action block: directly above the block, 8 dp over it. */
+    ABOVE_ACTIONS,
+}
+
+/** The gap an [EditorStatus] brings above it; none without a [placement]. */
+internal fun statusGapAbove(placement: StatusPlacement?): Dp =
+    if (placement == StatusPlacement.UNDER_CONTROL) Spacing.ControlToStatus else 0.dp
+
+/** The gap an [EditorStatus] brings under it; none without a [placement]. */
+internal fun statusGapBelow(placement: StatusPlacement?): Dp =
+    if (placement == StatusPlacement.ABOVE_ACTIONS) Spacing.ControlToStatus else 0.dp
+
+/**
+ * The mark before an [EditorStatus]: the check only for a finished success,
+ * the circled «!» for a failure, and none while [waiting] (a line such as
+ * «Esperando…» is not a success yet).
+ */
+internal fun editorStatusMark(failed: Boolean, waiting: Boolean): StatusMark? = when {
+    failed -> StatusMark.Problem
+    waiting -> null
+    else -> StatusMark.Done
+}
+
+/**
+ * The status line, the only one for an inline status or failure (F5): the
+ * pencil check before what went well, the circled «!» before a failure, in
+ * the error color; a line still [waiting] has no mark and is muted
+ * ([editorStatusMark]). With a [placement] it brings its own gap (8 dp,
+ * [Spacing.ControlToStatus]): put it right after its control in a column
+ * that adds no gap of its own, or first in the pinned action block. Without
+ * one it brings none, and its column spaces it, as before F5. [announce]
+ * reads it out when it appears or changes.
+ */
+@Composable
+internal fun EditorStatus(
+    text: String,
+    failed: Boolean,
+    modifier: Modifier = Modifier,
+    announce: Boolean = true,
+    placement: StatusPlacement? = null,
+    waiting: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val mark = editorStatusMark(failed, waiting)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .padding(top = statusGapAbove(placement), bottom = statusGapBelow(placement))
+            .semantics(mergeDescendants = true) {
+                if (announce) liveRegion = LiveRegionMode.Polite
+            },
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge)
+        if (mark != null) {
+            Icon(
+                painter = painterResource(if (mark == StatusMark.Problem) R.drawable.armar_alert else R.drawable.armar_check),
+                contentDescription = null,
+                tint = if (mark == StatusMark.Problem) scheme.error else scheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = when (mark) {
+                StatusMark.Problem -> scheme.error
+                null -> scheme.onSurfaceVariant
+                else -> scheme.onSurface
+            },
+        )
     }
 }
 
 /**
- * A status line: the pencil check before what went well, the circled «!»
- * before a failure, in the error color. [announce] reads it out when it
- * appears or changes.
+ * A failure that can be tried again (UX batch K10): [text] as a failed
+ * [EditorStatus] at its [placement], with «Reintentar», a compact Secondary,
+ * under it ([Spacing.TextToControl]); [retryEnabled] false while a retry runs.
  */
 @Composable
-internal fun EditorStatus(text: String, failed: Boolean, modifier: Modifier = Modifier, announce: Boolean = true) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = modifier.semantics(mergeDescendants = true) {
-            if (announce) liveRegion = LiveRegionMode.Polite
-        },
-    ) {
-        Icon(
-            painter = painterResource(if (failed) R.drawable.armar_alert else R.drawable.armar_check),
-            contentDescription = null,
-            tint = if (failed) scheme.error else scheme.primary,
-            modifier = Modifier.size(22.dp),
+internal fun RetryStatus(
+    text: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    retryEnabled: Boolean = true,
+    placement: StatusPlacement? = null,
+) {
+    Column(modifier) {
+        EditorStatus(text, failed = true, placement = placement)
+        SecondaryButton(
+            text = RETRY_TEXT,
+            onClick = onRetry,
+            enabled = retryEnabled,
+            compact = true,
+            modifier = Modifier.padding(top = Spacing.TextToControl),
         )
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = if (failed) scheme.error else scheme.onSurface)
     }
 }
 
@@ -330,7 +374,7 @@ private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, isErr
             Box(contentAlignment = Alignment.CenterStart) { field() }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(lineHeight = 18.sp),
+                style = MaterialTheme.typography.labelMedium,
                 color = accent ?: palette.muted,
                 modifier = Modifier
                     .onSizeChanged { labelSize = it }

@@ -33,7 +33,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.auth.drawn
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
@@ -75,7 +74,8 @@ fun ColorPicker(
         paletteGroups().forEachIndexed { index, group ->
             Text(
                 text = group.title,
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
+                // The overline: Roboto Medium 11 in capitals, tracked by the role itself (K8).
+                style = MaterialTheme.typography.labelSmall,
                 color = LocalPalette.current.muted,
                 // The board hides the headings from the screen reader: each card names its palette.
                 modifier = Modifier

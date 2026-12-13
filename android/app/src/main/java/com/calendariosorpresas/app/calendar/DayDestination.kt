@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.surprises.DayReadKey
 import com.calendariosorpresas.app.ui.almanac.ArrowBack
 import com.calendariosorpresas.app.ui.almanac.DayFlightKey
 import com.calendariosorpresas.app.ui.almanac.DayPath
@@ -208,7 +209,7 @@ internal interface StageMover {
 
 /**
  * Moves [mover] to [to] ([dayMove]) and, once it is there, tells [landed]
- * when [to] is a day (abrir-dia O6, the first open's `CONFIRM`). The host
+ * when [to] is a day (abrir-dia O6; with its content in, W6's `CONFIRM`). The host
  * runs it in an effect keyed on [to], so a newer target cancels a move still
  * running: a back during the open's flight, or a reopen during the back's
  * tail. An overtaken move never lands (the album's overtaken leave, L31).
@@ -493,6 +494,17 @@ internal fun cellPressHaptic(interaction: Interaction, opens: Boolean): Haptic? 
 }
 
 /**
+ * Whether a cell's [interaction] starts its day's read (abrir-dia W0, U1.2):
+ * the touch-down on a cell that [opens], not the lift. A cancelled tap leaves
+ * the read running, for the next open; a locked day, or one the debt keeps
+ * closed, reads nothing, as the rules would refuse it.
+ */
+internal fun cellPressReads(interaction: Interaction, opens: Boolean): Boolean = opens && interaction is PressInteraction.Press
+
+/** The day's shared read ([DayReadKey]) for the open day's ids and role. */
+internal fun OpenDayKey.readKey(): DayReadKey = DayReadKey(calendarId, dayId, isBuilder)
+
+/**
  * The day whose cell holds its flight keys ([DayFlightKey]) while the host
  * heads for [target] from [current] ([dayOnScreen]): the day opening from the
  * grid, or the day going home on a back, wherever it was opened from. One
@@ -587,12 +599,31 @@ internal fun stageMotion(to: DayStage, gesture: Boolean = false): StageMotion = 
 }
 
 /**
- * Whether [day]'s landing gives `CONFIRM` (abrir-dia O6): only for «El que
- * abro», the first time [person] opens it ([OpenedDays.markOpened], written
- * here, at the landing). The builder's day keeps the roulette's haptics.
+ * Whether [day]'s content in gives `CONFIRM` (abrir-dia W6: landed, and its
+ * content fully in): only for «El que abro», the first time [person] opens it
+ * ([OpenedDays.markOpened], written here, then). The builder's day keeps the
+ * roulette's haptics.
  */
 internal fun landingConfirms(day: DayStage.Day, date: LocalDate, person: String, opened: OpenedDays): Boolean =
     !day.key.isBuilder && opened.markOpened(person, day.key.calendarId, date)
+
+/**
+ * The first open's cues at [day]'s content in (U4.4 event 3): [confirm], the
+ * `CONFIRM` haptic, then [reveal], the reveal note, together and once, on the
+ * open that [landingConfirms]. A later open and the builder's day are silent.
+ */
+internal fun cueFirstOpen(
+    day: DayStage.Day,
+    date: LocalDate,
+    person: String,
+    opened: OpenedDays,
+    confirm: () -> Unit,
+    reveal: () -> Unit,
+) {
+    if (!landingConfirms(day, date, person, opened)) return
+    confirm()
+    reveal()
+}
 
 /**
  * The flights of one stage's content: [flies] puts a shared-bounds key on a

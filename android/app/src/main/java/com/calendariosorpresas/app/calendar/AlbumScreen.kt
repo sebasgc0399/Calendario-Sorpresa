@@ -21,11 +21,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -35,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -51,7 +51,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -61,7 +60,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -69,11 +67,17 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.surprises.DashedRule
+import com.calendariosorpresas.app.surprises.EditorStatus
 import com.calendariosorpresas.app.surprises.SurpriseType
+import com.calendariosorpresas.app.ui.RETRY_TEXT
+import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.Spacing
+import com.calendariosorpresas.app.ui.StateBlock
+import com.calendariosorpresas.app.ui.StateKind
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
 import com.calendariosorpresas.app.ui.almanac.PencilPen
 import com.calendariosorpresas.app.ui.almanac.rememberPencilPaths
-import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -133,6 +137,7 @@ internal fun AlbumScreen(
     entries: List<AlbumEntry>,
     now: Instant,
     owesDebt: Boolean,
+    dates: CoupleDates,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -157,6 +162,7 @@ internal fun AlbumScreen(
                 entry = selected,
                 now = now,
                 owesDebt = owesDebt,
+                dates = dates,
                 onBack = { flip.leave() },
                 modifier = Modifier
                     .fillMaxSize()
@@ -178,26 +184,15 @@ private fun AlbumTopBar(backLabel: String, title: String?, onBack: () -> Unit, c
             .fillMaxWidth()
             .padding(horizontal = 8.dp),
     ) {
-        // The press veil's 48 dp disc in place of the ripple (album L0, abrir-dia's arrow).
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(48.dp)
-                .focusProperties { canFocus = !covered }
-                .clickable(
-                    interactionSource = null,
-                    indication = rememberPressVeil(CircleShape),
-                    role = SemanticsRole.Button,
-                    onClick = onBack,
-                ),
-        ) {
+        // A back arrow is an icon button, with Material's ripple, as every arrow (F3).
+        IconButton(onClick = onBack, modifier = Modifier.focusProperties { canFocus = !covered }) {
             Icon(painter = painterResource(R.drawable.album_back), contentDescription = backLabel)
         }
         Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f)) {
             if (title != null) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
@@ -243,7 +238,7 @@ private fun AlbumList(
                     item(key = "intro") {
                         Text(
                             text = "Los calendarios cuyo mes ya terminó, con lo que guardó cada día.",
-                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+                            style = MaterialTheme.typography.bodyLarge,
                             color = colors.onSurfaceVariant,
                             modifier = Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp),
                         )
@@ -265,13 +260,13 @@ private fun AlbumList(
     }
 }
 
-/** A month's label over its calendars ("DICIEMBRE DE 2026"), spoken as written. */
+/** A month's label over its calendars ("DICIEMBRE DE 2026"), in the scale's overline, spoken as written. */
 @Composable
 private fun MonthLabel(month: YearMonth) {
     val title = monthTitle(month)
     Text(
         text = title.uppercase(spanish),
-        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
+        style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
             .padding(start = 20.dp, top = 24.dp, end = 20.dp, bottom = 12.dp)
@@ -307,10 +302,8 @@ private fun AlbumCard(entry: AlbumEntry, onOpen: () -> Unit, covered: Boolean, m
             .clip(CardShape)
             .focusProperties { canFocus = !covered }
             // While a month lies over the list, even lifting away, the list takes no tap.
-            // The press veil, card-shaped, in place of the ripple (album O0).
+            // A card answers with Material's ripple, bounded by the clip above (F3).
             .clickable(
-                interactionSource = null,
-                indication = rememberPressVeil(CardShape),
                 enabled = !covered,
                 role = SemanticsRole.Button,
                 onClick = onOpen,
@@ -386,7 +379,7 @@ private fun MonthSheet(calendar: Calendar) {
             )
             Text(
                 text = "${calendar.targetDate.atZone(calendar.timeZone).dayOfMonth}",
-                style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 28.sp),
+                style = MaterialTheme.typography.headlineMedium,
                 color = palette.colorScheme.primary,
                 maxLines = 1,
             )
@@ -408,6 +401,7 @@ private fun AlbumMonth(
     entry: AlbumEntry,
     now: Instant,
     owesDebt: Boolean,
+    dates: CoupleDates,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -416,7 +410,9 @@ private fun AlbumMonth(
     // Saved by id, so a font, dark-mode or locale change keeps the open day (and
     // its conversation's draft): it comes back once the days load again.
     var openDayId by rememberSaveable(calendar.id) { mutableStateOf<String?>(null) }
-    val month by produceState<AlbumMonthDays?>(null, calendar.id) {
+    // «Reintentar» reads the days again; the month shown stays until they come.
+    var reloads by remember(calendar.id) { mutableIntStateOf(0) }
+    val month by produceState<AlbumMonthDays?>(null, calendar.id, reloads) {
         value = try {
             AlbumMonthDays(loadMonth(calendar), failed = false)
         } catch (e: FirebaseFirestoreException) {
@@ -449,7 +445,7 @@ private fun AlbumMonth(
                 ) {
                     Text(
                         text = calendar.title,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 33.sp),
+                        style = MaterialTheme.typography.headlineSmall,
                         color = colors.primary,
                         modifier = Modifier
                             .padding(top = 4.dp)
@@ -461,13 +457,10 @@ private fun AlbumMonth(
                         modifier = Modifier.padding(top = 6.dp),
                     )
                     when (val loaded = month) {
-                        null -> Text(
-                            text = "Cargando…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 48.dp),
+                        null -> StateBlock(
+                            kind = StateKind.LOADING,
+                            message = LOADING_TEXT,
+                            skeleton = { AlbumGridSkeleton(spoken = LOADING_TEXT, modifier = Modifier.padding(top = 8.dp)) },
                         )
                         else -> {
                             AlbumGrid(
@@ -475,6 +468,7 @@ private fun AlbumMonth(
                                 days = loaded.days,
                                 isBuilder = isBuilder,
                                 now = now,
+                                dates = dates,
                                 onDayClick = { openDayId = it.id },
                                 modifier = Modifier.padding(top = 8.dp),
                                 types = types,
@@ -483,7 +477,7 @@ private fun AlbumMonth(
                             if (tallies.isNotEmpty()) {
                                 AlbumSummary(calendar.month(), tallies, Modifier.padding(top = 26.dp))
                             }
-                            if (loaded.failed) LoadNotice(Modifier.padding(top = 24.dp))
+                            if (loaded.failed) LoadNotice(onRetry = { reloads++ }, modifier = Modifier.padding(top = 24.dp))
                         }
                     }
                 }
@@ -491,7 +485,7 @@ private fun AlbumMonth(
         }
 
         openDay?.let { day ->
-            AlbumDayDialog(day = day, onClose = { openDayId = null }) {
+            AlbumDayDialog(day = day, special = specialDayOn(day.date, dates)?.occasion?.title, onClose = { openDayId = null }) {
                 AlbumDay(calendarId = calendar.id, day = day, isBuilder = isBuilder, owesDebt = owesDebt)
             }
         }
@@ -509,38 +503,25 @@ internal fun albumOpenDay(days: List<CalendarDay>?, id: String?): CalendarDay? =
 internal fun albumDayGone(days: List<CalendarDay>?, id: String?): Boolean =
     id != null && days != null && days.none { it.id == id }
 
-/** The board's "Si algo falla": some days could not be read, so an empty one may lack its ✕. */
+/**
+ * The board's "Si algo falla": some days could not be read, so an empty one
+ * may lack its ✕. Under the boards' dashed rule, the status line (UX F5) and
+ * «Reintentar», which reads the days again ([onRetry]).
+ */
 @Composable
-private fun LoadNotice(modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val dash = colors.onSurfaceVariant.copy(alpha = 0.45f)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                drawLine(
-                    color = dash,
-                    start = Offset.Zero,
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
-                )
-            }
-            .padding(top = 16.dp),
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.album_alert),
-            contentDescription = null,
-            tint = colors.error,
-            modifier = Modifier
-                .padding(top = 1.dp)
-                .size(18.dp),
-        )
-        Text(
+private fun LoadNotice(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        DashedRule()
+        EditorStatus(
             text = "No se pudieron cargar todos los días: los vacíos pueden no tener su ✕.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.error,
+            failed = true,
+            modifier = Modifier.padding(top = Spacing.TextToControl),
+        )
+        SecondaryButton(
+            text = RETRY_TEXT,
+            onClick = onRetry,
+            compact = true,
+            modifier = Modifier.padding(top = Spacing.TextToControl),
         )
     }
 }
@@ -552,8 +533,7 @@ private fun LoadNotice(modifier: Modifier = Modifier) {
  * first when it opens (no pane title besides).
  */
 @Composable
-private fun AlbumDayDialog(day: CalendarDay, onClose: () -> Unit, content: @Composable () -> Unit) {
-    val special = specialDayOn(day.date)?.occasion?.title
+private fun AlbumDayDialog(day: CalendarDay, special: String?, onClose: () -> Unit, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tones = LocalPalette.current.almanac
     val sheet = RoundedCornerShape(4.dp)
@@ -582,23 +562,19 @@ private fun AlbumDayDialog(day: CalendarDay, onClose: () -> Unit, content: @Comp
                     Column(
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .padding(top = 10.dp)
+                            .padding(top = Spacing.TitleToText)
                             .verticalScroll(rememberScrollState()),
                     ) {
-                        ProvideTextStyle(MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.5.sp)) {
+                        ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
                             content()
                         }
                     }
-                    Button(
+                    // The band keeps its drawing; its button is the set's (UX F9): «Cerrar» only reads, so a Secondary.
+                    SecondaryButton(
+                        text = "Cerrar",
                         onClick = onClose,
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier
-                            .padding(top = 20.dp)
-                            .fillMaxWidth()
-                            .height(52.dp),
-                    ) {
-                        Text(text = "Cerrar", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 18.sp))
-                    }
+                        modifier = Modifier.padding(top = Spacing.TextToControl),
+                    )
                 }
             }
         }

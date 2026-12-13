@@ -20,7 +20,6 @@ import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVis
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.annotation.DrawableRes
 import androidx.annotation.OptIn
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -63,6 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -116,6 +116,12 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.ExportException
 import androidx.media3.ui.PlayerView
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.sound.MediaPlaying
+import com.calendariosorpresas.app.ui.AppButtonSize
+import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.Spacing
+import com.calendariosorpresas.app.ui.outlinedButtonTextStyle
+import com.calendariosorpresas.app.ui.secondaryLook
 import com.calendariosorpresas.app.ui.theme.Ink
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.calendariosorpresas.app.ui.theme.Paper
@@ -127,6 +133,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 
 /** Where a pick-and-upload stands, for the line under the buttons, or that a photo is being taken out. */
@@ -211,7 +218,7 @@ internal fun MediaWorkStatus(work: MediaWork, doneText: String) {
             Text("No cierres esta ventana hasta que termine.", style = MaterialTheme.typography.bodySmall)
         }
         MediaWork.Done -> Text(doneText, modifier = announce)
-        is MediaWork.Failed -> Text(work.message, color = MaterialTheme.colorScheme.error, modifier = announce)
+        is MediaWork.Failed -> EditorStatus(work.message, failed = true)
     }
 }
 
@@ -262,30 +269,57 @@ internal enum class SourceStyle {
 /** The buttons' arrangement: [columns] side by side, drawn as tiles when [tiles], else with the icon beside the label. */
 internal data class SourceLayout(val columns: Int, val tiles: Boolean)
 
-/** The gap between the buttons, on both boards. */
+/** The gap between the buttons side by side, on both boards; stacked, they keep the set's 12 dp. */
 private const val SOURCE_GAP_DP = 10f
 
-/**
- * The narrowest a button can be at 100 % font: its padding and icon (fixed),
- * plus room for its label's longest words (that part grows with the font).
- */
-private const val TILE_FIXED_DP = 12f
-private const val TILE_LABEL_DP = 72f
-private const val INLINE_FIXED_DP = 48f
-private const val INLINE_LABEL_DP = 96f
+/** A tile's width besides its label: its 1 dp lines and 6 dp padding on each side. */
+private val TILE_FIXED_DP = 2 * (AppButtonSize.Line.value + TILE_PADDING_DP)
+
+/** An inline button's width besides its label: lines, the set's padding, the icon and its gap. */
+private val INLINE_FIXED_DP =
+    2 * (AppButtonSize.Line.value + AppButtonSize.FullPadding.value) + AppButtonSize.Icon.value + AppButtonSize.IconGap.value
+
+private const val TILE_PADDING_DP = 6f
+
+/** The most lines a tile's label may take under its icon (UX). */
+private const val TILE_MAX_LINES = 2
+
+/** The width a tile's label gets when [count] tiles share [widthDp] side by side. */
+internal fun tileLabelWidthDp(count: Int, widthDp: Float): Float =
+    (widthDp - (count - 1) * SOURCE_GAP_DP) / count - TILE_FIXED_DP
 
 /**
- * How [count] buttons of [style] fit [widthDp] with their labels at
- * [fontScale]: all side by side when each keeps room for its label, else one
- * under the other across the whole width, with the icon beside the label
- * (a narrow tile would wrap its label word by word, or break a word).
+ * The parts of a [label] that must stay on one line: an inline button's whole
+ * label, a tile's every word (a tile puts its words under its icon, line by
+ * line, but never breaks one).
  */
-internal fun sourceLayout(style: SourceStyle, count: Int, widthDp: Float, fontScale: Float): SourceLayout {
-    val narrowest = when (style) {
-        SourceStyle.Tiles -> TILE_FIXED_DP + TILE_LABEL_DP * fontScale
-        SourceStyle.Inline -> INLINE_FIXED_DP + INLINE_LABEL_DP * fontScale
+internal fun sourceLabelPieces(style: SourceStyle, label: String): List<String> = when (style) {
+    SourceStyle.Tiles -> label.split(' ').filter { it.isNotEmpty() }
+    SourceStyle.Inline -> listOf(label)
+}
+
+/**
+ * How buttons of [style] fit [widthDp], given each button's widest
+ * [sourceLabelPieces] as measured at the current font ([labelWidthsDp], one
+ * per button): all side by side when every one fits its equal share, else one
+ * under the other across the whole width, with the icon beside the label.
+ * A button's label never wraps (UX rule 6), so this is measured, never guessed.
+ */
+internal fun sourceLayout(
+    style: SourceStyle,
+    labelWidthsDp: List<Float>,
+    widthDp: Float,
+    tileLineCounts: List<Int> = emptyList(),
+): SourceLayout {
+    val count = labelWidthsDp.size
+    val fixed = when (style) {
+        SourceStyle.Tiles -> TILE_FIXED_DP
+        SourceStyle.Inline -> INLINE_FIXED_DP
     }
-    val sideBySide = count > 1 && count * narrowest + (count - 1) * SOURCE_GAP_DP <= widthDp
+    val share = (widthDp - (count - 1) * SOURCE_GAP_DP) / count
+    // A tile's words may wrap under its icon like an app icon's label, but on two lines at most (UX).
+    val linesFit = style != SourceStyle.Tiles || tileLineCounts.all { it <= TILE_MAX_LINES }
+    val sideBySide = count > 1 && linesFit && labelWidthsDp.all { fixed + it <= share }
     return if (sideBySide) SourceLayout(columns = count, tiles = style == SourceStyle.Tiles) else SourceLayout(columns = 1, tiles = false)
 }
 
@@ -366,17 +400,17 @@ internal fun MediaSources(
             // Only the builder's audio day asks for audio (board Armar-Especial).
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AudioRecorderPanel(enabled = enabled, onRecorded = { onPicked(listOf(it)) })
-                AudioSourceButton("Elegir un archivo de audio", enabled = enabled, onClick = { pickAudio.launch("audio/*") }) {
-                    Icon(painterResource(R.drawable.armar_audio_file), contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                SecondaryButton(
+                    text = "Elegir un archivo de audio",
+                    onClick = { pickAudio.launch("audio/*") },
+                    enabled = enabled,
+                    icon = R.drawable.armar_audio_file,
+                )
             }
         }
-        problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        problem?.let { EditorStatus(it, failed = true) }
     }
 }
-
-/** The labels' size on both boards. */
-private val SourceLabelSize = 13.sp
 
 /**
  * The photo and video buttons, side by side or one under the other as
@@ -392,10 +426,30 @@ private fun SourceButtons(
     manyPhotos: Boolean,
     onClick: (VisualSource) -> Unit,
 ) {
-    // The labels' own scale: with Android 14's nonlinear font scaling, small text grows less than the setting.
-    val fontScale = with(LocalDensity.current) { SourceLabelSize.toDp().value } / SourceLabelSize.value
+    // Each label measured at the current font (Android 14's nonlinear scaling included), never estimated.
+    val labelStyle = outlinedButtonTextStyle()
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labels = sources.map { visualSourceLabel(it, manyPhotos) }
+    val labelWidths = remember(labels, style, labelStyle, density) {
+        labels.map { label ->
+            sourceLabelPieces(style, label).maxOfOrNull { piece ->
+                val px = measurer.measure(piece, labelStyle, softWrap = false, maxLines = 1, density = density).size.width
+                with(density) { ceil(px.toFloat()).toDp().value }
+            } ?: 0f
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val layout = sourceLayout(style, sources.size, maxWidth.value, fontScale)
+        // How many lines each tile's label takes at the width a tile would get here.
+        val tileLines = if (style == SourceStyle.Tiles && labels.size > 1) {
+            val labelPx = with(density) { tileLabelWidthDp(labels.size, maxWidth.value).dp.roundToPx() }.coerceAtLeast(1)
+            labels.map { label ->
+                measurer.measure(label, labelStyle, constraints = Constraints(maxWidth = labelPx), density = density).lineCount
+            }
+        } else {
+            emptyList()
+        }
+        val layout = sourceLayout(style, labelWidths, maxWidth.value, tileLines)
         if (layout.columns > 1) {
             Row(
                 Modifier.fillMaxWidth().height(IntrinsicSize.Min),
@@ -413,7 +467,7 @@ private fun SourceButtons(
                 }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(SOURCE_GAP_DP.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.StackedButtons)) {
                 sources.forEach { source ->
                     SourceButton(
                         source,
@@ -430,10 +484,11 @@ private fun SourceButtons(
 }
 
 /**
- * One photo or video button on the notebook's paper inside a muted border: a
- * [tile] 84 high with the icon over the label (board Abrir-Reto), or 48 high
- * with the icon beside it (board Armar-Fotos). Either grows when its label
- * wraps at a large font; TalkBack reads the label as a button.
+ * One photo or video button, a Secondary with its icon: a [tile] 84 high with
+ * the icon over the label (board Abrir-Reto), drawn with the Secondary's line,
+ * shape and words, or the set's full-width Secondary with the icon beside the
+ * label (board Armar-Fotos). Either grows when its label wraps at a large
+ * font; TalkBack reads the label as a button.
  */
 @Composable
 private fun SourceButton(
@@ -444,35 +499,31 @@ private fun SourceButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val palette = LocalPalette.current
-    val paper = palette.almanac.notebook
-    val labelStyle = MaterialTheme.typography.labelLarge.copy(fontSize = SourceLabelSize, lineHeight = 16.sp)
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RecorderShape,
-        border = BorderStroke(1.dp, palette.muted.copy(alpha = if (enabled) 0.55f else 0.25f)),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = paper,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            disabledContainerColor = paper,
-        ),
-        contentPadding = if (tile) PaddingValues(horizontal = 6.dp, vertical = 10.dp) else PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        modifier = modifier.heightIn(min = if (tile) 84.dp else 48.dp),
-    ) {
-        if (tile) {
+    if (!tile) {
+        SecondaryButton(text = label, onClick = onClick, modifier = modifier, enabled = enabled, icon = source.icon)
+    } else {
+        val look = secondaryLook(MaterialTheme.colorScheme, enabled)
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            shape = MaterialTheme.shapes.small,
+            border = look.line,
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = Color.Transparent,
+                contentColor = look.content,
+                disabledContainerColor = Color.Transparent,
+                disabledContentColor = look.content,
+            ),
+            contentPadding = PaddingValues(horizontal = TILE_PADDING_DP.dp, vertical = 10.dp),
+            modifier = modifier.heightIn(min = 84.dp),
+        ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(painterResource(source.icon), contentDescription = null, modifier = Modifier.size(26.dp))
-                Text(label, style = labelStyle, textAlign = TextAlign.Center)
+                Text(label, style = outlinedButtonTextStyle(), textAlign = TextAlign.Center)
             }
-        } else {
-            Icon(painterResource(source.icon), contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            // Takes only the room it needs, so the pair stays centered; wraps when the room runs out.
-            Text(label, style = labelStyle, modifier = Modifier.weight(1f, fill = false))
         }
     }
 }
@@ -537,18 +588,16 @@ private fun AudioRecorderPanel(enabled: Boolean, onRecorded: (Uri) -> Unit) {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (startedAt == null) {
-            AudioSourceButton(
-                "Grabar audio",
+            SecondaryButton(
+                text = "Grabar audio",
                 enabled = enabled,
+                icon = R.drawable.media_record,
                 onClick = {
                     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                         PackageManager.PERMISSION_GRANTED
                     if (granted) begin() else askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
                 },
-            ) {
-                // The recording light, as on the panel it opens.
-                Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-            }
+            )
         } else {
             RecordingPanel(elapsed, onStop = { finish() })
         }
@@ -576,12 +625,7 @@ private fun RecordingPanel(elapsed: Duration, onStop: () -> Unit) {
             }
             Text(
                 recordingLabel(elapsed, MediaLimits.AUDIO_MAX),
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = "tnum",
-                ),
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = scheme.onSurface,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
@@ -595,24 +639,18 @@ private fun RecordingPanel(elapsed: Duration, onStop: () -> Unit) {
         recordingMinimumHint(elapsed, MediaLimits.AUDIO_MIN)?.let { hint ->
             Text(
                 hint,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                style = MaterialTheme.typography.bodySmall,
                 color = palette.muted,
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
-        OutlinedButton(
+        SecondaryButton(
+            text = "Detener",
             onClick = onStop,
-            shape = RecorderShape,
-            border = BorderStroke(1.dp, palette.muted.copy(alpha = 0.55f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurface),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            modifier = Modifier.padding(top = 10.dp).heightIn(min = 40.dp),
-        ) {
-            // The stop square.
-            Box(Modifier.size(10.dp).background(scheme.onSurface, RoundedCornerShape(1.dp)))
-            Spacer(Modifier.width(8.dp))
-            Text("Detener", style = MaterialTheme.typography.labelLarge)
-        }
+            compact = true,
+            icon = R.drawable.media_stop,
+            modifier = Modifier.padding(top = 10.dp),
+        )
     }
 }
 
@@ -633,25 +671,6 @@ private fun RecordingBar(fraction: Float, minimum: Float, modifier: Modifier = M
         if (fraction > 0f) drawRoundRect(primary, Offset(0f, top), Size(size.width * fraction, bar), corner)
         val mark = 2.dp.toPx()
         drawRect(ink, Offset((size.width * minimum - mark / 2).coerceIn(0f, size.width - mark), 0f), Size(mark, size.height))
-    }
-}
-
-/** The audio day's full-width outlined buttons (board Armar-Especial): [icon] before [text], 44 high. */
-@Composable
-private fun AudioSourceButton(text: String, enabled: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
-    val muted = LocalPalette.current.muted
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RecorderShape,
-        border = BorderStroke(1.dp, muted.copy(alpha = if (enabled) 0.55f else 0.25f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
-    ) {
-        Box(Modifier.alpha(if (enabled) 1f else 0.38f)) { icon() }
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -736,7 +755,7 @@ internal fun PhotoAlbum(
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     note,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                    style = MaterialTheme.typography.bodyLarge,
                     // The first line sits level with the middle of the 44 dp button.
                     modifier = Modifier.weight(1f).padding(top = 11.dp),
                 )
@@ -1262,7 +1281,10 @@ private fun decodeForDisplay(bytes: ByteArray, maxSide: Int = DISPLAY_MAX_SIDE):
 private fun RemoteStream(path: String, isVideo: Boolean, description: String, title: String, special: Boolean) {
     var url by remember { mutableStateOf<Uri?>(null) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(path) {
+    // «Reintentar» asks for the URL again.
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(path, attempt) {
+        failed = false
         try {
             url = streamUrl(path)
         } catch (e: StorageException) {
@@ -1273,11 +1295,12 @@ private fun RemoteStream(path: String, isVideo: Boolean, description: String, ti
     val current = url
     when {
         current != null -> StreamPlayer(current, isVideo, description, title, special)
-        isVideo -> MediaStatusLine(
-            if (failed) StatusMark.Problem else StatusMark.Working,
-            if (failed) "No se pudo cargar el vídeo." else "Cargando el vídeo…",
+        failed -> RetryStatus(
+            if (isVideo) "No se pudo cargar el vídeo." else "No se pudo cargar el audio.",
+            onRetry = { attempt++ },
         )
-        else -> CassettePlaceholder(if (failed) "No se pudo cargar el audio." else "Cargando el audio…", failed)
+        isVideo -> MediaStatusLine(StatusMark.Working, "Cargando el vídeo…")
+        else -> CassettePlaceholder("Cargando el audio…", failed = false)
     }
 }
 
@@ -1310,11 +1333,17 @@ private fun StreamPlayer(url: Uri, isVideo: Boolean, description: String, title:
             override fun onEvents(player: Player, events: Player.Events) {
                 playback.refresh()
             }
+
+            // While it plays, the app's sounds stay silent (U4.2).
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                MediaPlaying.app.changed(player, isPlaying)
+            }
         }
         player.addListener(listener)
         playback.refresh()
         onDispose {
             player.removeListener(listener)
+            MediaPlaying.app.disposed(player)
             player.release()
         }
     }
@@ -1458,12 +1487,9 @@ private fun FilmPlayer(player: Player, playback: Playback, aspectRatio: Float, d
                 }
             }
         }
+        // 8 dp under the frame, from the column's spacing (F5).
         if (playback.failed) {
-            MediaStatusLine(
-                StatusMark.Problem,
-                "No se pudo cargar el vídeo.",
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
+            RetryStatus("No se pudo cargar el vídeo.", onRetry = playback::retry)
         }
     }
 }
@@ -1530,7 +1556,7 @@ private fun DrawScope.drawSprockets(color: Color) {
     }
 }
 
-/** What a media line shows beside its text (boards Abrir-Video, Abrir-Fotos): working, done or a problem. */
+/** What a status line shows beside its text (boards Abrir-Video, Abrir-Fotos; [EditorStatus]): working, done or a problem. */
 internal enum class StatusMark { Working, Done, Problem }
 
 /**

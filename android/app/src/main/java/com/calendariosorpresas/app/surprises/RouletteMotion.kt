@@ -79,6 +79,13 @@ internal fun segmentAt(phi: Float): Int = (floorMod(-phi, 360f) / SEGMENT_DEG).t
 internal fun pitchOf(phi: Float): Int = floor(phi / SEGMENT_DEG).toInt()
 
 /**
+ * The peg a crossing from pitch [from] into pitch [to] passed: the index of
+ * its boundary, at `index * SEGMENT_DEG`, so a peg keeps its index in both
+ * directions. When a dropped frame skipped pegs, the last one crossed.
+ */
+internal fun crossedPeg(from: Int, to: Int): Int = if (to > from) to else to + 1
+
+/**
  * A landing, solved once at the release: the wheel turns [distance] (signed,
  * [OVERSHOOT_DEG] past its stop) in [durationMs] along [landingCurve] with
  * start slope [k], then settles back to [rest].

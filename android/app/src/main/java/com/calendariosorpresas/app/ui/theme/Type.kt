@@ -37,53 +37,93 @@ val Roboto = FontFamily(
     Font(R.font.roboto_bold, FontWeight.Bold),
 )
 
-private fun alfa(size: Int, lineHeight: Float) = TextStyle(
+/** Alfa Slab One at [size] sp on a [line] sp line. */
+private fun alfa(size: Int, line: Float) = TextStyle(
     fontFamily = AlfaSlabOne,
     fontWeight = FontWeight.Normal,
     fontSize = size.sp,
-    lineHeight = (size * lineHeight).sp,
+    lineHeight = line.sp,
     lineHeightStyle = BoardLines,
 )
 
-private fun roboto(size: Int, lineHeight: Float, weight: FontWeight = FontWeight.Normal) = TextStyle(
+/** Roboto at [size] sp on a [line] sp line, in [weight]. */
+private fun roboto(size: Int, line: Float, weight: FontWeight = FontWeight.Normal) = TextStyle(
     fontFamily = Roboto,
     fontWeight = weight,
     fontSize = size.sp,
-    lineHeight = (size * lineHeight).sp,
+    lineHeight = line.sp,
     lineHeightStyle = BoardLines,
 )
 
 /**
- * The type scale on Material's roles, sized as on the boards: Alfa Slab One for
- * the display, headline and larger title roles, Roboto for the rest.
+ * The app's type scale (UX batch K8, S6): seven styles and nothing else. A
+ * screen takes them through the Material roles in [AlmanacTypography]; a size
+ * written over a role is a stray, except inside a drawing (day numbers, the
+ * countdown, the picker's numbers).
  */
-val AlmanacTypography = Typography(
-    // The countdown's number.
-    displayLarge = alfa(84, 0.92f),
-    displayMedium = alfa(45, 1.0f),
-    displaySmall = alfa(36, 1.05f),
-    // The screen's title ("Navidad 2026").
-    headlineLarge = alfa(32, 1.04f),
-    headlineMedium = alfa(28, 1.05f),
-    // "días para Navidad" and the dialogs' titles.
-    headlineSmall = alfa(22, 1.05f),
-    // The month's name.
-    titleLarge = alfa(21, 1.1f),
-    // The tabs ("El que abro").
-    titleMedium = alfa(19, 1.15f),
-    // "Faltan".
-    titleSmall = roboto(15, 1.2f, FontWeight.Medium),
-    bodyLarge = roboto(16, 1.4f),
-    bodyMedium = roboto(14, 1.4f),
-    // The countdown's date.
-    bodySmall = roboto(13, 1.3f),
-    labelLarge = roboto(14, 1.3f, FontWeight.Medium),
-    // "Las X".
-    labelMedium = roboto(12, 1.35f, FontWeight.Medium),
-    labelSmall = roboto(11, 1.35f, FontWeight.Medium),
+object AppType {
+    /** A screen's big title or code: Alfa 36/40, shrinking to 24 to stay on its line ([DisplayText]). */
+    val display = alfa(36, 40f)
+
+    /** A page's or a dialog's title: Alfa 24/28. */
+    val title = alfa(24, 28f)
+
+    /** A Primary button's words: Alfa 18/22. */
+    val button = alfa(18, 22f)
+
+    /** Running text: Roboto 15/22; on the notebook's lines, 24 ([AlmanacType.notebookLine]). */
+    val body = roboto(15, 22f)
+
+    /** A row's name, a Secondary button's words: Roboto Medium 15/20. */
+    val bodyStrong = roboto(15, 20f, FontWeight.Medium)
+
+    /** A summary, a context line, a footnote: Roboto 13/18. */
+    val small = roboto(13, 18f)
+
+    /** A label in capitals, tracked a quarter em: Roboto Medium 11. The caller writes the capitals. */
+    val overline = roboto(11, 15f, FontWeight.Medium).copy(letterSpacing = 0.25.em)
+}
+
+/**
+ * [AppType] on Material's roles. Each style has its role: display is
+ * `displaySmall`, title `headlineSmall`, button `titleMedium`, body
+ * `bodyLarge`, bodyStrong `labelLarge` and `titleSmall`, small `bodySmall`,
+ * overline `labelSmall`. The roles outside the scale point at the nearest
+ * style, so a screen that still names one gets the scale: `displayMedium` and
+ * `headlineLarge` (32) the display, `headlineMedium` (28) and `titleLarge`
+ * (21) the title, `bodyMedium` (14) the body, `labelMedium` (12) small.
+ *
+ * `displayLarge` alone stays outside: it is the drawings' Alfa number, the
+ * countdown's 84 on the calendar's sheet, and every other drawing sizes it
+ * itself (the login's and the pairing's numbers, the day's header, the
+ * palette's mini pages).
+ *
+ * Built on first use, not with this file's other values: [AppType] reads the
+ * fonts above as it starts, so a file that built this while [AppType] was
+ * still starting (whichever is touched first) would get its styles as null.
+ */
+val AlmanacTypography: Typography by lazy { almanacTypography() }
+
+private fun almanacTypography() = Typography(
+    // The countdown's number; the other drawings set their own size on it.
+    displayLarge = alfa(84, 84 * 0.92f),
+    displayMedium = AppType.display,
+    displaySmall = AppType.display,
+    headlineLarge = AppType.display,
+    headlineMedium = AppType.title,
+    headlineSmall = AppType.title,
+    titleLarge = AppType.title,
+    titleMedium = AppType.button,
+    titleSmall = AppType.bodyStrong,
+    bodyLarge = AppType.body,
+    bodyMedium = AppType.body,
+    bodySmall = AppType.small,
+    labelLarge = AppType.bodyStrong,
+    labelMedium = AppType.small,
+    labelSmall = AppType.overline,
 )
 
-/** The boards' styles that no Material role holds. */
+/** The boards' styles that no Material role holds: all of them inside drawings. */
 object AlmanacType {
     /** The band's label ("ALMANAQUE 2026"). */
     val bandLabel = TextStyle(
@@ -96,14 +136,14 @@ object AlmanacType {
     )
 
     /** A day's number in the grid. */
-    val dayNumber = alfa(25, 1.0f)
+    val dayNumber = alfa(25, 25f)
 
     /** The weekdays over the grid. */
-    val weekday = alfa(13, 1.0f)
+    val weekday = alfa(13, 13f)
 
     /** An X count in the notebook. */
     val xCount = TextStyle(fontFamily = AlfaSlabOne, fontSize = 18.sp, lineHeight = 24.sp, lineHeightStyle = BoardLines)
 
-    /** A line of the notebook: its rules are 24 apart. */
-    val notebookLine = TextStyle(fontFamily = Roboto, fontSize = 14.sp, lineHeight = 24.sp, lineHeightStyle = BoardLines)
+    /** A line of the notebook: the body on its rules, 24 apart. */
+    val notebookLine = AppType.body.copy(lineHeight = 24.sp)
 }

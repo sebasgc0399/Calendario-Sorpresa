@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.surprises
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -17,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -84,11 +86,18 @@ internal sealed interface TypeLine {
     data object ToFill : TypeLine
 
     /**
-     * No line: a recipient's day with no type known, a day left empty for good
-     * (board Abrir-Estados), or the builder's day before its read when the grid
-     * didn't know its type (the neutral look, as the grid's).
+     * No line: a recipient's day read with no type to show, a day left empty
+     * for good (board Abrir-Estados), or the builder's day before its read when
+     * the grid didn't know its type (the neutral look, as the grid's).
      */
     data object None : TypeLine
+
+    /**
+     * The recipient's day before its read, with no type known yet (a first
+     * open from the grid): the line's row is held, empty, so the caps line and
+     * the content slot don't move when the type comes with the read.
+     */
+    data object Pending : TypeLine
 }
 
 /**
@@ -100,12 +109,15 @@ internal data class BuilderHeader(val type: SurpriseType?, val fillable: Boolean
 /**
  * The header's type line for the role ([isBuilder]) and the day's state.
  * [knownType] is the type known before the day is read (the grid's fill, or
- * the sheet's surprise). A day the server left empty needs no flag of its own:
- * a day not yet read shows no «Por llenar» anyway, and a read one says itself
- * whether it can still be filled.
+ * the sheet's surprise). The builder's day needs no flag for a day the server
+ * left empty: a day not yet read shows no «Por llenar» anyway, and a read one
+ * says itself whether it can still be filled.
  *
  * The recipient sees the [openedType] (the surprise just read) or else the
- * [knownType], and no line without one. The builder sees the type its day
+ * [knownType]; without one, the line is held for the type until the day is
+ * read ([recipientRead]), and then there is none. A day the grid already shows
+ * as left empty ([knownEmpty]) has no type to wait for: no line from the start.
+ * The builder sees the type its day
  * read and saved ([builderRead]), which only a confirmed save fills (L22);
  * with no type, «Por llenar», unless the day can no longer be filled. Before
  * the read (loading, a failed read, or a configuration change that reopened
@@ -117,8 +129,13 @@ internal fun dayTypeLine(
     knownType: SurpriseType?,
     builderRead: BuilderHeader? = null,
     openedType: SurpriseType? = null,
+    recipientRead: Boolean = true,
+    knownEmpty: Boolean = false,
 ): TypeLine {
-    if (!isBuilder) return (openedType ?: knownType)?.let { TypeLine.Known(it) } ?: TypeLine.None
+    if (!isBuilder) {
+        val waits = !recipientRead && !knownEmpty
+        return (openedType ?: knownType)?.let { TypeLine.Known(it) } ?: if (waits) TypeLine.Pending else TypeLine.None
+    }
     if (builderRead == null) return knownType?.let { TypeLine.Known(it) } ?: TypeLine.None
     return when {
         builderRead.type != null -> TypeLine.Known(builderRead.type)
@@ -126,6 +143,14 @@ internal fun dayTypeLine(
         else -> TypeLine.None
     }
 }
+
+/**
+ * Whether the header draws the type line's row held, unseen: while the [line]
+ * waits for its type, and, once a header [held] it, also when the read finds
+ * no type, so the caps line and the slot never move during the open (U1.8).
+ */
+internal fun keepsHeldRow(line: TypeLine, held: Boolean): Boolean =
+    line == TypeLine.Pending || (held && line == TypeLine.None)
 
 /** The header number's colour. */
 internal enum class HeaderTone { PRIMARY, INK, MUTED }
@@ -229,7 +254,7 @@ internal fun dayHeaderDescription(dayNumber: Int, date: LocalDate?, line: TypeLi
         when (line) {
             is TypeLine.Known -> line.type.dayName
             TypeLine.ToFill -> "Por llenar"
-            TypeLine.None -> null
+            TypeLine.None, TypeLine.Pending -> null
         },
         "Día especial".takeIf { isSpecial },
     ).joinToString(". ")
@@ -273,6 +298,12 @@ internal fun DayHeader(
     val colors = MaterialTheme.colorScheme
     val muted = colors.onSurfaceVariant
     val description = dayHeaderDescription(dayNumber, date, line, isSpecial)
+    // A line held for its type (TypeLine.Pending) fades in with the content's crossfade (abrir-dia W3).
+    val held = remember { line == TypeLine.Pending }
+    val lineAlpha = remember { Animatable(if (held) 0f else 1f) }
+    LaunchedEffect(line == TypeLine.Pending) {
+        if (line != TypeLine.Pending) lineAlpha.animateTo(1f, tween(DaySlotTiming.SWAP_MS, easing = Standard))
+    }
     Column(
         modifier
             .fillMaxWidth()
@@ -299,8 +330,9 @@ internal fun DayHeader(
                 },
                 modifier = numberModifier,
             )
-            // Board Abrir-Estados lifts a lone caps line a little higher.
-            val metaBottom = if (line == TypeLine.None) 4.dp else 2.dp
+            // Board Abrir-Estados lifts a lone caps line a little higher; a held row isn't lone.
+            val reserved = keepsHeldRow(line, held)
+            val metaBottom = if (line == TypeLine.None && !reserved) 4.dp else 2.dp
             HeaderMeta(
                 tag = specialTag(isSpecial),
                 metaBottom = metaBottom,
@@ -314,11 +346,22 @@ internal fun DayHeader(
                     date?.let {
                         SpaceWrappedText(
                             text = dayCapsLine(it),
-                            style = MaterialTheme.typography.labelMedium.copy(lineHeight = 12.sp, letterSpacing = 1.4.sp),
+                            style = MaterialTheme.typography.labelSmall,
                             color = muted,
                         )
                     }
-                    if (line != TypeLine.None) TypeLineRow(line, slot, glyphModifier)
+                    when {
+                        // Held at the longest type name's size, unseen, and kept if the read finds no type.
+                        reserved -> Box(Modifier.graphicsLayer { alpha = 0f }) {
+                            TypeLineRow(TypeLine.Known(SurpriseType.MESSAGE), DayHeaderSlot(), Modifier)
+                        }
+                        line == TypeLine.None -> Unit
+                        else -> if (held) {
+                            Box(Modifier.graphicsLayer { alpha = lineAlpha.value }) { TypeLineRow(line, slot, glyphModifier) }
+                        } else {
+                            TypeLineRow(line, slot, glyphModifier)
+                        }
+                    }
                 }
             }
         }
@@ -341,7 +384,7 @@ internal fun DayHeader(
 private fun TypeLineRow(line: TypeLine, slot: DayHeaderSlot, glyphModifier: Modifier) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val ink = MaterialTheme.colorScheme.onSurface
-    val style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 18.sp)
+    val style = MaterialTheme.typography.titleMedium
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
             contentAlignment = Alignment.Center,
@@ -427,7 +470,10 @@ private fun HeaderMeta(
     }
 }
 
-/** «★ ESPECIAL» (board Abrir-Audio): primary, Roboto 11 sp, spacing 1.6. */
+/**
+ * «★ ESPECIAL» (board Abrir-Audio): primary, in the overline style; the ★ is
+ * the tag's mark, drawn a little larger, like an icon.
+ */
 @Composable
 private fun SpecialTag(tag: String) {
     val primary = MaterialTheme.colorScheme.primary
@@ -436,7 +482,7 @@ private fun SpecialTag(tag: String) {
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier.padding(bottom = 4.dp),
     ) {
-        val style = MaterialTheme.typography.labelSmall.copy(lineHeight = 11.sp, letterSpacing = 1.6.sp)
+        val style = MaterialTheme.typography.labelSmall
         Text(text = "★", style = style.copy(fontSize = 14.sp, lineHeight = 14.sp, letterSpacing = 0.sp), color = primary)
         Text(text = tag, style = style, color = primary, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }

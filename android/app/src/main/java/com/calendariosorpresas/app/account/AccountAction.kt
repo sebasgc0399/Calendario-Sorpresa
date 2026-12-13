@@ -1,6 +1,9 @@
 package com.calendariosorpresas.app.account
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,11 +30,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.auth.rememberSignOut
 import com.calendariosorpresas.app.couple.Ledger
+import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
 import com.calendariosorpresas.app.ui.rememberMidnightSound
 import com.calendariosorpresas.app.ui.PaletteChoice
 import com.calendariosorpresas.app.ui.theme.paletteById
@@ -46,8 +55,17 @@ import java.time.YearMonth
  */
 data class BuiltCalendar(val id: String, val title: String, val paletteId: String?)
 
-/** The sheet's own pages; the colors and the sign-out question open over it. */
-private enum class AccountPage { HOME, NOTICES }
+/** «Quitar»'s close (A17): the anniversary page leaves in 90 ms (abrir-dia's A2)… */
+private const val QUITAR_OUT_MS = 90
+
+/** …then «Tu cuenta» returns over 210 ms (abrir-dia's A4), a fade-through with no shared element. */
+private const val QUITAR_IN_MS = 210
+
+/** What leaves: `CubicBezierEasing(0.3f, 0f, 1f, 1f)` (ACC). */
+private val Leave = CubicBezierEasing(0.3f, 0f, 1f, 1f)
+
+/** What returns: `CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)` (DEC). */
+private val Return = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
 /**
  * The header's round account button and the sheet it opens (board Cuenta-Hoja),
@@ -69,6 +87,12 @@ private enum class AccountPage { HOME, NOTICES }
  * boxes, the amount and where [user] gets paid. It is the only way to those
  * settings: the calendar page no longer has its own button.
  *
+ * Once paired, the list opens with the dates (U2.5, U2.6, A19): «Tu
+ * cumpleaños», each anniversary and «Agregar aniversario», read from the
+ * couple that [ledger]'s listener already holds. Each opens its page in place,
+ * with the month-day picker; a choice saves at once, and «Quitar» deletes the
+ * anniversary and fades back to the list (A17).
+ *
  * Its state lives here, as long as the header: a sign-out finishes even if
  * the sheet closes. The colors' choice is the caller's ([colorChoice], from
  * `rememberPaletteChoice` for [built]): remember it where it outlives the
@@ -87,7 +111,10 @@ fun AccountAction(
     modifier: Modifier = Modifier,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
-    var page by rememberSaveable { mutableStateOf(AccountPage.HOME) }
+    var pageSaved by rememberSaveable { mutableStateOf(pageKey(AccountPage.Home)) }
+    // A date page needs the couple of two the ledger is for; without it, the list.
+    val page = shownPage(pageFromKey(pageSaved), paired = ledger != null)
+    val go: (AccountPage) -> Unit = { pageSaved = pageKey(it) }
     var colorsOpen by rememberSaveable { mutableStateOf(false) }
     var ledgerOpen by rememberSaveable { mutableStateOf(false) }
     var askingSignOut by rememberSaveable { mutableStateOf(false) }
@@ -99,17 +126,42 @@ fun AccountAction(
     val coupleId = ledger?.coupleId
     var partnerEmail by remember(coupleId) { mutableStateOf<String?>(null) }
     LaunchedEffect(coupleId) {
-        if (coupleId != null) loadPartnerEmail(coupleId, user.email, Source.CACHE)?.let { partnerEmail = it }
+        if (coupleId != null) loadPartnerEmail(coupleId, user.uid, Source.CACHE)?.let { partnerEmail = it }
     }
     LaunchedEffect(coupleId, open) {
-        if (coupleId != null && open) loadPartnerEmail(coupleId, user.email)?.let { partnerEmail = it }
+        if (coupleId != null && open) loadPartnerEmail(coupleId, user.uid)?.let { partnerEmail = it }
     }
     val ledgerLine = ledgerSummary(ledger, user.uid)
+    // The dates' saves and «Quitar»'s close live as long as the header, as a sign-out does.
+    val actions = rememberCoroutineScope()
+    val dateSaves = remember(user.uid) { DateSaves(actions, user.uid) }
+    val pageAlpha = remember { Animatable(1f) }
+    var closing by remember { mutableStateOf(false) }
+    // «Quitar» (A17, Q2-Q4): the page fades out, then the list fades in with the anniversary gone;
+    // nothing takes touches until it rests. A cut with «Quitar animaciones».
+    val closeToList: () -> Unit = {
+        closing = true
+        actions.launch {
+            try {
+                val animate = animatorsEnabled()
+                if (animate) pageAlpha.animateTo(0f, tween(QUITAR_OUT_MS, easing = Leave))
+                go(AccountPage.Home)
+                if (animate) pageAlpha.animateTo(1f, tween(QUITAR_IN_MS, easing = Return))
+            } finally {
+                closing = false
+            }
+        }
+    }
+    val openDate: (DateRow) -> Unit = { row ->
+        dateSaves.clear()
+        go(pageOf(row))
+    }
 
     AccountButton(
         onClick = {
             sound.reload()
-            page = AccountPage.HOME
+            go(AccountPage.Home)
+            actions.launch { pageAlpha.snapTo(1f) }
             open = true
         },
         modifier = modifier,
@@ -137,17 +189,22 @@ fun AccountAction(
             dragHandle = null,
         ) {
             // On a page, back returns to the list; on the list, the sheet closes.
-            BackHandler(enabled = page != AccountPage.HOME) { page = AccountPage.HOME }
+            BackHandler(enabled = page != AccountPage.Home) { go(AccountPage.Home) }
             PaperTop(height = 14, handle = true)
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .graphicsLayer { alpha = pageAlpha.value }
+                    .then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier),
             ) {
                 when (page) {
-                    AccountPage.HOME -> AccountHome(
+                    AccountPage.Home -> AccountHome(
                         email = user.email,
                         partnerEmail = partnerEmail,
+                        dates = dateRows(ledger, user.uid),
+                        datesProblem = dateSaves.problem,
+                        onDate = openDate,
                         entries = accountEntries(
                             builds = built != null,
                             paired = ledgerLine != null,
@@ -161,13 +218,29 @@ fun AccountAction(
                         ledger = ledgerLine,
                         albumMonth = albumMonth,
                         onClose = { close {} },
-                        onNotices = { page = AccountPage.NOTICES },
+                        onNotices = { go(AccountPage.Notices) },
                         onColors = { colorsOpen = true },
                         onLedger = { ledgerOpen = true },
                         onAlbum = onAlbum?.let { openAlbum -> { close(openAlbum) } },
                         onSignOut = { askingSignOut = true },
                     )
-                    AccountPage.NOTICES -> NoticesPage(sound = sound, onBack = { page = AccountPage.HOME })
+                    AccountPage.Notices -> NoticesPage(sound = sound, onBack = { go(AccountPage.Home) })
+                    // shownPage keeps the date pages for a couple of two, so the ledger is there.
+                    AccountPage.Birthday -> ledger?.let {
+                        BirthdayPage(uid = user.uid, ledger = it, saves = dateSaves, onBack = { go(AccountPage.Home) })
+                    }
+                    is AccountPage.Anniversary -> ledger?.let {
+                        // Its own state per anniversary: the picker reads its date once, as it first shows.
+                        key(pageSaved) {
+                            AnniversaryPage(
+                                opened = page.opened,
+                                ledger = it,
+                                saves = dateSaves,
+                                onRemoved = closeToList,
+                                onBack = { go(AccountPage.Home) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -186,6 +259,13 @@ fun AccountAction(
     }
     if (askingSignOut) {
         SignOutDialog(signOut = signOut, onCancel = { askingSignOut = false })
+    }
+}
+
+/** Takes every touch and lets none through: the sheet while «Quitar»'s close runs. */
+private suspend fun PointerInputScope.swallowTouches() {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
 

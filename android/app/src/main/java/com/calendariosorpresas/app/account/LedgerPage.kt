@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -18,8 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -37,7 +34,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -48,19 +44,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.couple.LEDGER_RULES
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.MAX_ACCOUNT_LENGTH
@@ -71,6 +63,15 @@ import com.calendariosorpresas.app.couple.SettingsStep
 import com.calendariosorpresas.app.couple.formatPesos
 import com.calendariosorpresas.app.couple.saveLedgerSettings
 import com.calendariosorpresas.app.couple.settingsStep
+import com.calendariosorpresas.app.surprises.EditorStatus
+import com.calendariosorpresas.app.surprises.StatusPlacement
+import com.calendariosorpresas.app.ui.ButtonStack
+import com.calendariosorpresas.app.ui.CANCEL_TEXT
+import com.calendariosorpresas.app.ui.PageHeader
+import com.calendariosorpresas.app.ui.PinnedActions
+import com.calendariosorpresas.app.ui.PrimaryButton
+import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.almanac.MarkQueue
 import com.calendariosorpresas.app.ui.almanac.MotionClock
 import com.calendariosorpresas.app.ui.almanac.NotebookCard
@@ -131,66 +132,39 @@ internal fun LedgerPage(uid: String, ledger: Ledger, onBack: () -> Unit) {
     Dialog(onDismissRequest = leave, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val colors = MaterialTheme.colorScheme
         Surface(modifier = Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
+            Column(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
                 ) {
-                    IconButton(onClick = leave, enabled = !saving) {
-                        Icon(painterResource(R.drawable.account_back), contentDescription = BACK_TO_ACCOUNT, modifier = Modifier.size(24.dp))
+                    // While it saves the page can't be left, so the arrow shows as disabled, as it did before F6.
+                    PageHeader(
+                        title = LEDGER_ENTRY,
+                        onBack = leave,
+                        backDescription = BACK_TO_ACCOUNT,
+                        context = ACCOUNT_TITLE,
+                        backEnabled = !saving,
+                    )
+                    RulesCard(Modifier.padding(start = Spacing.Side, top = Spacing.TextToControl, end = Spacing.Side))
+                    XBoxesSection(uid, partnerUid, ledger, Modifier.padding(start = Spacing.Side, top = Spacing.Section, end = Spacing.Side))
+                    AmountLine(ledger.debtAmount, Modifier.padding(start = Spacing.Side, top = Spacing.Section, end = Spacing.Side))
+                    AccountField(
+                        account = account,
+                        onChange = { account = it.take(MAX_ACCOUNT_LENGTH) },
+                        enabled = !saving,
+                        modifier = Modifier.padding(start = Spacing.Side, top = Spacing.Section, end = Spacing.Side),
+                    )
+                    Spacer(Modifier.height(Spacing.Section))
+                }
+                // Pinned at the bottom (F8): the failure directly above the block (F5), «Guardar» on top.
+                PinnedActions {
+                    problem?.let { EditorStatus(it, failed = true, placement = StatusPlacement.ABOVE_ACTIONS) }
+                    ButtonStack {
+                        PrimaryButton(text = "Guardar", onClick = ::save, busy = saving, busyText = "Guardando…")
+                        SecondaryButton(text = CANCEL_TEXT, onClick = onBack, enabled = !saving)
                     }
-                    Text(
-                        text = ACCOUNT_TITLE,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                        color = LocalPalette.current.muted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.size(48.dp))
                 }
-                Text(
-                    text = LEDGER_ENTRY,
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier
-                        .padding(start = 20.dp, top = 4.dp, end = 20.dp)
-                        .semantics { heading() },
-                )
-                RulesCard(Modifier.padding(start = 20.dp, top = 18.dp, end = 20.dp))
-                XBoxesSection(uid, partnerUid, ledger, Modifier.padding(start = 20.dp, top = 24.dp, end = 20.dp))
-                AmountLine(ledger.debtAmount, Modifier.padding(start = 20.dp, top = 20.dp, end = 20.dp))
-                AccountField(
-                    account = account,
-                    onChange = { account = it.take(MAX_ACCOUNT_LENGTH) },
-                    enabled = !saving,
-                    modifier = Modifier.padding(start = 20.dp, top = 24.dp, end = 20.dp),
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(start = 20.dp, top = 22.dp, end = 20.dp),
-                ) {
-                    PlainButton(
-                        "Cancelar",
-                        onClick = onBack,
-                        enabled = !saving,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 52.dp),
-                    )
-                    AlmanacButton(
-                        text = if (saving) "Guardando…" else "Guardar",
-                        onClick = ::save,
-                        enabled = !saving,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                problem?.let { SaveFailed(it) }
-                Spacer(Modifier.height(24.dp))
             }
         }
     }
@@ -268,7 +242,7 @@ private fun XBoxesSection(uid: String, partnerUid: String, ledger: Ledger, modif
         }
         Text(
             text = "A la tercera, se paga",
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp),
+            style = MaterialTheme.typography.bodySmall,
             color = muted,
             modifier = Modifier.padding(top = 10.dp),
         )
@@ -279,7 +253,7 @@ private fun XBoxesSection(uid: String, partnerUid: String, ledger: Ledger, modif
 @Composable
 private fun BoxesOf(who: String, boxes: List<XBox>, queue: MarkQueue, modifier: Modifier) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
-        Text(text = who, style = MaterialTheme.typography.labelLarge.copy(lineHeight = 17.sp))
+        Text(text = who, style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             boxes.forEach { XBoxCell(it, queue) }
         }
@@ -337,7 +311,7 @@ private fun AmountLine(amount: Long?, modifier: Modifier) {
         if (amount == null) {
             Text(
                 text = NO_AMOUNT,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                style = MaterialTheme.typography.bodyMedium,
                 color = muted,
                 modifier = Modifier.padding(top = 16.dp),
             )
@@ -351,7 +325,7 @@ private fun AmountLine(amount: Long?, modifier: Modifier) {
             ) {
                 Text(
                     text = "Monto",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.alignByBaseline(),
                 )
                 BasicText(
@@ -368,7 +342,12 @@ private fun AmountLine(amount: Long?, modifier: Modifier) {
     }
 }
 
-/** The amount on board Cuenta-Monto: Alfa Slab One 30. */
+/**
+ * The amount on board Cuenta-Monto: Alfa Slab One 30. A figure, like the
+ * drawn numbers, so it keeps its own size instead of a type role (UX's call
+ * for K8). It scales with the font in sp and shrinks to fit its line (down to
+ * 18), so at 1.3× it neither clips nor runs past the page.
+ */
 private val AmountStyle = TextStyle(fontFamily = AlfaSlabOne, fontSize = 30.sp, lineHeight = 32.sp)
 
 /**
@@ -387,7 +366,7 @@ private fun AccountField(account: String, onChange: (String) -> Unit, enabled: B
         singleLine = true,
         enabled = enabled,
         shape = RoundedCornerShape(6.dp),
-        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
+        textStyle = MaterialTheme.typography.bodyLarge,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = colors.onBackground,
             unfocusedBorderColor = colors.onBackground,
