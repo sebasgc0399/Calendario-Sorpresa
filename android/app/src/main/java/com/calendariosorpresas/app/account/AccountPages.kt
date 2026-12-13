@@ -36,6 +36,7 @@ import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.auth.SignOut
 import com.calendariosorpresas.app.auth.drawn
 import com.calendariosorpresas.app.auth.signOutLabel
+import com.calendariosorpresas.app.ui.AppSoundsRow
 import com.calendariosorpresas.app.ui.MidnightSound
 import com.calendariosorpresas.app.ui.NOTICES_FOOTNOTE
 import com.calendariosorpresas.app.ui.NOTICES_PROMPT
@@ -223,6 +224,8 @@ internal fun NoticesPage(sound: MidnightSound, onBack: () -> Unit) {
             onChoose = sound::choose,
             modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp),
         )
+        // The app's own sounds (U4.3): also this phone's choice, so the footnote below covers both.
+        AppSoundsRow(Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp))
         Text(
             text = NOTICES_FOOTNOTE,
             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
