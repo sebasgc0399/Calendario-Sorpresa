@@ -694,3 +694,18 @@ brackets. She can change any of them later.
   - **Merged into `feat/ux-app`:** dfa5196 (`feat/ux-sounds`, T8) and 31483cb (`feat/ux-picker`, T4). The seam run is in progress (`scratchpad/ux-seam1/full.log`).
   - **Writer A, T1 then T2 (U1),** is launched on `feat/ux-open` from 573ace3, worktree `D:/Project/calendario-sorpresas-ux-open`. Brief: `scratchpad/ux-a-brief.md`.
   - **Front D's phone pass** didn't run, because the user was using the phone (front D L120). Its checks join this block's single batched pass, which runs only once the user hands the phone over.
+- **L10** (2026-12-12) The parent's three updates.
+  1. **memberEmails is approved and is in 3ca0f7a on `feat/ux-contract`** (77 tests, 0 failures, on the emulator). The entry is REQUIRED:
+     - The create's keys are exactly memberUids, createdBy, createdAt and memberEmails, plus optional birthdays and inviteCode. memberEmails must be `{ <me>: token email }` and nothing else.
+     - The join must add `"memberEmails.<me>": token email`. A join without it is denied (U3.9).
+     - Nobody may change or remove another member's entry, or remove their own.
+     - A settings update may add or rewrite your own entry with the token email. That fills couples stored earlier; the app doesn't need it.
+     - Use FirebaseUser.email.
+
+     Because of this, 7f460f2's create and join would be denied, so the follow-up commit is now required. The verifier was told the contract moved to 3ca0f7a and that this is known and pending.
+  2. **Seed ids.**
+     - `cloud.mjs` now uses `TEST_MONTH = '2026-12'` and `testCalendarId(builderUid) = ${TEST_MONTH}-${builderUid}`. The Storage paths follow through `testPhotoPath`.
+     - The seed writes memberEmails for both members, birthdays --11-03 and --04-07, and anniversaries --07-09 and --12-04.
+     - Checked against the app: `calendarId(month, builderUid) = "$month-$builderUid"` (Occasions.kt:126), and `YearMonth.toString()` gives "2026-12". They match.
+     - The old christmas-2026-test* calendars stay in the cloud as extras until the user's wipe.
+  3. **Front D is merged to main** as a415bea. android/ and functions/ are byte-identical to `feat/almanaque` 723a45c. The 26 phone checks stay in this block's batched pass. Main's worktree is `D:/Project/calendario-sorpresas-main`.
