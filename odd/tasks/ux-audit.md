@@ -255,7 +255,7 @@ So "ready for the phone pass" means:
 | A0 | S1 (F2's picker note) | Merge writer H's T10 (feat/ux-picker-result) first: it changes `account/AccountParts.kt`, which A1 also changes | inline | done | f07c556 |
 | A1 | S1, S6 type scale, S7 | Foundations F1–F10: theme, `ui/AppButtons.kt`, StateBlock, EditorStatus rule, PageHeader, spacing tokens, PaperDialog, dead code; the shared buttons (AlmanacButton, PlainButton, EditorPrimaryButton, EditorOutlinedButton) become thin wrappers over the set | delegated writer (context backstop: the parent's session is long and coordinates the parallel units), worktree `feat/ux-audit-base` | done | d3136b0, e90c708, 304ac82, 19d8953 |
 | A2 | S2–S7 for its files | Pairing, login, account and picker, plus S9 | delegated writer, parallel with A3 and A4 (disjoint surfaces, several minutes each), worktree `feat/ux-audit-pair` | in progress (from 6ad335f) | — |
-| A3 | S2–S7 for its files | Calendar, album, ledger panel, waiting sheet | delegated writer, parallel, worktree `feat/ux-audit-cal` | in progress (from 6ad335f) | — |
+| A3 | S2–S7 for its files | Calendar, album, ledger panel, waiting sheet | delegated writer, parallel, worktree `feat/ux-audit-cal` | done (L8) | 14c7b6f, 085d2e9, 65200ea, 5c12052, merge 8860f13 |
 | A4 | S2–S7 for its files | Day surfaces (surprises/*, ideas) | delegated writer, parallel, worktree `feat/ux-audit-day` | in progress (from 6ad335f) | — |
 | A5 | S1 F10 guard, all | Merge A2–A4, the `TextButton(`/`AlertDialog(` source guard, full suite and assembleDebug once | inline | pending | — |
 | A6 | S0–S8 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | pending | — |
@@ -275,3 +275,11 @@ So "ready for the phone pass" means:
   - **A Primary with busy and enabled = false** shows busy. A disabled Secondary or Destructive gets the outlineVariant line and muted words.
   - **For A2–A4:** `AlmanacButton` callers that pass `enabled = false` while working now show the disabled look until they switch to `busy` (SignOutDialog, LedgerPage). `Actualizando…` (CalendarScreen) is `labelSmall`, now the tracked overline.
 - **L7** (2026-12-13) A1 merged into feat/ux-app as 6ad335f. The only conflict was in this document's log, where A1's entry became L6. The `android/` tree equals A1's head, where the full run gave 1014 tests, 0 failures, and assembleDebug built. A1's judgment calls are accepted: busy callers switch in A2–A4, EditorStatus placement defaults to none, the role remap, and Destructive has no busy of its own. A2, A3 and A4 started together from 6ad335f, in worktrees `audit-pair`, `audit-cal` and `audit-day`.
+- **L8** (2026-12-13) A3 is done in four commits (14c7b6f, 085d2e9, 65200ea, 5c12052) and merged as 8860f13. On its branch the run gave 1028 tests, 0 failures, and assembleDebug built. RED was observed twice: first as compile errors, then as `FAINT_ALPHA` and `TabMinHeight` failing.
+  - **Calls accepted:**
+    - the kept-calendars failure line carries «Reintentar» too, because the listener has stopped by then;
+    - a second failure keeps the calendars on screen;
+    - the debt card's 12 sp line becomes `small` (13).
+  - **Text side effect:** reusing EmptyDay splits the album's «Este día quedó vacío: te costó una X.» into «Este día quedó vacío.» and «Te costó una X.». I'm keeping the split and told the parent, who can object.
+  - **Open with UX:** two 30 sp titles (the waiting sheet and the album month) and three numbers (26 and two at 40). My proposal: the titles go to `title` and the numbers stay as figures.
+  - **Phone checks** are in the pass checklist.
