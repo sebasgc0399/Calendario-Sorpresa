@@ -52,10 +52,15 @@ internal sealed interface AlbumDayShows {
 
 /**
  * A day the midnight job left empty ([CalendarDay.emptyAt]): its sheet, with
- * the X it cost, or the grace month's none; null for any other day, which is read.
+ * the X it cost, or the grace month's none. A day that opened before its
+ * calendar was made ([CalendarDay.beforeCalendar]): its sheet, naming no X.
+ * Null for any other day, which is read.
  */
-internal fun albumEmptyDay(day: CalendarDay): AlbumDayShows.Empty? =
-    day.emptyAt?.let { AlbumDayShows.Empty(EmptyMark(grace = day.grace)) }
+internal fun albumEmptyDay(day: CalendarDay): AlbumDayShows.Empty? = when {
+    day.emptyAt != null -> AlbumDayShows.Empty(EmptyMark(grace = day.grace))
+    day.beforeCalendar -> AlbumDayShows.Empty(mark = null)
+    else -> null
+}
 
 /**
  * A read day: its surprise; a drawn day never filled; or, with nothing stored,

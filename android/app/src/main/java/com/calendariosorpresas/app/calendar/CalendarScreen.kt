@@ -800,7 +800,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             debtBlocksDay(
                                 owesDebt,
                                 seenDayIds?.contains(day.id) == true,
-                                day.emptyAt,
+                                day.leftEmpty,
                                 pastForBuilder = isBuilder && hasPassed(day.unlockAt, now),
                             )
                         }
@@ -957,7 +957,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 calendarTitle = calendar?.title ?: DEFAULT_TITLE,
                 date = day.date,
                 isToday = day.date == dayToday,
-                isEmptyDay = day.emptyAt != null,
+                isEmptyDay = day.leftEmpty,
                 knownType = knownType,
                 numberModifier = flights.flies(DayFlightKey.number(key.calendarId, day.date), fades = outlined),
                 glyphModifier = flights.flies(DayFlightKey.glyph(key.calendarId, day.date)),
@@ -1111,17 +1111,17 @@ private fun rememberMinuteClock(): State<Instant> = produceState(Instant.now()) 
  * for a member who [owesDebt] (answers 26, 45 and 46): only where the builder's
  * editor or roulette, or a surprise the recipient never opened, would show. A
  * day already [seen] opens front B's day view with its conversation (and, for
- * the builder, a voucher's redemption); a day the midnight job left empty
- * ([emptyAt]) opens to say so. A day whose midnight has passed opens for its
- * builder ([pastForBuilder]), read-only or closed: no editor or roulette shows
- * there, and builder tiles are never locked.
+ * the builder, a voucher's redemption); a day [leftEmpty] (by the midnight job,
+ * or by opening before its calendar was made) opens to say so. A day whose
+ * midnight has passed opens for its builder ([pastForBuilder]), read-only or
+ * closed: no editor or roulette shows there, and builder tiles are never locked.
  */
 internal fun debtBlocksDay(
     owesDebt: Boolean,
     seen: Boolean,
-    emptyAt: Instant?,
+    leftEmpty: Boolean,
     pastForBuilder: Boolean = false,
-): Boolean = owesDebt && !seen && emptyAt == null && !pastForBuilder
+): Boolean = owesDebt && !seen && !leftEmpty && !pastForBuilder
 
 /** The seen days the screen loaded, with the calendar they belong to. */
 internal data class SeenDays(val calendarId: String, val ids: Set<String>)
@@ -1157,7 +1157,7 @@ internal fun seenDaysFor(loaded: SeenDays?, calendarId: String?): Set<String>? =
  * only once the [seen] days are in, so no day looks blocked while they load.
  */
 internal fun gridBlocked(owesDebt: Boolean, seen: Set<String>?, day: CalendarDay): Boolean =
-    seen != null && debtBlocksDay(owesDebt, day.id in seen, day.emptyAt)
+    seen != null && debtBlocksDay(owesDebt, day.id in seen, day.leftEmpty)
 
 /** What the countdown's place shows: the [sheet], with the builder's [hint] on it or alone. */
 internal data class InfoContent(val sheet: CountdownSheet?, val hint: String?)
@@ -1488,7 +1488,8 @@ internal fun dayLook(
     val isToday = day.date == today
     val type = fills?.get(day.id)?.type
     return when {
-        day.emptyAt != null -> DayLook(DayTone.MUTED, overlay = if (day.costAnX) DayOverlay.X else null, empty = true)
+        // Left empty by the midnight job, or by opening before its calendar was made: the X only for one it cost.
+        day.leftEmpty -> DayLook(DayTone.MUTED, overlay = if (day.costAnX) DayOverlay.X else null, empty = true)
         isBuilder -> builderLook(
             fill = fills?.get(day.id),
             read = fills != null,
@@ -1603,7 +1604,7 @@ internal fun dayDescription(day: CalendarDay, occasion: String?, locked: Boolean
         "Día ${day.number}",
         occasion,
         if (locked) "cerrado" else null,
-        if (day.emptyAt != null || look.empty) "quedó vacío" else null,
+        if (day.leftEmpty || look.empty) "quedó vacío" else null,
         when (look.fill) {
             FillState.FILLED -> "lleno"
             FillState.DRAWN -> "sorteado"
@@ -1622,7 +1623,7 @@ internal fun dayDescription(day: CalendarDay, occasion: String?, locked: Boolean
  */
 internal fun fillDayIds(loaded: LoadedCalendar, isBuilder: Boolean, now: Instant, opened: Set<String>?): List<String> =
     loaded.days.filter { day ->
-        day.emptyAt == null && (isBuilder || hasPassed(day.unlockAt, now) && opened?.contains(day.id) == true)
+        !day.leftEmpty && (isBuilder || hasPassed(day.unlockAt, now) && opened?.contains(day.id) == true)
     }.map { it.id }
 
 /**

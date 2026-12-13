@@ -66,7 +66,7 @@ private val weekdays = listOf(
 internal fun albumDayDescription(day: CalendarDay, special: String?, locked: Boolean, type: SurpriseType? = null): String {
     val name = listOfNotNull(dayFormat.format(day.date), special, if (locked) "cerrado" else null).joinToString(", ")
     return when {
-        day.emptyAt != null -> "$name: quedó vacío"
+        day.leftEmpty -> "$name: quedó vacío"
         type != null && !locked -> "$name, abierto: ${spokenType(type)}"
         else -> name
     }
@@ -196,7 +196,7 @@ private fun AlbumDayCell(day: CalendarDay, special: SpecialDay?, type: SurpriseT
     val colors = MaterialTheme.colorScheme
     val description = albumDayDescription(day, special?.occasion?.title, locked, type)
     val number = when {
-        day.emptyAt != null || locked -> colors.onSurfaceVariant
+        day.leftEmpty || locked -> colors.onSurfaceVariant
         special != null -> colors.tertiary
         else -> colors.onBackground
     }
@@ -232,7 +232,7 @@ private fun AlbumDayCell(day: CalendarDay, special: SpecialDay?, type: SurpriseT
                 color = number,
                 maxLines = 1,
             )
-            if (day.emptyAt == null) {
+            if (!day.leftEmpty) {
                 val glyph = Modifier.size(12.dp)
                 if (type != null) {
                     Icon(painter = painterResource(type.glyph), contentDescription = null, tint = pencil, modifier = glyph)

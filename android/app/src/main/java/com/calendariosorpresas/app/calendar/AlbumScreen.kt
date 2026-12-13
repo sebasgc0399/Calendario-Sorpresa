@@ -424,7 +424,7 @@ private fun AlbumMonth(
     // The album shows only the type: every day it holds has ended, filled or not.
     val reading by produceState<DayFillReading?>(null, calendar.id, month) {
         val days = month?.days ?: return@produceState
-        value = loadDayFillReading(calendar.id, days.filter { it.emptyAt == null }.map { it.id })
+        value = loadDayFillReading(calendar.id, days.filter { !it.leftEmpty }.map { it.id })
     }
     val types = remember(reading) { reading?.fills?.mapValues { it.value.type }.orEmpty() }
     val openDay = albumOpenDay(month?.days, openDayId)
@@ -593,7 +593,7 @@ private fun DayTitle(day: CalendarDay, special: String?) {
     val number = "${day.number}"
     val text = buildAnnotatedString {
         append(prefix)
-        if (day.emptyAt != null) {
+        if (day.leftEmpty) {
             withStyle(SpanStyle(color = colors.onSurfaceVariant)) { append(number) }
         } else {
             append(number)

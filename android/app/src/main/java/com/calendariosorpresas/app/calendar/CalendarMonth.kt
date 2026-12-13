@@ -45,17 +45,22 @@ fun monthOpenings(month: YearMonth, zone: ZoneId): List<Pair<LocalDate, Instant>
  * [stored]. A day without a day document still shows: it opens, for display
  * only, at local midnight of its date in the calendar's zone. The real lock is
  * the surprise's `unlockAt`, checked by `firestore.rules` with the server clock.
+ * A day that opened by the calendar's [Calendar.createdAt] and that the midnight
+ * job did not mark is [CalendarDay.beforeCalendar].
  */
 fun monthDays(calendar: Calendar, stored: Map<Int, StoredDay>): List<CalendarDay> =
     monthOpenings(calendar.month(), calendar.timeZone).map { (date, opens) ->
         val day = stored[date.dayOfMonth]
+        val unlockAt = day?.unlockAt ?: opens
+        val emptyAt = day?.emptyAt
         CalendarDay(
             id = day?.id ?: dayId(date.dayOfMonth),
             number = date.dayOfMonth,
             date = date,
-            unlockAt = day?.unlockAt ?: opens,
-            emptyAt = day?.emptyAt,
+            unlockAt = unlockAt,
+            emptyAt = emptyAt,
             grace = day?.grace ?: false,
+            beforeCalendar = emptyAt == null && calendar.createdAt?.let { !unlockAt.isAfter(it) } == true,
         )
     }
 

@@ -164,6 +164,7 @@ internal fun DayScreen(
                                 contentSlot = contentSlot,
                                 onBackToCalendar = onBack,
                                 stateHeight = stateHeight.coerceAtLeast(0.dp),
+                                leftEmpty = isEmptyDay,
                             ) {
                                 openedType = it
                                 recipientRead = true
