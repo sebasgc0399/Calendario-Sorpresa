@@ -10,12 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -27,28 +24,54 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.DatePage
 import com.calendariosorpresas.app.auth.drawn
-import com.calendariosorpresas.app.ui.almanac.PencilAsset
-import com.calendariosorpresas.app.ui.almanac.PencilPen
-import com.calendariosorpresas.app.ui.almanac.rememberPencilPaths
+import com.calendariosorpresas.app.ui.picker.MonthDayPicker
+import com.calendariosorpresas.app.ui.picker.PickerMode
+import com.calendariosorpresas.app.ui.picker.formatPickerDate
+import com.calendariosorpresas.app.ui.picker.parsePickerDate
 import java.time.MonthDay
 
+/** The page's face under its band and torn edge, as [DatePage] draws it on P5. */
+private val FaceHeight = 150.dp
+
+/** The number's size on P5's pages (board Entrar-Espera: Alfa Slab One 78). */
+private val NumberSize = 78.dp
+
 /**
- * The two birthday pages over the waiting and invitation screens (boards
- * Entrar-Espera and Entrar-Invitacion), [pages] as [pairingPages] orders them.
- * While [partnerJoined] is false the second one is still a dashed outline; a
- * page whose birthday is unknown is a dashed outline with no date.
- * A drawing only: the title under it says who is invited.
+ * Where [DatePage] prints its caps and number inside the face: AlmanacSheet's
+ * content padding (18 at the sides, 8 over, 14 under), so the ink drawn over
+ * the paper sits exactly where the paper would print it.
+ */
+private val InkSide = 18.dp
+private val InkBottom = 14.dp
+private val InkHeight = FaceHeight - 8.dp - InkBottom
+
+/** The dashed outline: 2 dp, `rgba(106, 91, 94, 0.55)`, radius 3. */
+private const val OUTLINE_ALPHA = 0.55f
+
+/** The waiting caps' and outlined number's ink on the dashed sheet. */
+private const val WAITING_CAPS_ALPHA = 0.7f
+private const val WAITING_NUMBER_ALPHA = 0.6f
+
+/** The joiner's sheet's opacity while it is still a dashed outline. */
+private const val WAITING_SHEET_ALPHA = 0.85f
+
+/**
+ * The two birthday pages of P5 (board Entrar-Espera, emparejar SPEC), [pages]
+ * as [pairingPages] orders them on both phones: the inviter's solid on the
+ * left, tilted −2°, and the joiner's on the right, tilted +2°, a dashed
+ * outline becoming paper as [paper] goes from 0 to 1 (J2) and taking its ink
+ * as [ink] does (J3). A page whose birthday is unknown stays a dashed outline
+ * with no date. A drawing only: the words under it say the couple is together.
  */
 @Composable
-internal fun PairingPages(pages: List<MonthDay?>, partnerJoined: Boolean, modifier: Modifier = Modifier) {
+internal fun PairingPages(pages: List<MonthDay?>, paper: Float, ink: Float, modifier: Modifier = Modifier) {
     if (pages.size < 2) return
     val (first, second) = pages
     Box(
@@ -67,19 +90,13 @@ internal fun PairingPages(pages: List<MonthDay?>, partnerJoined: Boolean, modifi
             if (first != null) {
                 PairPage(first, Modifier.weight(1f).rotate(-2f))
             } else {
-                BlankPage(null, Modifier.weight(1f).fillMaxHeight().rotate(-2f).alpha(0.85f))
+                BlankPage(Modifier.weight(1f).fillMaxHeight().rotate(-2f).alpha(WAITING_SHEET_ALPHA))
             }
-            if (partnerJoined && second != null) {
-                PairPage(second, Modifier.weight(1f).rotate(2f))
+            val right = Modifier.weight(1f).fillMaxHeight().rotate(2f)
+            if (second != null) {
+                PartnerSheet(second, paper.coerceIn(0f, 1f), ink.coerceIn(0f, 1f), right)
             } else {
-                BlankPage(
-                    second,
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .rotate(2f)
-                        .alpha(0.85f),
-                )
+                BlankPage(right.alpha(WAITING_SHEET_ALPHA))
             }
         }
     }
@@ -90,25 +107,80 @@ private fun PairPage(day: MonthDay, modifier: Modifier) {
     DatePage(
         month = pageMonth(day),
         number = day.dayOfMonth.toString(),
-        sheetHeight = 150.dp,
-        numberSize = 78.dp,
+        sheetHeight = FaceHeight,
+        numberSize = NumberSize,
         numberColor = MaterialTheme.colorScheme.primary,
         modifier = modifier,
     )
 }
 
-/** The partner's page before they join: a dashed outline with the number outlined, or empty with no [day]. */
+/**
+ * The joiner's sheet (emparejar SPEC, J2 and J3): the paper (band, rings,
+ * torn edge, face and shadow) comes in as the dashed outline leaves and the
+ * sheet goes from 0.85 to 1 opaque, over [paper]; the caps darken and the
+ * outlined number fills, in place, over [ink]. At 1 and 1 it is drawn as the
+ * inviter's sheet is.
+ */
 @Composable
-private fun BlankPage(day: MonthDay?, modifier: Modifier) {
+private fun PartnerSheet(day: MonthDay, paper: Float, ink: Float, modifier: Modifier) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val solid = MaterialTheme.colorScheme.primary
     val outline = with(LocalDensity.current) { 1.5.dp.toPx() }
-    Column(
-        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.drawBehind {
+    Box(modifier.graphicsLayer { alpha = WAITING_SHEET_ALPHA + (1f - WAITING_SHEET_ALPHA) * paper }) {
+        // The paper alone, its ink drawn over it below.
+        DatePage(
+            month = pageMonth(day),
+            number = day.dayOfMonth.toString(),
+            sheetHeight = FaceHeight,
+            numberSize = NumberSize,
+            numberColor = Color.Transparent,
+            monthColor = Color.Transparent,
+            modifier = Modifier.graphicsLayer { alpha = paper },
+        )
+        DashedOutline(Modifier.matchParentSize().graphicsLayer { alpha = 1f - paper })
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = InkSide, end = InkSide, bottom = InkBottom)
+                .fillMaxWidth()
+                .height(InkHeight),
+        ) {
+            Text(
+                text = pageMonth(day),
+                style = MaterialTheme.typography.labelSmall.drawn(10.dp, letterSpacing = 2.5.dp),
+                color = lerp(muted.copy(alpha = WAITING_CAPS_ALPHA), muted, ink),
+            )
+            Box(contentAlignment = Alignment.Center) {
+                val number = day.dayOfMonth.toString()
+                val style = MaterialTheme.typography.displayLarge.drawn(NumberSize)
+                Text(
+                    text = number,
+                    style = style.copy(drawStyle = Stroke(width = outline)),
+                    color = muted.copy(alpha = WAITING_NUMBER_ALPHA * (1f - ink)),
+                )
+                Text(text = number, style = style, color = solid.copy(alpha = ink))
+            }
+        }
+    }
+}
+
+/** A page whose birthday is not known: the dashed outline alone. */
+@Composable
+private fun BlankPage(modifier: Modifier) {
+    DashedOutline(modifier)
+}
+
+/** The waiting sheet's dashed outline, over its whole box. */
+@Composable
+private fun DashedOutline(modifier: Modifier) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        modifier.drawBehind {
             val stroke = 2.dp.toPx()
             drawRoundRect(
-                color = muted.copy(alpha = 0.55f),
+                color = muted.copy(alpha = OUTLINE_ALPHA),
                 topLeft = Offset(stroke / 2, stroke / 2),
                 size = Size(size.width - stroke, size.height - stroke),
                 cornerRadius = CornerRadius(3.dp.toPx()),
@@ -118,82 +190,23 @@ private fun BlankPage(day: MonthDay?, modifier: Modifier) {
                 ),
             )
         },
-    ) {
-        if (day != null) {
-            Text(
-                text = pageMonth(day),
-                style = MaterialTheme.typography.labelSmall.drawn(10.dp, letterSpacing = 2.5.dp),
-                color = muted.copy(alpha = 0.7f),
-            )
-            Text(
-                text = day.dayOfMonth.toString(),
-                style = MaterialTheme.typography.displayLarge.drawn(78.dp).copy(drawStyle = Stroke(width = outline)),
-                color = muted.copy(alpha = 0.6f),
-            )
-        }
-    }
+    )
 }
 
 /**
- * The inviter's birthday, one page per option (board Entrar-Invitar): a radio
- * group whose options read as their caption ("7 de abril"); the chosen page's
- * number is circled in pencil.
+ * The user's own birthday on P1 and P4 (U2.4, A1 and A16: inline, under the
+ * screen's question line): the month-day picker in its birthday mode, on its
+ * result when [birthday] is already chosen. [onChosen] gets the choice at the
+ * circle's close (D1's end, with CONFIRM), when the screen's button enables.
  */
 @Composable
-internal fun BirthdayChoice(
-    birthdays: List<MonthDay>,
-    selected: MonthDay?,
-    onSelect: (MonthDay) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .selectableGroup(),
-    ) {
-        birthdays.forEachIndexed { index, option ->
-            val chosen = option == selected
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .weight(1f)
-                    .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(option) }),
-            ) {
-                DatePage(
-                    month = pageMonth(option),
-                    number = option.dayOfMonth.toString(),
-                    sheetHeight = 104.dp,
-                    numberSize = 58.dp,
-                    numberColor = if (chosen) colors.primary else colors.onSurfaceVariant,
-                    gap = 2.dp,
-                    numberModifier = if (chosen) Modifier.pencilCircle(colors.primary) else Modifier,
-                    modifier = Modifier.rotate(if (index % 2 == 0) -1.5f else 1.5f),
-                )
-                Text(
-                    text = birthdayLabel(option),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (chosen) colors.onSurface else colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
- * The board's pencil ring, 92 by 78 around the number: the kit's circle, the
- * same mark as today's circle in the grid, drawn whole (no motion spec here).
- */
-@Composable
-private fun Modifier.pencilCircle(color: Color): Modifier {
-    val paths = rememberPencilPaths(PencilAsset.TODAY_CIRCLE)
-    val pen = remember { PencilPen() }
-    return drawBehind {
-        val dx = (size.width - 92.dp.toPx()) / 2
-        val dy = (size.height - 78.dp.toPx()) / 2
-        inset(dx, dy, dx, dy) { pen.draw(this, paths, color, alpha = 0.92f) { 1f } }
-    }
+internal fun BirthdayPicker(birthday: MonthDay?, onChosen: (MonthDay) -> Unit) {
+    MonthDayPicker(
+        value = birthday?.let(::formatPickerDate),
+        mode = PickerMode.BIRTHDAY,
+        startOnResult = birthday != null,
+        onChosen = { text -> parsePickerDate(text)?.let(onChosen) },
+        // Only an anniversary's result has «Quitar».
+        onRemoved = {},
+    )
 }
