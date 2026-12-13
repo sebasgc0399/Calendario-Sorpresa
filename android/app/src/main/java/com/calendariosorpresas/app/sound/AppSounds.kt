@@ -11,8 +11,9 @@ import com.calendariosorpresas.app.notifications.appSoundsOn
 
 /**
  * The app's five sounds (U4), mono OGG files with their gains baked in, so
- * all of them play at volume 1.0. The reveal and the pairing load with the
- * rest but play nowhere yet: they wait for U1's open and U3's pairing (T9).
+ * all of them play at volume 1.0: the roulette's tick and result, the
+ * ritual's tear, the reveal with a day's first open, and the pairing chime at
+ * P5's landing (U4.4).
  */
 enum class AppSound(@RawRes val res: Int) {
     ROULETTE_TICK(R.raw.sound_roulette_tick),

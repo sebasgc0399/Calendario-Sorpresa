@@ -64,7 +64,8 @@ class DailyRitual(val runs: Boolean, val tear: Tear?) {
      * Plays [plan] from t = 0 on [clock]; today's circle draws from
      * [circleStart] in the pencil queue. [onTear] sounds the tear as the fall
      * starts, at the lift's end (U4.4), unless a touch already ended the
-     * ritual; with "Quitar animaciones" that is the cut to the new number.
+     * ritual. With "Quitar animaciones" the ritual doesn't play: the page
+     * sounds the tear at the cut to the new number instead ([tearsAtCut]).
      */
     suspend fun play(
         clock: MotionClock,

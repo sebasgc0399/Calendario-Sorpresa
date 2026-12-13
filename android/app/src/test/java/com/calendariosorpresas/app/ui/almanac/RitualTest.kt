@@ -118,6 +118,19 @@ class RitualTest {
     }
 
     @Test
+    fun `without animations the day's first page sounds the tear at the cut, once a day, only when the sheet tears`() {
+        val today = LocalDate.of(2026, 12, 13)
+        assertTrue(tearsAtCut(animate = false, lastRitual = today.minusDays(1), today = today, tears = true))
+        assertTrue(tearsAtCut(animate = false, lastRitual = null, today = today, tears = true))
+        // Already today's: silent.
+        assertFalse(tearsAtCut(animate = false, lastRitual = today, today = today, tears = true))
+        // No countdown sheet to tear: silent.
+        assertFalse(tearsAtCut(animate = false, lastRitual = null, today = today, tears = false))
+        // With animations the ritual sounds its own tear at the lift's end.
+        assertFalse(tearsAtCut(animate = true, lastRitual = null, today = today, tears = true))
+    }
+
+    @Test
     fun `the torn edge stays within its depths, even teeth deeper than odd ones`() {
         tearFor(LocalDate.of(2027, 2, 3)).edge.forEachIndexed { i, (_, depth) ->
             val range = if (i % 2 == 0) 0.6f * 4.5f..4.5f else 0.15f * 4.5f..0.5f * 4.5f

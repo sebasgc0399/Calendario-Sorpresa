@@ -148,6 +148,7 @@ import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
 import com.calendariosorpresas.app.ui.almanac.ritualPlan
 import com.calendariosorpresas.app.ui.almanac.ritualRuns
 import com.calendariosorpresas.app.ui.almanac.tearFor
+import com.calendariosorpresas.app.ui.almanac.tearsAtCut
 import com.calendariosorpresas.app.ui.almanac.tornCount
 import com.calendariosorpresas.app.ui.almanac.xWaiting
 import com.calendariosorpresas.app.ui.rememberPaletteChoice
@@ -503,10 +504,12 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         debtSlots?.filterNotNull()?.forEach { add(it to marks.ink(it)) }
         circleMark?.let { add(it to ritual.circle) }
     }
+    val currentRitual by rememberUpdatedState(ritual)
     val motion = rememberUpdatedState(
         MotionInputs(
             ready = motionReady(
                 hasCalendar = current != null && !albumShown,
+                pairingHeld = holdsPairing,
                 // A provisional debt is not an answer yet: the page waits for the server's.
                 ledgerAnswered = ledgerWatch.answered && !provisionalDebt,
                 owesDebt = owesDebt,
@@ -532,6 +535,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         val clock = MotionClock.start()
         val start = motion.value
         val day = today ?: return@LaunchedEffect
+        // Without animations there is no ritual, yet its tear sounds at the cut to the new number (U4.6).
+        if (tearsAtCut(animatorsEnabled(), ritualSeen.lastRitual(user.uid), day, start.tear)) AppSounds.play(AppSound.TEAR)
         ritualSeen.markRitual(user.uid, day)
         val shownId = calendarId ?: return@LaunchedEffect
         start.sheetCount?.let { ritualSeen.saveCount(user.uid, shownId, it) }
@@ -542,10 +547,12 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         launch {
             snapshotFlow { motion.value.debtCard to motion.value.debtSince }.collect { (card, since) -> keeper.keep(card, since) }
         }
-        val playsRitual = ritual.runs && !ritual.started
+        // The ritual as of t = 0: P5's hold rebuilds it once the calendar shows.
+        val dayRitual = currentRitual
+        val playsRitual = dayRitual.runs && !dayRitual.started
         val plan = ritualPlan(playsRitual, start.tear, start.todayRow, todayUnlocks = start.circleId != null)
         val slots = marks.play(effect, clock, start.marks, plan.queueStart)
-        if (playsRitual) launch { ritual.play(clock, plan, start.circleId?.let(slots::get)) }
+        if (playsRitual) launch { dayRitual.play(clock, plan, start.circleId?.let(slots::get)) }
         snapshotFlow { motion.value.marks }.collect { later ->
             marks.play(effect, clock, later, clock.now() + PENCIL_READ_MS)
         }
@@ -643,15 +650,17 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                     .then(if (showsCalendar) Modifier.verticalScroll(page) else Modifier)
                     .padding(horizontal = 20.dp),
             ) {
-                Header(title = current?.calendar?.title ?: DEFAULT_TITLE) {
+                // Under P5's hold the header is pairing's, as with no calendar: no title, no album.
+                val headerCalendar = current?.calendar?.takeUnless { holdsPairing }
+                Header(title = headerCalendar?.title ?: DEFAULT_TITLE) {
                     AccountAction(
                         user = user,
                         ledger = ledger,
                         built = built,
                         colorChoice = colorChoice,
                         // The album's entry names the shown month while it runs; once kept, it opens.
-                        albumMonth = current?.calendar?.takeUnless { it.isMonthOver(now) }?.month(),
-                        onAlbum = if (album.isNotEmpty()) ({ albumOpen = true }) else null,
+                        albumMonth = headerCalendar?.takeUnless { it.isMonthOver(now) }?.month(),
+                        onAlbum = if (album.isNotEmpty() && !holdsPairing) ({ albumOpen = true }) else null,
                     )
                 }
                 if ((state as? ScreenState.Ready)?.provisional == true) UpdatingHint()
@@ -1232,7 +1241,9 @@ internal fun debtMonths(building: List<Calendar>, since: Instant?): List<Calenda
 /**
  * Whether the page's motion may start (t = 0): with a calendar on screen, once
  * the ledger has answered and, while the person owes, their seen days and the
- * debt card's dates are in; or once the page has [waited] for them.
+ * debt card's dates are in; or once the page has [waited] for them. Never
+ * while P5 holds the pairing screen over the calendars ([pairingHeld]): the
+ * page isn't seen, so today's ritual waits for it.
  */
 internal fun motionReady(
     hasCalendar: Boolean,
@@ -1241,7 +1252,8 @@ internal fun motionReady(
     seenKnown: Boolean,
     debtDatesKnown: Boolean,
     waited: Boolean,
-): Boolean = hasCalendar && (waited || ledgerAnswered && (!owesDebt || seenKnown && debtDatesKnown))
+    pairingHeld: Boolean = false,
+): Boolean = hasCalendar && !pairingHeld && (waited || ledgerAnswered && (!owesDebt || seenKnown && debtDatesKnown))
 
 /**
  * Today's day when the ritual unlocks it on [loaded]'s grid at [now]: it shows

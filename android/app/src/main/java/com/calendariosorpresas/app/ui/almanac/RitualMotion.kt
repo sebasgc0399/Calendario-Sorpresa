@@ -59,6 +59,15 @@ val FillEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 fun ritualRuns(lastRitual: LocalDate?, today: LocalDate): Boolean = lastRitual != today
 
 /**
+ * Whether the day's first page sounds the tear at once, at the cut to the new
+ * number (U4.6): without animations ([animate] false) the ritual doesn't play,
+ * yet its tear still sounds, once a day, when the countdown's sheet [tears].
+ * With animations the ritual sounds its own tear at the lift's end.
+ */
+fun tearsAtCut(animate: Boolean, lastRitual: LocalDate?, today: LocalDate, tears: Boolean): Boolean =
+    !animate && tears && ritualRuns(lastRitual, today)
+
+/**
  * The count on the sheet that tears off: the last one the person saw, even
  * days ago ("Una sola hoja aunque haya varios días sin abrir", decision 2), so
  * the pad jumps to [today]'s; yesterday's when none was seen ahead of today.

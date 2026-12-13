@@ -30,8 +30,9 @@ internal fun setMidnightSound(preferences: SharedPreferences, on: Boolean) {
 }
 
 /**
- * Whether the app's own sounds play on this phone: the roulette's tick, the
- * tear and the result (U4.3, answer 77 A: on by default, with a switch).
+ * Whether the app's own sounds play on this phone: the roulette's tick and
+ * result, the tear, the reveal and the pairing chime (U4.3, answer 77 A: on by
+ * default, with a switch).
  */
 fun appSoundsOn(context: Context): Boolean = appSoundsOn(settings(context))
 
