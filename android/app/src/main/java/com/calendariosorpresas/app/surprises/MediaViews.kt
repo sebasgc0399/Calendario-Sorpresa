@@ -1556,7 +1556,7 @@ private fun DrawScope.drawSprockets(color: Color) {
     }
 }
 
-/** What a media line shows beside its text (boards Abrir-Video, Abrir-Fotos): working, done or a problem. */
+/** What a status line shows beside its text (boards Abrir-Video, Abrir-Fotos; [EditorStatus]): working, done or a problem. */
 internal enum class StatusMark { Working, Done, Problem }
 
 /**

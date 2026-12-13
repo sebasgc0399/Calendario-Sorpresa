@@ -108,9 +108,21 @@ internal fun statusGapBelow(placement: StatusPlacement?): Dp =
     if (placement == StatusPlacement.ABOVE_ACTIONS) Spacing.ControlToStatus else 0.dp
 
 /**
+ * The mark before an [EditorStatus]: the check only for a finished success,
+ * the circled «!» for a failure, and none while [waiting] (a line such as
+ * «Esperando…» is not a success yet).
+ */
+internal fun editorStatusMark(failed: Boolean, waiting: Boolean): StatusMark? = when {
+    failed -> StatusMark.Problem
+    waiting -> null
+    else -> StatusMark.Done
+}
+
+/**
  * The status line, the only one for an inline status or failure (F5): the
  * pencil check before what went well, the circled «!» before a failure, in
- * the error color. With a [placement] it brings its own gap (8 dp,
+ * the error color; a line still [waiting] has no mark and is muted
+ * ([editorStatusMark]). With a [placement] it brings its own gap (8 dp,
  * [Spacing.ControlToStatus]): put it right after its control in a column
  * that adds no gap of its own, or first in the pinned action block. Without
  * one it brings none, and its column spaces it, as before F5. [announce]
@@ -123,8 +135,10 @@ internal fun EditorStatus(
     modifier: Modifier = Modifier,
     announce: Boolean = true,
     placement: StatusPlacement? = null,
+    waiting: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val mark = editorStatusMark(failed, waiting)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -134,13 +148,23 @@ internal fun EditorStatus(
                 if (announce) liveRegion = LiveRegionMode.Polite
             },
     ) {
-        Icon(
-            painter = painterResource(if (failed) R.drawable.armar_alert else R.drawable.armar_check),
-            contentDescription = null,
-            tint = if (failed) scheme.error else scheme.primary,
-            modifier = Modifier.size(22.dp),
+        if (mark != null) {
+            Icon(
+                painter = painterResource(if (mark == StatusMark.Problem) R.drawable.armar_alert else R.drawable.armar_check),
+                contentDescription = null,
+                tint = if (mark == StatusMark.Problem) scheme.error else scheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = when (mark) {
+                StatusMark.Problem -> scheme.error
+                null -> scheme.onSurfaceVariant
+                else -> scheme.onSurface
+            },
         )
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = if (failed) scheme.error else scheme.onSurface)
     }
 }
 

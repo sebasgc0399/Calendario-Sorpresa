@@ -69,7 +69,9 @@ private const val SKELETON_ALPHA = 0.12f
  * still works (text 95); with no code that works, «Crear otra invitación»
  * on top, the old code ([coupleCode]) struck through; after a failed write,
  * its state block and «Reintentar» ([onRetry]). While a code is written the
- * sheet is a skeleton and the Primary says «Invitando…».
+ * sheet is a skeleton and the Primary says «Invitando…». «Tengo una
+ * invitación» ([onHaveInvitation]) is a compact Secondary in the content,
+ * centred 24 dp under the status line, in every state.
  */
 @Composable
 internal fun InvitationPage(
@@ -156,15 +158,27 @@ internal fun InvitationPage(
             )
             null -> Unit
         }
-        // The status line under the sheet (F5): waiting, or the code that no longer works.
+        // The status line under the sheet (F5): waiting, plain and muted, or the code that no longer works.
         invitationLine(state)?.takeUnless { state is InvitationState.Failed }?.let { line ->
+            val waits = invitationLineWaits(state)
             EditorStatus(
                 text = line,
-                failed = state !is InvitationState.Ready,
+                failed = !waits,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
                 placement = StatusPlacement.UNDER_CONTROL,
+                waiting = waits,
             )
         }
+        // «Tengo una invitación» is not pinned: a compact Secondary, centred 24 dp under the line (UX answer 1).
+        SecondaryButton(
+            text = invitationButtonText(InvitationButton.HAVE_INVITATION),
+            onClick = { run(InvitationButton.HAVE_INVITATION) },
+            enabled = invitationButtonEnabled(InvitationButton.HAVE_INVITATION, state),
+            compact = true,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(top = Spacing.Section),
+        )
     }
 }
 

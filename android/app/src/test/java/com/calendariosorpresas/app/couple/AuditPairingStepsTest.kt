@@ -76,13 +76,21 @@ class AuditPairingStepsTest {
     }
 
     @Test
-    fun `«Tengo una invitación» stays on P2, a Secondary under the others, in every state`() {
+    fun `«Tengo una invitación» leaves the pinned block in every state, for the content under the waiting line`() {
         listOf(ready, InvitationState.Expired, InvitationState.Failed(InvitationRequest.CREATE), InvitationState.Creating).forEach {
             val actions = invitationActions(it)
-            assertEquals(InvitationButton.HAVE_INVITATION, actions.secondaries.last())
+            assertFalse(InvitationButton.HAVE_INVITATION in listOf(actions.primary) + actions.secondaries)
             assertTrue(invitationButtonEnabled(InvitationButton.HAVE_INVITATION, it))
         }
+        assertEquals(listOf(InvitationButton.COPY, InvitationButton.RENEW), invitationActions(ready).secondaries)
+        assertEquals(emptyList<InvitationButton>(), invitationActions(InvitationState.Expired).secondaries)
         assertEquals("Tengo una invitación", invitationButtonText(InvitationButton.HAVE_INVITATION))
+    }
+
+    @Test
+    fun `only the line of a code that still works is a waiting line, with no mark`() {
+        assertTrue(invitationLineWaits(ready))
+        assertFalse(invitationLineWaits(InvitationState.Expired))
     }
 
     @Test

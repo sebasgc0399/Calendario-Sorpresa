@@ -116,21 +116,25 @@ internal data class InvitationActions(
 )
 
 /**
- * P2's buttons in [state] (S3): with a code, or while one is written (busy),
- * «Compartir enlace» on top, then «Copiar código» and «Crear otra
+ * P2's pinned buttons in [state] (S3): with a code, or while one is written
+ * (busy), «Compartir enlace» on top, then «Copiar código» and «Crear otra
  * invitación»; once it no longer works, «Crear otra invitación» on top with
  * no share and no copy; after a failed write, «Reintentar». «Tengo una
- * invitación» is always the last Secondary.
+ * invitación» is never pinned: it is a compact Secondary in the content,
+ * under the status line (UX answer 1).
  */
 internal fun invitationActions(state: InvitationState): InvitationActions {
-    val code = listOf(InvitationButton.COPY, InvitationButton.RENEW, InvitationButton.HAVE_INVITATION)
+    val code = listOf(InvitationButton.COPY, InvitationButton.RENEW)
     return when (state) {
         is InvitationState.Ready, InvitationState.Joined -> InvitationActions(InvitationButton.SHARE, code)
         InvitationState.Creating -> InvitationActions(InvitationButton.SHARE, code, busy = true)
-        InvitationState.Expired -> InvitationActions(InvitationButton.RENEW, listOf(InvitationButton.HAVE_INVITATION))
-        is InvitationState.Failed -> InvitationActions(InvitationButton.RETRY, listOf(InvitationButton.HAVE_INVITATION))
+        InvitationState.Expired -> InvitationActions(InvitationButton.RENEW, emptyList())
+        is InvitationState.Failed -> InvitationActions(InvitationButton.RETRY, emptyList())
     }
 }
+
+/** Whether P2's status line in [state] is still waiting (a code that works): no mark, muted (UX answer 3). */
+internal fun invitationLineWaits(state: InvitationState): Boolean = state is InvitationState.Ready
 
 /** Whether [button] takes a tap in [state]: share and copy need a code that works, a new code a settled one. */
 internal fun invitationButtonEnabled(button: InvitationButton, state: InvitationState): Boolean = when (button) {

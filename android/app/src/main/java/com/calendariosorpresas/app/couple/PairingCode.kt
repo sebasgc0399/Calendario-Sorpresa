@@ -105,8 +105,9 @@ internal fun CodePage(
         ) {
             OutlinedTextField(
                 state = field,
-                // While it checks, the code stays as typed and takes nothing (text 92).
-                enabled = !codeChecks(state),
+                // While it checks, the code stays as typed and takes nothing (text 92): read-only, not
+                // disabled, so it keeps its focus and its look (UX answer 2).
+                readOnly = codeChecks(state),
                 lineLimits = TextFieldLineLimits.SingleLine,
                 label = { Text(CODE_LABEL) },
                 textStyle = MaterialTheme.typography.headlineSmall,
