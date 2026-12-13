@@ -590,4 +590,15 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - «Abrir la sorpresa» still slides the sheet away before the day opens (D2 replaces this).
   - `gentle-ai review assess` (base 4b98900, committed only, escalated with item 4): `high`. RDD is off, so the independent verifier runs (`scratchpad/d1-verify-brief.md`).
   - Risk: item 3 (`pageCovered` is shared with the pencil queue; `WaitingSurpriseWindow` was replaced); item 4 (the drag's position updates against the release's settle); item 6.
-  - From the parent: the media seed is committed as 7237c44 on `test/seed-media` (main repo, not pushed). `check:lock` 114 PASS / 0 FAIL / 8 SKIP; the probes that fit only a message or a non-photo day are SKIP while day 13 is next.
+  - From the parent: the media seed is committed as 7237c44 on `test/seed-media` (main repo, not pushed).
+- **L103** (2026-12-12) The judge on C2's two departures (L49's rule, verdicts the user confirmed in L97):
+  - **Q1 (a), medium-high confidence, flag for the user:** a swipe cancelled during the open's flight ends on the day, which is O6 ("the transition ends on the day", spec :109). So the first open confirms there.
+    - :351-352 is about a back that closes the day before it lands.
+    - (b) would leave a day the person has read with no flag, and a later reopen would buzz against :351.
+    - The haptics ban at :225/:392 covers B0–B5x; this `CONFIRM` is O6's, after B5x has ended.
+    - The code already does this: `comeBack` → `driveStage` → `landingConfirms` → `markOpened`.
+    - For the user on the phone: the `CONFIRM` comes about 225 ms after the lift that cancelled, so it may read as feedback for the cancel.
+  - **Q2 accept, medium confidence:** in the race of a swipe during the open's flight, the page fades in over the arrow's 210 ms instead of B4's "no enter animation".
+    - The spec doesn't show this race (:657). During the drag the fade follows the finger (p 0.12–0.40, DEC), while the day still covers about 90 % of the page.
+    - A fix would move the page's fade out of `AnimatedContent` on the path the arrow and the open share (items 3 and 6) for a window of about 400 ms.
+    - Condition: logged here as a known departure from B4, limited to that race, and added to the phone check. `check:lock` 114 PASS / 0 FAIL / 8 SKIP; the probes that fit only a message or a non-photo day are SKIP while day 13 is next.
