@@ -2,7 +2,9 @@ package com.calendariosorpresas.app.surprises
 
 import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The builder's photo grid (board Armar-Fotos): its columns, what each slot shows and the upload slot's words. */
@@ -51,6 +53,15 @@ class PhotoThumbnailsTest {
         assertEquals(photos(15), thumbnailSlots(photos = 15, uploading = false, columns = 4, max = 15))
         // No slot for an upload past the limit.
         assertEquals(photos(15), thumbnailSlots(photos = 15, uploading = true, columns = 4, max = 15))
+    }
+
+    @Test
+    fun anEmptyGridIsNoListToTalkBack() {
+        // With nothing in it, only the dashed slots, which are drawing: no named list to stop on.
+        assertFalse(thumbnailListNamed(items = 0))
+        // A photo, or the upload speaking in its slot, makes it the board's named list.
+        assertTrue(thumbnailListNamed(items = 1))
+        assertTrue(thumbnailListNamed(items = 15))
     }
 
     @Test
