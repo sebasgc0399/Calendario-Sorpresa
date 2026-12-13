@@ -564,3 +564,30 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - Phone checks listed by the writer; the swipe's progress needs no manifest flag on targetSdk 36 (the album depends on the same).
   - `gentle-ai review assess` (base 4b98900, committed only, escalated with item 4): `high`, `review_due` true. RDD is off globally, so no native review starts. The independent verifier runs on the whole feature (`scratchpad/c2-verify-brief.md`).
   - Risk: item 4 (the seek, the cancel's return and the host's moves share one transition lock); item 6 (motion untested).
+- **L102** (2026-12-12) D1, the waiting sheet in the calendar's window (worktree c). Three commits by explicit path (5 files, +717/−93, inside its surfaces):
+  - 6c68dfc `feat(app): show the waiting sheet in the calendar's window`:
+    - The sheet draws in `DayDestination`'s `sheet` slot; `WaitingSurpriseWindow` and its `ModalBottomSheet` are gone.
+    - The scrim (ink at 0.52), the torn top (`AlmanacSheet.kt` `TornTop`), and the pad at rest (weekday caps, the 72 dp number, the glyph on the red sheet, the fold).
+    - «Abrir la sorpresa» and «Más tarde». Dismissed by «Más tarde», a scrim tap or back.
+    - The pane title «¡Tienes una sorpresa!»; the grid hidden from TalkBack while the sheet is due.
+    - The sheet rises only after `ritual.ended` and while no day covers the page. `pageCovered` counts it once due (`CalendarScreen.kt:816`).
+    - The seen logic and the per-calendar dismissal are reused unchanged.
+  - 3ddeb11 `feat(app): drag the waiting sheet away`: the drag goes through the content's scroll, as in Material 3. Past 56 dp the scrim clears, with the threshold haptics. On release, a fling faster than 125 dp/s goes its own way; slower, the sheet closes past 56 dp and settles back otherwise. A drag that closes counts as «Más tarde».
+  - 6514398 `feat(app): show the sheet's surprise type in the day it opens`: `sheetDayType`.
+  - Motion, static until D2:
+    - Entry: the page alone for 350 ms (`scaledDelay`), then the sheet on `spring(0.9, 700)` and the scrim on `spring(1, 1600)` (the sorpresa SPEC's Material 3 springs).
+    - Exit: `spring(1, 3800)`; after a drag, `spring(0.9, 700)` from the finger's speed.
+    - «Quitar animaciones» cuts.
+  - All three texts are on board Abrir-Aviso. RED observed per commit (36, 15 and 6 unresolved references). Full run: 587 tests, 0 failures; `assembleDebug` OK.
+  - Departures:
+    - The flap's tones come from the palette, with no flap shadow (D2).
+    - The pad's text has a fixed dp size.
+    - `AlmanacButton` is reused at 54 dp.
+    - The scrim covers the status bar.
+    - A midnight ritual hides the sheet until it ends.
+    - A fling down from scrolled content can close it.
+    - At 200 % font the content scrolls in a sheet capped at the page height − 58 dp.
+    - «Abrir la sorpresa» still slides the sheet away before the day opens (D2 replaces this).
+  - `gentle-ai review assess` (base 4b98900, committed only, escalated with item 4): `high`. RDD is off, so the independent verifier runs (`scratchpad/d1-verify-brief.md`).
+  - Risk: item 3 (`pageCovered` is shared with the pencil queue; `WaitingSurpriseWindow` was replaced); item 4 (the drag's position updates against the release's settle); item 6.
+  - From the parent: the media seed is committed as 7237c44 on `test/seed-media` (main repo, not pushed). `check:lock` 114 PASS / 0 FAIL / 8 SKIP; the probes that fit only a message or a non-photo day are SKIP while day 13 is next.
