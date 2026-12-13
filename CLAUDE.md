@@ -277,6 +277,25 @@ brackets. She can change any of them later.
   app's other connection errors.
 - **90** [the login screen's line when a link brought a code]: «Entra para
   aceptar la invitación.», the same verb as «Entrar con Google» below it.
+- **91** [P3, the code field's label]: «Código»; the heading already says
+  «Escribe el código», and TalkBack read it twice.
+- **92** [P3, while the code is being checked]: «Comprobando…», the verb of 89.
+- **93** [P4, «Unirme» while it works]: «Uniéndome…».
+- **94** [after «Copiar código», only on Android 12 and older, which show no
+  confirmation of their own]: «Código copiado».
+- **95** [the question before replacing a working invitation]: «¿Crear otra
+  invitación?», «El código que compartiste deja de servir.», buttons «Crear
+  otra» and «Cancelar»; it keeps 87's «sirve».
+- **96** [the question before removing an anniversary]: «¿Quitar este
+  aniversario?», «Tu pareja también deja de verlo.» (anniversaries are shared),
+  buttons «Quitar» and «Cancelar».
+- **97** [the question before removing a photo]: «¿Quitar esta foto?», buttons
+  «Quitar» and «Cancelar»; TalkBack reads each ✕ as «Quitar la foto 2 de 3».
+- **98** [the action on a locked or still-preparing day]: «Volver al
+  calendario».
+- **99** [TalkBack's action on an idea row]: «Usar esta idea».
+- **100** [«¡Girar!» while it works, if the code has no such label yet]:
+  «Girando…».
 
 ## Stack
 
