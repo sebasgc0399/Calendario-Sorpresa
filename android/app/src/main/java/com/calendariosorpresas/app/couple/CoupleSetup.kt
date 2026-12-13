@@ -78,16 +78,23 @@ private val EntrySaver = Saver<EntryPage?, ArrayList<String?>>(
  * over it, from «Tengo una invitación» or from a link's code
  * ([LocalInviteLinkInbox]), and P5 on both phones once the couple is
  * complete, once per couple ([PairedMoments]). [onPaired] runs once P5 has
- * shown, so the caller can load (and create) the calendars.
+ * shown, so the caller can load (and create) the calendars. [onMoment] runs
+ * at P5's t0, so the caller keeps this screen up until [onPaired]
+ * ([holdsPairingScreen]); [onUnavailable], when given, runs if the couple
+ * can't be loaded, so a caller holding this screen can let it go.
  */
 @Composable
 fun CoupleSetup(
     user: FirebaseUser,
     onPaired: () -> Unit,
     modifier: Modifier = Modifier,
+    onMoment: () -> Unit = {},
+    onUnavailable: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val moments = remember { PairedMoments.of(context) }
+    val latestMoment by rememberUpdatedState(onMoment)
+    val latestUnavailable by rememberUpdatedState(onUnavailable)
     var state by remember(user.uid) { mutableStateOf<SetupState>(SetupState.Loading) }
     var reloads by remember { mutableIntStateOf(0) }
     var home by remember(user.uid) { mutableStateOf<HomePage?>(null) }
@@ -122,6 +129,7 @@ fun CoupleSetup(
             SetupState.Ready
         } catch (e: FirebaseFirestoreException) {
             Log.w(TAG, "Could not load the couple", e)
+            latestUnavailable?.invoke()
             SetupState.Error
         }
     }
@@ -227,7 +235,10 @@ fun CoupleSetup(
                 is EntryPage.Together -> TogetherPage(
                     pages = page.pages,
                     arrival = page.arrival,
-                    onStart = { moments.markSeen(page.coupleId) },
+                    onStart = {
+                        moments.markSeen(page.coupleId)
+                        latestMoment()
+                    },
                     onDone = reportPaired,
                     waitingCopy = page.waiting?.let { waiting ->
                         { InvitationPage(state = waiting, onRenew = {}, onRetry = {}, onHaveInvitation = {}) }

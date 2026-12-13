@@ -122,4 +122,24 @@ class PairingMomentTest {
         moments.markSeen("couple-1")
         assertFalse(moments.playsOnStart("couple-1"))
     }
+
+    @Test
+    fun `the landing gives CONFIRM and then the pairing chime, once`() {
+        val cues = mutableListOf<String>()
+        val landing = TogetherLanding { togetherLanded(confirm = { cues += "confirm" }, chime = { cues += "chime" }) }
+        landing.land()
+        landing.land()
+        assertEquals(listOf("confirm", "chime"), cues)
+    }
+
+    @Test
+    fun `the calendar keeps the pairing screen while P5 is due or playing, until it ends or can't load`() {
+        // Due on a start (this phone waited, P5 not seen), or held from P5's own t0 on.
+        assertTrue(holdsPairingScreen(due = true, held = false, released = false))
+        assertTrue(holdsPairingScreen(due = false, held = true, released = false))
+        // P5 ended (onPaired), or the pairing screen couldn't load: the calendar shows.
+        assertFalse(holdsPairingScreen(due = true, held = true, released = true))
+        // Nothing to play: the calendar as before.
+        assertFalse(holdsPairingScreen(due = false, held = false, released = false))
+    }
 }

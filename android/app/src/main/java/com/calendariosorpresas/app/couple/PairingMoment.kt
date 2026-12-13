@@ -127,3 +127,13 @@ internal class PairedMoments(private val preferences: SharedPreferences) {
         fun of(context: Context) = PairedMoments(context.getSharedPreferences("paired_moment", Context.MODE_PRIVATE))
     }
 }
+
+/**
+ * Whether the calendar keeps the pairing screen up for P5 (P5-A2), even once
+ * the couple's calendars show: while P5 is [due] on this start
+ * ([PairedMoments.playsOnStart]) or [held] from its t0 on, until it is
+ * [released], at its end ([CoupleSetup]'s onPaired) or when the pairing
+ * screen can't load.
+ */
+internal fun holdsPairingScreen(due: Boolean, held: Boolean, released: Boolean): Boolean =
+    !released && (due || held)

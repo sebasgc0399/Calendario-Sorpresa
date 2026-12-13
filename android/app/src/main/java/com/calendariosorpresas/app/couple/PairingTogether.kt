@@ -24,6 +24,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.calendariosorpresas.app.sound.AppSound
+import com.calendariosorpresas.app.sound.AppSounds
 import com.calendariosorpresas.app.ui.almanac.AccelerateEasing
 import com.calendariosorpresas.app.ui.almanac.DecelerateEasing
 import com.calendariosorpresas.app.ui.almanac.Haptic
@@ -73,7 +75,14 @@ internal fun TogetherPage(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
 
-    val landing = remember { TogetherLanding { togetherLanded(latestHaptics) } }
+    val landing = remember {
+        TogetherLanding {
+            togetherLanded(
+                confirm = { latestHaptics.perform(Haptic.CONFIRM) },
+                chime = { AppSounds.play(AppSound.PAIRING) },
+            )
+        }
+    }
     // The joiner's P5 comes in over P4's fade-out; J7 takes it out.
     val shown = remember { Animatable(if (arrivalMs(arrival, animate) > 0) 0f else 1f) }
     val waiting = remember { Animatable(1f) }
@@ -182,10 +191,11 @@ internal fun TogetherPage(
 
 /**
  * J4, P5's landing, the one moment the joiner's sheet is full, on both
- * phones: CONFIRM fires here, once. T9 plays the pairing chime here too, on
- * the same frame, through U4's play gate; no sound plays yet. A back before
- * the landing never reaches it.
+ * phones: [confirm], the CONFIRM haptic, then [chime], the pairing chime
+ * (U4.4 event 5), on the same frame and once; the chime goes through U4's
+ * play gate. A back before the landing never reaches it.
  */
-internal fun togetherLanded(haptics: Haptics) {
-    haptics.perform(Haptic.CONFIRM)
+internal fun togetherLanded(confirm: () -> Unit, chime: () -> Unit) {
+    confirm()
+    chime()
 }

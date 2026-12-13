@@ -96,9 +96,11 @@ import com.calendariosorpresas.app.couple.DebtCard
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.LedgerPanel
 import com.calendariosorpresas.app.couple.PaidFlow
+import com.calendariosorpresas.app.couple.PairedMoments
 import com.calendariosorpresas.app.couple.buildBlockedNotice
 import com.calendariosorpresas.app.couple.debtCardMarks
 import com.calendariosorpresas.app.couple.debtXDates
+import com.calendariosorpresas.app.couple.holdsPairingScreen
 import com.calendariosorpresas.app.couple.rememberLedgerWatch
 import com.calendariosorpresas.app.notifications.WaitingSurprise
 import com.calendariosorpresas.app.notifications.WaitingSurpriseSheet
@@ -380,12 +382,20 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val ritualSeen = remember { RitualSeen.of(context) }
     // Each day's first open, which lands with CONFIRM (abrir-dia O6).
     val openedDays = remember { OpenedDays.of(context) }
+    // P5 keeps the pairing screen up over the couple's calendars until it has played (P5-A2):
+    // due on a start after the partner joined while this phone waited, or held from its t0.
+    val pairedMoments = remember { PairedMoments.of(context) }
+    var momentHeld by remember(user.uid) { mutableStateOf(false) }
+    var momentReleased by remember(user.uid) { mutableStateOf(false) }
+    val momentDue = ledger?.coupleId?.let(pairedMoments::playsOnStart) == true
+    val holdsPairing = holdsPairingScreen(due = momentDue, held = momentHeld, released = momentReleased)
     val haptics = rememberHaptics()
     val calendarId = current?.calendar?.id
     val today = current?.calendar?.let { now.atZone(it.timeZone).toLocalDate() }
-    val ritual = remember(user.uid, today) {
+    // Not under P5: the page's ritual waits for the calendar it plays on.
+    val ritual = remember(user.uid, today, holdsPairing) {
         DailyRitual(
-            runs = today != null && animatorsEnabled() && ritualRuns(ritualSeen.lastRitual(user.uid), today),
+            runs = today != null && !holdsPairing && animatorsEnabled() && ritualRuns(ritualSeen.lastRitual(user.uid), today),
             tear = today?.let(::tearFor),
         )
     }
@@ -544,7 +554,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // reload. As before, the album takes the page and the search with it: back from the
     // album, it searches again, and a sheet put away comes back.
     val opening = shown[Role.RECIPIENT]
-    val waiting = if (albumShown) null else rememberWaitingSurprise(opening)
+    val waiting = if (albumShown || holdsPairing) null else rememberWaitingSurprise(opening)
     // The found day open, from wherever (the grid, the sheet, a restore), is done with its
     // sheet, as «Más tarde» leaves it: the day reopened from the grid shows no sheet (sorpresa
     // SPEC). The open day's key decides; no seen mark is written here.
@@ -597,7 +607,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
 
     // The calendar is one page that scrolls, as on the boards, so a small phone
     // reaches the whole grid; pairing scrolls on its own, so that page does not.
-    val showsCalendar = state is ScreenState.Ready && current != null
+    val showsCalendar = state is ScreenState.Ready && current != null && !holdsPairing
     val page = rememberScrollState()
     // The queued day opens once the back has landed.
     val released = releasedOpen(queue.day, dayHost.currentState, dayHost.targetState)
@@ -648,14 +658,18 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 when (state) {
                     ScreenState.Loading -> Status("Cargando…")
                     is ScreenState.Error -> Status("No se pudo cargar el calendario.")
-                    is ScreenState.Ready -> if (role == null || current == null) {
+                    is ScreenState.Ready -> if (role == null || current == null || holdsPairing) {
                         // The only call site of pairing: once paired, reload to create and show the calendars.
                         CoupleSetup(
                             user = user,
                             onPaired = {
+                                momentReleased = true
                                 state = ScreenState.Loading
                                 reloads++
                             },
+                            onMoment = { momentHeld = true },
+                            // Held over calendars that already show: a pairing screen that can't load lets them show.
+                            onUnavailable = if (current != null) ({ momentReleased = true }) else null,
                         )
                     } else {
                         val isBuilder = role == Role.BUILDER
