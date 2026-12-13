@@ -661,3 +661,14 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - Only a search that outlasts the day's read, the transaction, the reading and the back would raise the sheet for the day just read.
     - Cheap close: `waitingSheetDue` skips a found day already in `openedDayIds`, which the back re-reads. Folded into D2 as its first item.
   - Next: D2 (the peel, the circle, the press and the hand-off), brief `scratchpad/d2-brief.md`, by D1's writer, which knows the sheet's code.
+- **L108** (2026-12-12) From the parent: the user approved the UX block's proposals 1, 2 and 4:
+  - 1: pairing by link, QR and code;
+  - 2: each person picks their own birthday with an almanac picker;
+  - 4: a faster day opening with a per-type skeleton.
+  - Proposal 3 (sounds) still waits for the user's OK.
+  - It queues after front D, in its own feature document. «Asistente UX y UI» sends the consolidated spec with build notes and risk items.
+    - Proposal 1 touches items 2 and 5: the couple rules, Firebase Hosting App Links and a QR encoder.
+    - Proposal 2 touches item 2 only: no backfill, because the user wipes all data before real use.
+  - No web install page: the app is sideloaded.
+  - The texts wait for the partner's answers to questions 75–83; placeholders until the parent relays them.
+  - This front's standing limits (no `firestore.rules`, `storage.rules`, `functions/` or deploy) clash with proposal 1. Raised with the parent: who writes the rules and deploys the Hosting App Links.
