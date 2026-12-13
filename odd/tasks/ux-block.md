@@ -893,3 +893,28 @@ brackets. She can change any of them later.
     - A2: when the app is in the background, t0 is the next resume, and P5 plays once.
     - A3: the joiner's phone shows the same pair with the sides swapped. It enters from P4 through the fade-through, with no J1.
   - **Where this goes:** F's correction batch builds the motion; T9 adds the chime at J4.
+- **L19** (2026-12-12) Writer A's correction batch is committed as 548efbb on `feat/ux-open`. It covers B1 and advisories 1, 2b, 6 and 7. The full run gives 699 tests and 0 failures, and assembleDebug succeeds. The scoped recheck is with the same verifier.
+  - **B1.** An unclaimed result is kept for 30 s from the end of its read, timed with `SystemClock.elapsedRealtime`. After that, the next touch-down or open reads fresh behind the skeleton.
+  - **Advisory 1.** The type label's line is reserved while it is unknown, and the label fades in over 200 ms with the content.
+  - **Advisory 2b.** The album shows the day with its mark unknown when only the mark read fails.
+  - **Advisory 6.** CONFIRM is held during an uncommitted predictive back. It fires on cancel and stays silent on commit.
+  - **Advisory 7.** Fixed.
+  - **Beyond the batch:**
+    - «Reintentar» reads from nothing.
+    - A refresh without its mark never replaces content that has one.
+  - **Phone checks added to the batched pass:**
+    - reopening after more than 30 s, including with the screen off;
+    - the reserved type line;
+    - predictive back, both cancel and commit;
+    - the album offline.
+- **L20** (2026-12-12) «Asistente UX y UI» decided P5-A1 to A3, and Video Studio updated the emparejar SPEC with them. The timing J1–J7 is unchanged, and UX has closed P5.
+  - **A1, accepted.** A back during the hold starts J7 at once. A back in the 300 ms before the landing cuts the fill to its end and starts J7, with no CONFIRM and no chime. UX's reasoning: "Pressing back that fast means "skip", so it shouldn't play the celebration."
+  - **A2, accepted with a persistence rule.** A local seen flag is kept per couple id.
+    - P5 plays only while the flag is unset. It sets the flag at t0 and never plays again, even after process death.
+    - If the pairing completes while the inviter's app is in the background, t0 is the next resume or cold start.
+    - The J4 chime still goes through U4's play gate (RINGER_MODE_NORMAL and the app switch).
+  - **A3, changed.** Both phones show the same scene: the inviter's «7 / ABRIL» solid on the left, the joiner's «3 / NOVIEMBRE» on the right, filling in.
+    - On the joiner's phone, the sheet that fills is their own, with the date they just picked on P4.
+    - The joiner enters P5 from P4 after «Unirme» through the fade-through (out 90 ACC, in 210 DEC from +90).
+    - On that phone, t0 is P5 at rest with their sheet dashed, and there is no J1.
+  - **Where this goes:** writer F's correction batch, with L17's texts and L18's timeline.
