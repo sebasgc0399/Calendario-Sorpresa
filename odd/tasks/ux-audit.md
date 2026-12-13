@@ -354,3 +354,8 @@ So "ready for the phone pass" means:
     - At 2.0× the P2 skeleton keeps a 40 sp line under a code shrunk to 28 sp.
   - **For UX:** the login title is now one line at about 26 sp instead of two at 36.
   - **Totals:** the full run gives 1093 tests, 0 failures, and assembleDebug built. A6's phone checks are added to the pass checklist.
+- **L16** (2026-12-13) The parent ruled on N3: "F3 covers them — switch all three to the ripple". F3's rule keeps the veil only on drawn almanac objects (picker sheets and days, idea rows).
+  - The album's top-bar arrows (both use `AlbumTopBar`) and the day's back arrow are now `IconButton`s. The album's month card is a plain `clickable`, clipped to its shape, so it takes the theme's ripple.
+  - The guard `ui/almanac/PressVeilPlacesTest` pins where the veil may stay: MonthDayPicker (3: the sheet, the days and the sheet's own drawn arrow), CalendarScreen (1, the grid's day) and PencilIdeasList (1, the idea row). Its RED named AlbumScreen×2 and SurpriseDialog×1.
+  - The parent also accepted the one-line display titles and asked that the login screen and the calendar header go into UX's fs 1.0 and 1.3 screenshot set.
+  - The full run gives 1094 tests, 0 failures, and assembleDebug built.
