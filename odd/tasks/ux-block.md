@@ -543,10 +543,10 @@ brackets. She can change any of them later.
 
 | ID | S# | Unit | Route | Status | Commit |
 |---|---|---|---|---|---|
-| T1 | S1 | U1 data: U1.1–U1.5 and L115's addition 1 (the shared read: the sheet hands over its read; the read starts at the touch-down, including the deferred tap; the cache for revisits; BuilderDay's parallel reads; the conversation doesn't wait on markSeen except the send gate) | writer A (worktree TBD) | open | — |
-| T2 | S1 | U1 motion: U1.6–U1.12 per abrir-dia §4 W0–W6 (skeleton, breath, the 8 s timeout and «Reintentar», CONFIRM and `opened` at "content in", the sheet path max(R+462, t_ready+200), TalkBack, «Quitar animaciones») | writer A after T1 | open | — |
+| T1 | S1 | U1 data: U1.1–U1.5 and L115's addition 1 (the shared read: the sheet hands over its read; the read starts at the touch-down, including the deferred tap; the cache for revisits; BuilderDay's parallel reads; the conversation doesn't wait on markSeen except the send gate) | writer A (feat/ux-open) | in progress | — |
+| T2 | S1 | U1 motion: U1.6–U1.12 per abrir-dia §4 W0–W6 (skeleton, breath, the 8 s timeout and «Reintentar», CONFIRM and `opened` at "content in", the sheet path max(R+462, t_ready+200), TalkBack, «Quitar animaciones») | writer A after T1 (feat/ux-open) | in progress | — |
 | T3 | S2, S3, S5 | U2 data: birthdays per member, U2.6 anniversaries, the month rule (one calendar per builder per month, deterministic id, existence by get, eager creation 12 months ahead), specialDayOn and the countdown read the stored dates, 29 Feb on 28 Feb | writer B | written, verifying | 273fecb (feat/ux-data) |
-| T4 | S2, S3 | U2 picker: selector-cumple SPEC; the «Tu cumpleaños» and anniversary rows in «Tu cuenta» | writer C | open | — |
+| T4 | S2, S3 | U2 picker: selector-cumple SPEC; the «Tu cumpleaños» and anniversary rows in «Tu cuenta» | writer C | done (L9) | 208469f..d02b392 (feat/ux-picker), merged 31483cb |
 | T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | written, verifying | 7f460f2 (feat/ux-data) |
 | T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | after T4 and T5 | open | — |
 | T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | with T6 | open | — |
@@ -670,3 +670,27 @@ brackets. She can change any of them later.
   - **Who does what:**
     - The parent owns the rule and the seed, and was asked. If the parent objects, the line is removed instead.
     - On the app side, «Tu cuenta» reads `memberEmails[partnerUid]` from the couple listener it already has, and the line stays hidden until the partner joins. This goes in a follow-up commit on `feat/ux-data` after the verifier.
+- **L9** (2026-12-12) Writer C's T4 is done, writer A is launched, and two branches are merged.
+  - **T4, the picker,** is on `feat/ux-picker`, in `ui/picker/`, not wired:
+    - 208469f `feat(picker): add the month-day picker's dates, texts and states`
+    - 060b4c8 `feat(picker): add the picker's timing table, layout and frames`
+    - 66cc164 `feat(picker): follow the storyboard's T38 caption and «Quitar»`
+    - 82d6b1a `feat(picker): add the picker's state and its choice sequence`
+    - d02b392 `feat(picker): add the month-day picker composable` (`MonthDayPicker`)
+
+    RED and GREEN logs are in `scratchpad/ux-c/`. Final run: 697 tests, 0 failures (636 + 61).
+  - **T4's departures:**
+    1. **No SharedTransitionLayout.** One moving sheet comes from a pure frame-per-time function with the SPEC's rows, so every row is testable.
+    2. **Its own sheet drawing.** The album thumbnail's `MonthSheet` is private to AlbumScreen.kt and tied to a `Calendar`, so the picker draws its own sheet, band and rings at the thumbnail's geometry × 1.6. AlbumScreen is unchanged.
+    3. **One placeholder label.** The page's back arrow has no approved copy, so its TalkBack label is the constant `MONTH_PAGE_BACK_LABEL = "Volver a los meses"`. A month sheet reads just the month («abril»).
+    4. **Choices the SPEC leaves open:**
+       - a back during a page's opening waits for it to land;
+       - a back during the circle cancels with no CONFIRM;
+       - «Cambiar» during the flight waits;
+       - after «Quitar», nothing takes touches.
+    5. **The first value is read once.** The picker reads `value` when it first shows, so a screen that loads the saved date later must show the picker after loading (T4b).
+    6. **Narrow phones and large fonts.** On a 360 dp phone the day columns are 44 dp, so the touch-target extension has to cover them. At large fonts the caption can overflow its 20 dp line.
+  - **Risk:** item 6 (motion, haptics, layout, TalkBack) and item 4 (the choice and back sequencing, covered by `PickerStateTest`). The feature-end verifier covers it.
+  - **Merged into `feat/ux-app`:** dfa5196 (`feat/ux-sounds`, T8) and 31483cb (`feat/ux-picker`, T4). The seam run is in progress (`scratchpad/ux-seam1/full.log`).
+  - **Writer A, T1 then T2 (U1),** is launched on `feat/ux-open` from 573ace3, worktree `D:/Project/calendario-sorpresas-ux-open`. Brief: `scratchpad/ux-a-brief.md`.
+  - **Front D's phone pass** didn't run, because the user was using the phone (front D L120). Its checks join this block's single batched pass, which runs only once the user hands the phone over.
