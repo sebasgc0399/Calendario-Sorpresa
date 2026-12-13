@@ -553,6 +553,7 @@ brackets. She can change any of them later.
 | T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | writer F with T6 | done (L23), end verifier | b8f24a6, 8cc489c, merged 40cf5bf |
 | T8 | S6 | U4 engine: SoundPool, the switch, the tick, the tear, the result (the five OGGs into res/raw) | writer D | done (L5) | d0a5290, 42ddbed, 28c2422 (feat/ux-sounds) |
 | T9 | S6 | U4 tail: the reveal with T2's CONFIRM, the pairing chime with T6's P5 | inline (parent), after T2 and T6 | done (L23), end verifier | 94ed88d, 7231b6e |
+| T10 | S2, S3 | The picker's result pages (L24): A, «Cambiar» as an outlined PlainButton on every result page; B, the account result page with the hero sheet (×1.38) and a bottom action block («Quitar» destructive outline, «Cambiar»), with its motion | writer H (feat/ux-picker-result), delegated on the context backstop | in progress | — |
 
 ## Log
 
@@ -966,3 +967,16 @@ brackets. She can change any of them later.
   - **J7's calendar fade-in stays a cut, as a departure.** onPaired has to reload so the calendars get created, so «Cargando…» comes between P5's fade-out and the calendar. This goes to the phone pass and to UX.
   - **The parent's contract note (b929971):** the rules compare `memberEmails[uid]` with the token's email case-sensitively. `ownEmail` writes `FirebaseUser.email` exactly, so nothing changes.
   - **The feature-end verifier** is launched on 7231b6e. Its brief is `scratchpad/ux-end-verify-brief.md`, and it covers T4, T4b, T8, 8cc489c's P5 and texts, 1bbf691, 94ed88d, 7231b6e and the seams.
+- **L24** (2026-12-13) The user's feedback on the picker's result pages, relayed by the parent. Verbatim: «no me gusta esos botones asi de simples que ni parecen botones sino texto con hipervinculo, y ademas hay demasiado espacio en la pantalla … deberia quedar impecable toda la pp».
+  - **The spec.** «Asistente UX y UI» sent it the same day. It is kept verbatim in writer H's brief (`scratchpad/ux-h-brief.md`).
+    - **A: every result page (P1, P4, account).** «Cambiar» becomes an outlined PlainButton (a 1 dp muted border at 55 %, radius 6, ink text in Roboto 500 15 sp, 48 dp tall), with a bounded ripple and the VIRTUAL_KEY haptic kept.
+    - **B: the account result pages only.**
+      - A hero sheet at ×1.38 (246×163, band 19, number 80 sp, ring 127×108), centred between the title and the action block.
+      - A bottom action block: 20 dp margins, 24 dp above the nav inset.
+      - The birthday page has «Cambiar».
+      - The anniversary page has «Quitar» as a destructive outline with the armar_remove icon, then a 12 dp gap, then «Cambiar».
+      - Motion: M2 from the hero bounds, with the block fading out in 90 ms. At D3 the block fades in at +100 over 300 ms. Scale 0 cuts.
+  - **Route.** Writer H, on a new branch `feat/ux-picker-result` from 758426e, in worktree `D:/Project/calendario-sorpresas-ux-result`.
+    - It is delegated on the context backstop: this parent session is long, and B needs the whole picker read.
+    - It lands in the phone pass's APK if it returns before the deploy.
+    - UX's full-app audit follows the pass as one correction batch.
