@@ -755,3 +755,16 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - A's tail is not shortened for a queued tap: the landing is the author's decision.
   - Addition 1: B's read starts at B's touch-down (W0), and W1-W6 count from the deferred start. This is **U1's**, because front D has no shared read; the open stays as is until U1.
   - Addition 2, **front D's, now:** O4 no longer hides B's release spring (spring(0.7f, 400f)) and veil-out (120 ms ACC). They play as the cell's own, so O3 starts from the cell's scale at the landing (0.95 to 1), not from a held 0.95. If the shared bounds ignore the graphicsLayer scale (an open check in the SPEC), there is no difference.
+- **L116** (2026-12-12) D2's verifier (`ff03541..dad7432`; fresh run with `--rerun`: 625 tests, 0 failures; static otherwise): **two blockers**; every other item HOLDS (the must-keeps, d462c6c, E2, E3, the short variant, the tap during the entry, «Quitar animaciones», H1–H4, H6, the haptics, every race, `handedOff` never stale). Item 3: the grid, restored and back paths are byte-identical outside the SHEET branch.
+  - **B1:** H5 is only partly met. The top bar, caps line, type label and ★ fade in with the 200 ms cover instead of rising at R+200..R+500 (spec :163). The fix is in `surprises/SurpriseDialog.kt`, outside D2's surfaces. The parent widens the surfaces.
+  - **B2:** the palette flashes under the cover. When the sheet's day is the other calendar's, `paletteId` (CS:313) switches at R+0 and the whole tree (:788) recolours the page, the scrim and the sheet under the still-transparent day for about 100–150 ms. The parent's spot check confirmed CS:313 and :788.
+  - Advisories:
+    - a back or swipe during the hand-off drops the sheet and scrim in one frame under the half-faded day;
+    - the shadow's blur is slightly sharper than the board's (σ ≈ 1.15 dp vs 2 dp);
+    - two-digit days hide more of the circle under the flap;
+    - `VIRTUAL_KEY` on a touch-down during the sheet's 155 ms exit;
+    - `entry` is remembered with no keys (WS:568);
+    - gaps in the tests (`SheetMover`'s guards; a seek interrupting the hand-off).
+    The departures and commit 1's Python edit are clean.
+  - Correction: one batch by D2's writer (brief `scratchpad/d2-fix-brief.md`), part 1 B1 and part 2 B2 (with the drop-in-one-frame advisory if cheap). Then part 3, the deferred tap (L114, L115 addition 2), in the same writer since it shares the files. Then one verifier: the recheck limited to B1 and B2, plus part 3 in full. Meanwhile the parent builds the polish list (L84) inline on a separate branch in worktree e.
+  - The verifier's scratch: `C:/Users/fuelc/AppData/Local/Temp/tmp.qr6tqw3yhi/`, plus `scratchpad/d2-verify/`.
