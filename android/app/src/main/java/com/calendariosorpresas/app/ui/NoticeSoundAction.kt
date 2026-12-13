@@ -14,14 +14,12 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -147,52 +145,6 @@ fun AppSoundsRow(on: Boolean, onChoose: (Boolean) -> Unit, modifier: Modifier = 
         )
         // onCheckedChange = null: the whole card is the switch.
         Switch(checked = on, onCheckedChange = null)
-    }
-}
-
-/**
- * The "Avisos" entry: a button that opens a dialog to choose whether, on this
- * phone, the midnight notice of a surprise waiting sounds or stays silent
- * (answer 55: each one decides on their own phone). A choice is saved at once
- * and applies from the next notice. The account sheet shows the same choice
- * on its own page (board Cuenta-Avisos).
- */
-@Composable
-fun NoticeSoundAction(modifier: Modifier = Modifier) {
-    val sound = rememberMidnightSound()
-    var dialogOpen by remember { mutableStateOf(false) }
-
-    TextButton(
-        onClick = {
-            sound.reload()
-            dialogOpen = true
-        },
-        modifier = modifier,
-    ) { Text("Avisos") }
-
-    if (dialogOpen) {
-        AlertDialog(
-            onDismissRequest = { dialogOpen = false },
-            confirmButton = {
-                TextButton(onClick = { dialogOpen = false }) { Text("Listo") }
-            },
-            title = { Text(NOTICES_TITLE) },
-            text = {
-                Column {
-                    Text(NOTICES_PROMPT)
-                    NoticeSoundChoice(
-                        soundOn = sound.on,
-                        onChoose = sound::choose,
-                        modifier = Modifier.padding(vertical = 12.dp),
-                    )
-                    Text(
-                        text = NOTICES_FOOTNOTE,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-        )
     }
 }
 
