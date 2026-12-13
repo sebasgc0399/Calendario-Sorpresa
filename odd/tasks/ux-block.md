@@ -545,12 +545,12 @@ brackets. She can change any of them later.
 |---|---|---|---|---|---|
 | T1 | S1 | U1 data: U1.1–U1.5 and L115's addition 1 (the shared read: the sheet hands over its read; the read starts at the touch-down, including the deferred tap; the cache for revisits; BuilderDay's parallel reads; the conversation doesn't wait on markSeen except the send gate) | writer A (worktree TBD) | open | — |
 | T2 | S1 | U1 motion: U1.6–U1.12 per abrir-dia §4 W0–W6 (skeleton, breath, the 8 s timeout and «Reintentar», CONFIRM and `opened` at "content in", the sheet path max(R+462, t_ready+200), TalkBack, «Quitar animaciones») | writer A after T1 | open | — |
-| T3 | S2, S3, S5 | U2 data: birthdays per member, U2.6 anniversaries, the month rule (one calendar per builder per month, deterministic id, existence by get, eager creation 12 months ahead), specialDayOn and the countdown read the stored dates, 29 Feb on 28 Feb | writer B | open | — |
+| T3 | S2, S3, S5 | U2 data: birthdays per member, U2.6 anniversaries, the month rule (one calendar per builder per month, deterministic id, existence by get, eager creation 12 months ahead), specialDayOn and the countdown read the stored dates, 29 Feb on 28 Feb | writer B | written, verifying | 273fecb (feat/ux-data) |
 | T4 | S2, S3 | U2 picker: selector-cumple SPEC; the «Tu cumpleaños» and anniversary rows in «Tu cuenta» | writer C | open | — |
-| T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | open | — |
+| T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | written, verifying | 7f460f2 (feat/ux-data) |
 | T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | after T4 and T5 | open | — |
 | T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | with T6 | open | — |
-| T8 | S6 | U4 engine: SoundPool, the switch, the tick, the tear, the result (the five OGGs into res/raw) | writer D | open | — |
+| T8 | S6 | U4 engine: SoundPool, the switch, the tick, the tear, the result (the five OGGs into res/raw) | writer D | done (L5) | d0a5290, 42ddbed, 28c2422 (feat/ux-sounds) |
 | T9 | S6 | U4 tail: the reveal with T2's CONFIRM, the pairing chime with T6's P5 | after T2 and T6 | open | — |
 
 ## Log
@@ -636,3 +636,27 @@ brackets. She can change any of them later.
     > Each row opens its page in place, like the other AccountEntry pages. «Quitar» deletes the anniversary and returns to this list (Video Studio's A17, in selector-cumple/SPEC.md)."
 
     This goes into T4b. According to the assistant, the UX block has no other open points.
+- **L7** (2026-12-12) Writer B's T3 and T5 are written, on `feat/ux-data`.
+  - **The commits:**
+    - 273fecb `feat(calendar): plan calendars from the couple's stored dates, one per month`. Covers S2 and S3:
+      - one calendar per builder per month, with the id `<yyyy-MM>-<uid>` (for example "2026-12-<uid>");
+      - existence: skip when the id is already in the list, else a `get` from the server;
+      - eager creation 12 months ahead;
+      - a missing birthday skips no month;
+      - 29 February falls on 28 February;
+      - specialDayOn and the countdown read the stored dates.
+    - 7f460f2 `feat(couple): pair by invite code instead of email`. Covers S4 (U3.1–U3.3, U3.8) and S5 (invites/{CODE}, call sequences 1–5):
+      - 8 Crockford base32 characters from SecureRandom, shown K7P4·QX2M; a taken code is redrawn; expired when now >= createdAt + 7 days;
+      - the contract's batches, including 30432b6's conditional delete;
+      - inviterName = displayName ?: email, with the ID token refreshed when it differs;
+      - the join refuses the joiner's own code and a joiner already paired before any write, then withdraws the joiner's pending invitations;
+      - `lookUpInvite` returns invalid, missing, expired, own, already paired, or valid;
+      - answer 75 A removes invitedEmail, inviterEmail and the email query.
+  - **Tests:** MonthRuleTest, CoupleDataTest and InvitesTest are new; CoupleSetupTextTest and AccountTextTest are updated. Full run: 698 tests, 0 failures, BUILD SUCCESSFUL. One test name had a ':' that broke dex; the writer renamed it.
+  - **Departures and open points:**
+    1. Two phones cannot pair between T5 and T6. P1 is a stopgap that uses `STOPGAP_BIRTHDAY_CHOICES` in CoupleSetup.kt. P2 shows answer 78 A's texts. T6 replaces both.
+    2. «Tu pareja: …» in «Tu cuenta» is gone, since 75 A leaves no email to show. `account/Partner.kt` keeps a stub, `loadPartnerEmail(...) = null`, because AccountAction.kt still calls it. The decision is pending.
+    3. The seed ids no longer match. The app looks a calendar up by `<yyyy-MM>-<uid>`, but `scripts/cloud.mjs` on the contract branch seeds `christmas-2026-test` and `christmas-2026-test-swapped`. A seeded builder would therefore get a second December calendar. The parent was told so the seed and check:lock can follow.
+  - **Assess** (base e67fca2, committed-only, escalated item 1): high, review_due, 17 paths, 1958 lines. RDD is off, so an independent verifier stands in.
+  - **Risk:** items 1 (stored shapes), 2 (the invite and join writes under the rules), 3 (shapes the rules, the seed and functions/ read) and 6 (no JVM test reaches the real batches).
+  - **Next:** an independent verifier on e67fca2..7f460f2, with the brief at `C:/Users/fuelc/AppData/Local/Temp/claude/s/414259280602/scratchpad/ux-b-verify-brief.md`.
