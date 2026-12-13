@@ -1,0 +1,80 @@
+# UX block: the data contract (rules, check:lock, seed, Hosting)
+
+Objective: the server side of the approved UX block (U2 birthdays, U2.6 anniversaries, U3 pairing by link, QR and code), so the «Asistente Orquestador» (AO) builds the app side against it after front D.
+Branch: `feat/ux-contract` from main `fc91baf`. Delivery: work-unit commits; the parent deploys together with AO's app, because the deployed APK still pairs by email. Test runner: `npm run lint`, the local Firestore emulator for the rules, then `npm run seed` and `npm run check:lock` against the cloud at deploy time.
+
+## Specs
+
+- **S1** The user, verbatim: «Vale, no te veo haciendo nada, tu tambien trabaja para que terminemos rapido el desarrollo». The parent takes the contract side; AO takes the app side (AO, verbatim: "Agreed on option (a). You take the contract on feat/ux-contract; I take the app side after front D, built against odd/tasks/ux-contract.md; we deploy together.").
+- **S2** Birthdays (U2.1, verbatim): "Each member stores only their own birthday as "--MM-DD" (for example a map keyed by uid). The rules let a member write only their own. Remove inviterBirthday, otherBirthday and the two hardcoded birthdays." "No backfill, because the data is wiped."
+- **S3** Anniversaries (U2.6, verbatim): "The couple doc gets `anniversaries`: a list of 0–2 "--MM-DD" strings, distinct and sorted." "Who can edit: both members of the couple, either one. The last write wins." "A member may update only `anniversaries` (and their own birthday from U2.1). No other couple field changes, including the ledger fields." "The list has at most 2 entries, each matching ^--(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$, with no duplicates."
+- **S4** Invite code (U3.1, verbatim): "one document per code, ≥40 random bits, 7 characters from an unambiguous alphabet, shown grouped (K7P·4QX)"; "single use, expires in 7 days, and the inviter can revoke it («Crear otra invitación» cancels the old one)"; "`get` is allowed and `list` denied, so codes can't be enumerated." Decision (the parent): 7 characters of a 32-letter alphabet hold only 35 bits, so the code has **8** characters of Crockford's base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`), 40 bits, shown `K7P4·QX2M`.
+- **S5** Joining (U3.2, verbatim): "Joining keeps today's constraints: the couple has exactly one member, the joiner adds only their own uid, and only memberUids changes (plus the joiner's own birthday, from U2). A joiner who is already in a couple is refused. Joining deletes the joiner's own pending invites, as joinCouple does today". U3.3: "The inviter's own code is refused, with a message (question 79)."
+- **S6** Answer 75 A: "It goes: only the link, the QR and the code." `invitedEmail`, `inviterEmail`, their query and their rules go.
+- **S7** The link (U3.5, verbatim): "https on the Firebase Hosting default domain, path /i/{code}"; "assetlinks.json lists the SHA-256 of the release and debug signing certificates". AO, verbatim: "The APK the user has is debug-signed: 22:7D:27:E0:59:4D:86:2E:DB:FC:1D:09:4C:4C:6B:E7:15:E9:07:3C:60:F0:F1:50:47:A7:EC:87:3F:62:36:AE."
+- **S8** The page (U3.6, verbatim): "a static one-screen page, with no Firestore read and no personal data"; "it shows «Calendario de Sorpresas», the code from the URL printed large, a button that opens the app through a Chrome intent: URL carrying the code, and one line telling them to type the code in the app"; "there is no download button". Answer 84 B: «Abrir invitación» and «Si no se abre, escribe este código en la app.»
+- **S9** check:lock and the seed follow the new contract, and the deploy (rules, then Hosting) passes `npm run seed` and `npm run check:lock` with 0 FAIL.
+
+## The contract (for the app side)
+
+### `couples/{coupleId}`
+
+| Field | Who writes it | Shape |
+|---|---|---|
+| `memberUids` | the creator at create (`[uid]`); the joiner adds their own uid | list of 1 or 2 uids |
+| `createdBy` | the creator, at create | uid |
+| `createdAt` | the creator, at create | `serverTimestamp()` |
+| `birthdays` | each member, only their own key, at any time (also at create and at join) | map uid → `"--MM-DD"` |
+| `anniversaries` | either member of the couple | list of 0–2 `"--MM-DD"`, distinct, ascending |
+| `inviteCode` | the creator, while the couple has one member; removed by the join | the pending code (S4) |
+| `payAccounts`, `debtAmount`, `xCounts`, `debts` | unchanged | unchanged |
+
+- `"--MM-DD"` is `java.time.MonthDay.toString()`. The rules check the format only; the app refuses impossible dates (02-30, 04-31). `--02-29` is valid.
+- Gone: `inviterEmail`, `invitedEmail`, `inviterBirthday` (S2, S6). A couple stored before keeps them; nothing reads them.
+- Read: members only. Nobody reads a couple before joining it: the joiner reads the invite.
+
+### `invites/{code}`
+
+| Field | Shape |
+|---|---|
+| (the document id) | the code: 8 characters of `0123456789ABCDEFGHJKMNPQRSTVWXYZ`, uppercase, no separator |
+| `coupleId` | the inviter's one-member couple |
+| `inviterUid` | the inviter |
+| `inviterName` | the inviter's token `name` (the Google display name), or the token email when the token has no name |
+| `createdAt` | `serverTimestamp()` (the rules require the request time) |
+
+- **Expiry:** there is no stored expiry. A code expires 7 days after its `createdAt`: the rules refuse a join from `createdAt + 7 days` on, and the app shows it as expired from the same instant (`createdAt + 7 days <= now`). A client cannot write `request.time + 7 days`, so a stored `expiresAt` could not be checked.
+- `get`: any signed-in user. `list`: never. `update`: never.
+- `delete`: the inviter at any time; the joiner in the join batch (below).
+
+### Call sequences
+
+1. **Invite (P1 → P2).** One batch: `couples/{new id}` with `memberUids [uid]`, `createdBy uid`, `createdAt serverTimestamp()`, `birthdays {uid: "--MM-DD"}`, `inviteCode CODE`; and `invites/CODE` with `coupleId`, `inviterUid`, `inviterName`, `createdAt serverTimestamp()`. The code comes from `SecureRandom`. A clash with a live code fails the batch (a create on an existing document): draw a new code and retry.
+2. **New invitation («Crear otra invitación»).** One batch: delete `invites/OLD`, create `invites/NEW`, update the couple's `inviteCode` to `NEW`.
+3. **Revoke without a new one.** One batch: delete `invites/OLD` and remove the couple's `inviteCode` (`FieldValue.delete()`), or delete the whole one-member couple and its invite.
+4. **Join (P3/link → P4 → P5).** `get invites/CODE`:
+   - missing → «Ese código no sirve. Pídele a tu pareja uno nuevo.» (79 A): it is wrong, used or revoked;
+   - expired (`createdAt + 7 days <= now`) → the same text;
+   - `inviterUid == my uid` → «Esa invitación es tuya. Compártela con tu pareja.» (79 A);
+   - already in a couple of two (the app's existing `memberUids array-contains me` query) → refuse before writing;
+   - otherwise P4 with `inviterName`. «Unirme» runs one batch: update `couples/{coupleId}` with `memberUids: arrayUnion(me)`, `birthdays.{me}: "--MM-DD"`, `inviteCode: FieldValue.delete()`; and delete `invites/CODE`. Before it, as today, the app deletes the joiner's own pending one-member couples and their invites.
+5. **P5 on both phones.** The inviter keeps the snapshot listener on `couples/{coupleId}` (CoupleSetup.kt:275-278): `memberUids.size == 2` means joined. The joiner shows P5 when the batch commits.
+6. **Birthday and anniversaries later («Tu cuenta»).** `update(couples/{id}, "birthdays.{me}", "--MM-DD")`; `update(couples/{id}, "anniversaries", sortedDistinctList)` (0–2 entries; an empty list or `FieldValue.delete()` removes them all).
+
+### Other answers for the app side
+
+- **Messages and markSeen (U1.5).** A message create needs `opens/{dayId}` (firestore.rules, `isOpened()`), so sending waits for markSeen. Reading the conversation needs only membership, so it can load in parallel.
+- **Calendar ids and the existence check (U2.6).** The rules do not read a calendar's id or occasion. Use the deterministic id the spec names and check existence with a `get` by that id: no query and no new index. The calendar listing stays the existing `memberUids array-contains` query.
+- **The grace month under the month rule (AO's point 1).** No change: the app still creates every planned calendar up to 12 months ahead (`nextOccurrence`), so only a calendar planned late (the first months after pairing, or an anniversary added less than 15 days before its month) gets grace, which matches answer 58's own wording: "a calendar created less than 15 days before its month, or with the month already started".
+
+## Tasks
+
+| ID | Specs | Route | Status | Evidence |
+|---|---|---|---|---|
+| T1 | S2-S6, S9 | inline (the parent); rules in their own commit, Risk item 2, independent verifier | done on the emulator (L2); verifier pending; cloud run at deploy | this commit |
+| T2 | S7, S8, S9 | inline (the parent); Risk item 5 | pending | |
+
+## Log
+
+- **L1** (2026-12-12) The user, verbatim: «Vale, no te veo haciendo nada, tu tambien trabaja para que terminemos rapido el desarrollo». The parent took the contract side of the UX block; AO agreed (S1). AO's four contract needs, verbatim in summary: the grace month under the month rule; indexes; assetlinks' fingerprint; the code document's access, expiry, join transaction and what the inviter listens to. Answered in «The contract».
+- **L2** (2026-12-12) T1 written: firestore.rules (`couples` by code, `birthdays`, `anniversaries`, new `invites/{code}`; the email invite and `provesEmail` gone), the seed's pairing by code with both birthdays and two anniversaries, check:lock's pairing, birthday and anniversary probes, the README. Evidence: `npm run lint` clean; 58 PASS / 0 FAIL of scratch probes on a fresh local Firestore emulator (`@firebase/rules-unit-testing` 6.0.0, outside the repo), among them the allowed join, the join refused at 7 days and allowed a minute before, the inviter's own code, a revoked and a replaced code, each settings rule and the ledger untouched. check:lock cannot prove an allowed join (a complete couple can be neither changed nor deleted) nor an expired code (no client backdates an invite): both are a SKIP line there and rest on the emulator. Notes: `inviterName` is the token's name, which the inviter controls; the code, shared by the inviter, is what proves who invites. assetlinks lists only the debug fingerprint: there is no release keystore yet. Not deployed: the deployed APK pairs by email.

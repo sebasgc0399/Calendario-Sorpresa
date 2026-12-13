@@ -1,5 +1,6 @@
 // Shared by the scripts that talk to the cloud project. They read the Firebase
 // web app config and the test accounts from .env.local (see the README).
+import { randomInt } from 'node:crypto'
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth'
 
 try {
@@ -51,8 +52,25 @@ export const testPhotoPath = (day) =>
 
 // The two test accounts as a couple: the test builder invites, the test recipient joins.
 export const TEST_COUPLE_ID = 'test-couple'
-// The test builder plays the developer, born on 3 November (java.time.MonthDay text).
-export const TEST_INVITER_BIRTHDAY = '--11-03'
+// Each member's own birthday, in couples/{id}.birthdays (java.time.MonthDay text):
+// the test builder plays the developer, born on 3 November.
+export const TEST_BUILDER_BIRTHDAY = '--11-03'
+export const TEST_RECIPIENT_BIRTHDAY = '--04-07'
+// The couple's anniversaries: 0 to 2, distinct and ascending.
+export const TEST_ANNIVERSARIES = ['--07-09', '--12-04']
+
+// An invite code, as the app makes one: 8 characters of Crockford's base32
+// (no I, L, O or U), 40 random bits.
+const INVITE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+export function newInviteCode() {
+  return Array.from({ length: 8 }, () => INVITE_ALPHABET[randomInt(INVITE_ALPHABET.length)]).join('')
+}
+
+// The invite's inviterName, as the rules require it: the token's name, or its
+// email when it has none (the Email/Password test accounts have no name).
+export function inviterName(auth) {
+  return auth.currentUser.displayName ?? auth.currentUser.email
+}
 // Christmas counts down to the 24th, like CHRISTMAS_DATE in the app (confirmed
 // by the user: "El 24").
 export const CHRISTMAS_DAY = 24

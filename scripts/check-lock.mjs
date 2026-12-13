@@ -15,7 +15,8 @@
 // adds a few messages to today's conversation (messages are never deleted),
 // rewrites the type of a surprise not yet seen with the type it already has, and
 // ends a test photo day's photo list as the seed wrote it. The pairing checks
-// write two couples and delete them at the end. The push ID checks write back
+// write a one-member couple with its invites and delete them at the end, and put
+// the test couple's birthday and anniversaries back as the seed left them. The push ID checks write back
 // the IDs they read from the recipient's users/{uid}, and the hint checks put back
 // the recipient's hints/{uid} (or delete it when it was missing). The empty-day checks delete
 // the surprise they write. The two calendars a run writes in the test couple, the
@@ -45,15 +46,21 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore'
 import { deleteObject, getBytes, getDownloadURL, getStorage, ref as storageRef, uploadBytes } from 'firebase/storage'
 import {
+  TEST_ANNIVERSARIES,
+  TEST_BUILDER_BIRTHDAY,
   TEST_CALENDAR_ID,
   TEST_COUPLE_ID,
   TEST_LAST_SURPRISE_DAY,
   TEST_PHOTO_DAYS,
+  TEST_RECIPIENT_BIRTHDAY,
   TEST_SWAPPED_CALENDAR_ID,
   firebaseConfig,
+  inviterName,
+  newInviteCode,
   signInAs,
   storageBucket,
   testPhotoPath,
@@ -232,11 +239,10 @@ if (openDay) {
 
 // Pairing: the test recipient joined the test couple in the seed.
 await expectRead('the recipient reads their couple', couplePath, 'allowed')
-// The query the app runs to find an invitation (CoupleRepository.invitesFor).
-// The app reads a denial as "no invitation", so a denial would stall pairing.
+// The query the app runs to find its couple. A denial would read as "not paired".
 await expectQuery(
-  'the recipient finds the invitations to their email with the app\'s query',
-  query(collection(db, 'couples'), where('invitedEmail', '==', auth.currentUser.email.toLowerCase())),
+  'the recipient finds their couple with the app\'s query',
+  query(collection(db, 'couples'), where('memberUids', 'array-contains', recipientUid)),
   'allowed',
 )
 await expectWrite(
@@ -244,6 +250,50 @@ await expectWrite(
   () => updateDoc(doc(db, couplePath), { memberUids: arrayUnion('someone-else') }),
   'denied',
 )
+await expectWrite(
+  'the recipient cannot put an invite code on their complete couple',
+  () => updateDoc(doc(db, couplePath), { inviteCode: newInviteCode() }),
+  'denied',
+)
+
+// Birthdays and anniversaries («Tu cuenta», U2.1 and U2.6): each member writes
+// only their own birthday, either member the couple's 0 to 2 anniversaries,
+// distinct and ascending. Each allowed change is put back as the seed left it.
+{
+  const coupleRef = doc(db, couplePath)
+  const partnerUid = (await getDoc(coupleRef)).data().memberUids.find((uid) => uid !== recipientUid)
+  const ownBirthday = `birthdays.${recipientUid}`
+  await expectWrite('the recipient changes their own birthday', () => updateDoc(coupleRef, { [ownBirthday]: '--02-29' }), 'allowed')
+  await expectWrite('the recipient puts their birthday back', () => updateDoc(coupleRef, { [ownBirthday]: TEST_RECIPIENT_BIRTHDAY }), 'allowed')
+  await expectWrite(
+    'the recipient cannot change their partner\'s birthday',
+    () => updateDoc(coupleRef, { [`birthdays.${partnerUid}`]: '--01-01' }),
+    'denied',
+  )
+  for (const birthday of ['04-07', '--13-07', '--04-32', '--4-7']) {
+    await expectWrite(
+      `the recipient cannot store a birthday as "${birthday}"`,
+      () => updateDoc(coupleRef, { [ownBirthday]: birthday }),
+      'denied',
+    )
+  }
+  await expectWrite('the recipient changes the anniversaries', () => updateDoc(coupleRef, { anniversaries: ['--01-01'] }), 'allowed')
+  await expectWrite('the recipient clears the anniversaries', () => updateDoc(coupleRef, { anniversaries: [] }), 'allowed')
+  await expectWrite('the recipient puts the anniversaries back', () => updateDoc(coupleRef, { anniversaries: TEST_ANNIVERSARIES }), 'allowed')
+  for (const [label, anniversaries] of [
+    ['three anniversaries', ['--01-01', '--02-02', '--03-03']],
+    ['the same anniversary twice', ['--07-09', '--07-09']],
+    ['anniversaries out of order', ['--12-04', '--07-09']],
+    ['an anniversary as "7-9"', ['7-9']],
+  ]) {
+    await expectWrite(`the recipient cannot store ${label}`, () => updateDoc(coupleRef, { anniversaries }), 'denied')
+  }
+  await expectWrite(
+    'the recipient cannot change the anniversaries and the debt\'s amount together',
+    () => updateDoc(coupleRef, { anniversaries: ['--01-01'], debtAmount: 1 }),
+    'denied',
+  )
+}
 
 // The debt of the third X. Only the server writes X and debts, and no Admin SDK
 // key is at hand, so no debt can be opened here: these probes show that a
@@ -620,43 +670,124 @@ if (lockedDay) {
   )
 }
 
-// Pairing: an invitation to an address no account can prove, so nobody can
-// claim it during a run (.invalid, reserved by RFC 2606, gets no mail to verify,
-// and it is not one of the example.com test addresses), and one in someone
-// else's name.
-const NOBODY_EMAIL = 'nadie@example.invalid'
+// Pairing by code (U3): the builder invites with a one-member couple and its
+// code, made in one batch, then replaces the code («Crear otra invitación»). The
+// recipient, already in the test couple, reads the invite but is never let in:
+// a complete couple can be neither changed nor deleted, so no run joins one.
 const pending = doc(collection(db, 'couples'))
 const forged = doc(collection(db, 'couples'))
+const inviteRef = (code) => doc(db, 'invites', code)
+const firstCode = newInviteCode()
+const secondCode = newInviteCode()
+const invite = (coupleRef, overrides = {}) => ({
+  coupleId: coupleRef.id,
+  inviterUid: builderUid,
+  inviterName: inviterName(auth),
+  createdAt: serverTimestamp(),
+  ...overrides,
+})
+const pendingCouple = (code, overrides = {}) => ({
+  memberUids: [builderUid],
+  createdBy: builderUid,
+  createdAt: serverTimestamp(),
+  birthdays: { [builderUid]: TEST_BUILDER_BIRTHDAY },
+  inviteCode: code,
+  ...overrides,
+})
+// Writes the batch that write(batch) fills in.
+const inBatch = (write) => () => {
+  const batch = writeBatch(db)
+  write(batch)
+  return batch.commit()
+}
 try {
   await expectWrite(
-    'the builder invites an email',
-    () => setDoc(pending, {
-      memberUids: [builderUid],
-      createdBy: builderUid,
-      inviterEmail: auth.currentUser.email,
-      invitedEmail: NOBODY_EMAIL,
-      createdAt: serverTimestamp(),
-    }),
+    'the builder invites with a code, the couple and its invite in one batch',
+    inBatch((batch) => batch.set(pending, pendingCouple(firstCode)).set(inviteRef(firstCode), invite(pending))),
     'allowed',
   )
   await expectWrite(
-    'the builder cannot invite in the name of another email',
-    () => setDoc(forged, {
-      memberUids: [builderUid],
-      createdBy: builderUid,
-      inviterEmail: 'otra@example.com',
-      invitedEmail: NOBODY_EMAIL,
+    'the builder cannot make an invite in someone else\'s name',
+    inBatch((batch) => {
+      const code = newInviteCode()
+      batch.set(forged, pendingCouple(code)).set(inviteRef(code), invite(forged, { inviterName: 'Otra persona' }))
     }),
     'denied',
   )
-
-  // As the test recipient again: someone else's invitation, and creating calendars.
-  await signInAs(auth, 'TEST_RECIPIENT')
-  await expectRead('the recipient cannot read an invitation to another email', `couples/${pending.id}`, 'denied')
   await expectWrite(
-    'the recipient cannot join an invitation to another email',
-    () => updateDoc(pending, { memberUids: arrayUnion(recipientUid) }),
+    'the builder cannot make an invite its couple does not name',
+    () => setDoc(inviteRef(newInviteCode()), invite(pending)),
     'denied',
+  )
+  await expectWrite(
+    'the builder cannot make a code with letters outside the alphabet (I, L, O, U)',
+    inBatch((batch) => {
+      const code = 'ILOU2345'
+      batch.set(forged, pendingCouple(code)).set(inviteRef(code), invite(forged))
+    }),
+    'denied',
+  )
+  await expectWrite(
+    'the builder cannot create a couple with their partner\'s birthday',
+    () => setDoc(forged, {
+      memberUids: [builderUid],
+      createdBy: builderUid,
+      createdAt: serverTimestamp(),
+      birthdays: { [recipientUid]: TEST_RECIPIENT_BIRTHDAY },
+    }),
+    'denied',
+  )
+  await expectQuery('the builder cannot list the invites', collection(db, 'invites'), 'denied')
+  await expectWrite(
+    'the builder cannot change the code and keep the old invite',
+    inBatch((batch) => batch.set(inviteRef(secondCode), invite(pending)).update(pending, { inviteCode: secondCode })),
+    'denied',
+  )
+  await expectWrite(
+    'the builder makes a new code, and the old invite goes in the same batch',
+    inBatch((batch) =>
+      batch
+        .delete(inviteRef(firstCode))
+        .set(inviteRef(secondCode), invite(pending))
+        .update(pending, { inviteCode: secondCode }),
+    ),
+    'allowed',
+  )
+
+  // As the test recipient again: the invite, joining, and creating calendars.
+  await signInAs(auth, 'TEST_RECIPIENT')
+  await expectRead('the recipient reads an invite by its code', `invites/${secondCode}`, 'allowed')
+  results.push({
+    label: 'the replaced code is gone',
+    ok: !(await getDoc(inviteRef(firstCode))).exists(),
+  })
+  await expectRead('the recipient cannot read a couple they have not joined', `couples/${pending.id}`, 'denied')
+  const join = (couple) => ({ memberUids: arrayUnion(recipientUid), inviteCode: deleteField(), ...couple })
+  await expectWrite(
+    'the recipient cannot join without deleting the invite',
+    () => updateDoc(pending, join()),
+    'denied',
+  )
+  await expectWrite(
+    'the recipient cannot join and keep the code on the couple',
+    inBatch((batch) => batch.update(pending, join({ inviteCode: secondCode })).delete(inviteRef(secondCode))),
+    'denied',
+  )
+  await expectWrite(
+    'the recipient cannot set the inviter\'s birthday while joining',
+    inBatch((batch) =>
+      batch.update(pending, join({ [`birthdays.${builderUid}`]: '--01-01' })).delete(inviteRef(secondCode)),
+    ),
+    'denied',
+  )
+  await expectWrite(
+    'the recipient cannot delete someone else\'s invite outside a join',
+    () => deleteDoc(inviteRef(secondCode)),
+    'denied',
+  )
+  skipped.push(
+    'the recipient joins with a code: a complete couple can be neither changed nor deleted, so only the seed ' +
+      'joins (on an empty database); an expired code needs a backdated invite, which no client can write',
   )
 
   // Creation: the test recipient builds scratch calendars for the test builder.
@@ -686,9 +817,11 @@ try {
   await expectCreate('the recipient creates a calendar for their partner', calendarFor(builderUid, TEST_COUPLE_ID), 'allowed')
 } finally {
   // Cleanup, even when a check above throws: the recipient deletes the scratch
-  // calendars they built, and the inviter deletes the invitations.
+  // calendars they built, and the inviter deletes the invites and the couples.
   await deleteScratchCalendars()
   await signInAs(auth, 'TEST_BUILDER')
+  await deleteIfAllowed(inviteRef(firstCode))
+  await deleteIfAllowed(inviteRef(secondCode))
   await deleteIfAllowed(pending)
   await deleteIfAllowed(forged)
 }

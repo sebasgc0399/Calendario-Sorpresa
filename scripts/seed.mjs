@@ -30,18 +30,22 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore'
 import { getMetadata, getStorage, ref as storageRef, uploadBytes } from 'firebase/storage'
 import {
   CHRISTMAS_DAY,
+  TEST_ANNIVERSARIES,
+  TEST_BUILDER_BIRTHDAY,
   TEST_CALENDAR_ID,
   TEST_COUPLE_ID,
-  TEST_INVITER_BIRTHDAY,
   TEST_LAST_SURPRISE_DAY,
   TEST_PHOTO_DAYS,
+  TEST_RECIPIENT_BIRTHDAY,
   TEST_SWAPPED_CALENDAR_ID,
   firebaseConfig,
-  requireEnv,
+  inviterName,
+  newInviteCode,
   signInAs,
   storageBucket,
   testPhotoPath,
@@ -71,30 +75,74 @@ const auth = getAuth(app)
 const db = getFirestore(app)
 const storage = getStorage(app, storageBucket())
 
-// Pairs the test accounts the way the app does: the test builder, signed in,
-// invites the test recipient's email, and the test recipient joins. A couple
-// that is already complete stays as it is.
+// Pairs the test accounts the way the app does (the UX block, U3): the test
+// builder, signed in, creates the couple and an invite code in one batch, and
+// the test recipient reads the invite by its code and joins in one batch that
+// deletes it. Each sets their own birthday on the way. A couple left with one
+// member gets a new code first. A couple that is already complete stays, and
+// gets whatever birthday or anniversaries it lacks.
 async function pairTestAccounts(builderUid, recipientUid) {
   const coupleRef = doc(db, 'couples', TEST_COUPLE_ID)
   const builderCouples = await getDocs(
     query(collection(db, 'couples'), where('memberUids', 'array-contains', builderUid)),
   )
-  const couple = builderCouples.docs.find((found) => found.id === TEST_COUPLE_ID)
-  if (!couple) {
-    await setDoc(coupleRef, {
-      memberUids: [builderUid],
-      createdBy: builderUid,
-      inviterEmail: auth.currentUser.email,
-      invitedEmail: requireEnv('TEST_RECIPIENT_EMAIL').toLowerCase(),
-      inviterBirthday: TEST_INVITER_BIRTHDAY,
+  const couple = builderCouples.docs.find((found) => found.id === TEST_COUPLE_ID)?.data()
+  if (!couple?.memberUids.includes(recipientUid)) {
+    const code = newInviteCode()
+    const batch = writeBatch(db)
+    if (!couple) {
+      batch.set(coupleRef, {
+        memberUids: [builderUid],
+        createdBy: builderUid,
+        createdAt: serverTimestamp(),
+        birthdays: { [builderUid]: TEST_BUILDER_BIRTHDAY },
+        inviteCode: code,
+      })
+    } else {
+      const oldCode = couple.inviteCode
+      if (oldCode && (await getDoc(doc(db, 'invites', oldCode))).exists()) {
+        batch.delete(doc(db, 'invites', oldCode))
+      }
+      batch.update(coupleRef, { inviteCode: code })
+    }
+    batch.set(doc(db, 'invites', code), {
+      coupleId: TEST_COUPLE_ID,
+      inviterUid: builderUid,
+      inviterName: inviterName(auth),
       createdAt: serverTimestamp(),
     })
-  }
-  if (!couple?.data().memberUids.includes(recipientUid)) {
+    await batch.commit()
+
     await signInAs(auth, 'TEST_RECIPIENT')
-    await updateDoc(coupleRef, { memberUids: arrayUnion(recipientUid) })
+    const invite = await getDoc(doc(db, 'invites', code))
+    const join = writeBatch(db)
+    join.update(doc(db, 'couples', invite.data().coupleId), {
+      memberUids: arrayUnion(recipientUid),
+      [`birthdays.${recipientUid}`]: TEST_RECIPIENT_BIRTHDAY,
+      inviteCode: deleteField(),
+    })
+    join.delete(doc(db, 'invites', code))
+    await join.commit()
   }
-  console.log(`Paired the test accounts in couples/${TEST_COUPLE_ID}.`)
+
+  // From «Tu cuenta»: each member sets their own birthday, either one the anniversaries.
+  for (const [account, uid, birthday] of [
+    ['TEST_BUILDER', builderUid, TEST_BUILDER_BIRTHDAY],
+    ['TEST_RECIPIENT', recipientUid, TEST_RECIPIENT_BIRTHDAY],
+  ]) {
+    if (auth.currentUser?.uid !== uid) await signInAs(auth, account)
+    const stored = (await getDoc(coupleRef)).data()
+    const settings = {}
+    if (stored.birthdays?.[uid] !== birthday) settings[`birthdays.${uid}`] = birthday
+    if (JSON.stringify(stored.anniversaries ?? []) !== JSON.stringify(TEST_ANNIVERSARIES)) {
+      settings.anniversaries = TEST_ANNIVERSARIES
+    }
+    if (Object.keys(settings).length) await updateDoc(coupleRef, settings)
+  }
+  console.log(
+    `Paired the test accounts in couples/${TEST_COUPLE_ID}: birthdays ${TEST_BUILDER_BIRTHDAY} and ` +
+      `${TEST_RECIPIENT_BIRTHDAY}, anniversaries ${TEST_ANNIVERSARIES.join(' and ')}.`,
+  )
 }
 
 // A member who owes their partner can neither fill nor open a day (answer 45),
