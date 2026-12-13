@@ -81,6 +81,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import com.calendariosorpresas.app.sound.AppSound
+import com.calendariosorpresas.app.sound.AppSounds
+import com.calendariosorpresas.app.sound.TickSound
 import com.calendariosorpresas.app.ui.almanac.Haptic
 import com.calendariosorpresas.app.ui.almanac.Haptics
 import com.calendariosorpresas.app.ui.almanac.SegmentTicker
@@ -335,22 +338,30 @@ private class RouletteScreen(
 
     private var pitch = pitchOf(REST_PHI)
     private var ticker = SegmentTicker()
+    private var tickSound = TickSound()
 
     override val omega: Float get() = phi.velocity
 
-    /** A new spin: one ticker per spin, counting crossings from where the wheel is. */
+    /** A new spin: one ticker per spin, for touch and sound, counting crossings from where the wheel is. */
     fun startTicks() {
         ticker = SegmentTicker()
+        tickSound = TickSound()
         pitch = pitchOf(phi.value)
     }
 
-    /** The wheel moved to [angle]: a crossing ticks and snaps the pointer back (tick, flap). */
+    /**
+     * The wheel moved to [angle]: a crossing ticks, by touch and by sound at
+     * the same instant (U4.4), and snaps the pointer back (tick, flap).
+     */
     fun onAngle(angle: Float) {
         val now = pitchOf(angle)
         if (now == pitch) return
         // One tick even when a dropped frame skipped two pegs.
+        val peg = crossedPeg(from = pitch, to = now)
         pitch = now
-        haptics.tick(ticker, SystemClock.uptimeMillis())
+        val at = SystemClock.uptimeMillis()
+        haptics.tick(ticker, at)
+        tickSound.onCrossing(peg, at)?.let { rate -> AppSounds.play(AppSound.ROULETTE_TICK, rate) }
         scope.launch {
             flap.snapTo(FLAP_MAX_DEG)
             flap.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 1500f))
@@ -395,8 +406,10 @@ private class RouletteScreen(
         phi.animateTo(start + landing.distance, tween(landing.durationMs, easing = landingEasing(landing.k))) {
             onAngle(value)
         }
-        // R4: the stop, and its settle back 2 deg; R5a: the spotlight.
+        // R4: the stop, and its settle back 2 deg; R5a: the spotlight. The result sounds with
+        // the stop's CONFIRM (U4.4), with «Quitar animaciones» too; the shape's flight is silent.
         haptics.perform(Haptic.CONFIRM)
+        AppSounds.play(AppSound.RESULT)
         winner = target
         scope.launch {
             phi.animateTo(start + landing.rest, spring(dampingRatio = 0.75f, stiffness = 200f)) { onAngle(value) }
