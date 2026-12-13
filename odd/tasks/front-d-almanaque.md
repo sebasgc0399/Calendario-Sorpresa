@@ -781,3 +781,22 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - from L93: `StaleDebtXTest`'s hand-copied wiring; a tab switch's motion before its seen days load; no press during the overscroll's release.
     - from L94: F2–F5.
     - from L116: the shadow's sharper blur, the circle under the flap on two-digit days, `VIRTUAL_KEY` during the sheet's exit, `entry` without keys.
+- **L118** (2026-12-12) D2's correction batch and the deferred tap, by D2's writer (brief `scratchpad/d2-fix-brief.md`). One commit each, test-first:
+  - **873ba31** `fix(app): raise the whole day after the sheet's cover` (B1). On the sheet's day, the top bar and the header (caps line, type label, ★) rise with the content. `dayEntrance(stage)`; `DayScreen` gains `topBarModifier` and `headerModifier`. RED: unresolved `dayEntrance`. GREEN: `DayHandOffTest` 6/6.
+  - **449ebf9** `fix(app): keep the page's palette under the sheet's cover` (B2). `stagePalette`, `framePalette`, and a private `StagePalette` per stage. RED: unresolved. GREEN: `DayHandOffTest` 10/10.
+  - **db9aa3d** `feat(app): open a day tapped during the back once it lands` (L114, L115 addition 2). Adds `CellTap`, `cellTap`, `releasedOpen` and a one-slot `QueuedOpen`. B is released one frame after Main/Main. The queue clears on a locked or blocked tap, a cancelled press, a role or calendar change, the album, or a back. `dayCovers` counts a queued open. `takesTouches` is unchanged. RED: 23 unresolved. GREEN: `DayDestinationTest` 17, `DayOpenTest` 9, `DayHandOffTest` 10.
+  - Writer's full run on db9aa3d: 635 tests, 0 failures, `assembleDebug` OK.
+  - Departures:
+    - (1) The header's divider rises with it. The header's glyph rises when the pad has no glyph to pair with.
+    - (2) The bars' strips switch at the landing (R+462), so from R+200 to R+462 they keep the page's colours around the opaque day.
+    - (3) The pad's flying number and glyph cross-fade from the page's palette into the day's. A tab tap during a back's tail no longer recolours the leaving day.
+    - (4) The advisory "the sheet vanishes in one frame on a back during the hand-off" was skipped as not cheap.
+    - (5) `cellTap` treats any state but Main/Main as the window.
+    - (6) The writer's readings: a system back while B waits is consumed and only clears B; a page scroll clears B; the album clears B.
+  - Merged `feat/almanaque-polish` (L117): ae25f9c, clean. **Seam run on ae25f9c: 636 tests, 0 failures, BUILD SUCCESSFUL** (`scratchpad/merge-polish/full.log`).
+  - Assess: `--base-ref dad7432 --committed-only --escalate-item 4` gives high, review_due (9 paths, 554 lines). RDD is off globally. The feature-end verifier (`scratchpad/d2-recheck-brief.md`) covers:
+    - the recheck limited to B1 and B2;
+    - the deferred tap in full;
+    - the polish list;
+    - the differential against dad7432.
+  - Risk: items 4 and 6.
