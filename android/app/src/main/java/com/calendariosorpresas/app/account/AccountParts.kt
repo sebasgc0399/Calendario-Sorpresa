@@ -243,20 +243,43 @@ internal fun AlmanacButton(text: String, onClick: () -> Unit, modifier: Modifier
     }
 }
 
+/**
+ * The boards' second button's look, shared with the picker's «Cambiar» and
+ * «Quitar» (which keep their own touch handling): 6 dp corners, a 1 dp line,
+ * 48 dp tall, its words in Roboto 500 at 15.
+ */
+internal object PlainButtonLook {
+    val shape = RoundedCornerShape(6.dp)
+    val line = 1.dp
+    val height = 48.dp
+    val textSize = 15.sp
+}
+
+/**
+ * [PlainButtonLook]'s 1 dp line in [color] at full strength (the palette's
+ * muted, or primary for a destructive button): at 55 % neither reached the
+ * 3:1 a control's edge needs on the paper (T10's contrast correction).
+ */
+internal fun plainButtonBorder(color: Color): BorderStroke = BorderStroke(PlainButtonLook.line, color)
+
+/** [PlainButtonLook]'s words: Roboto 500, 15. */
+@Composable
+internal fun plainButtonTextStyle(): TextStyle = MaterialTheme.typography.labelLarge.copy(fontSize = PlainButtonLook.textSize)
+
 /** The boards' second button: outlined in a soft muted line, 48 high. */
 @Composable
 internal fun PlainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, LocalPalette.current.muted.copy(alpha = 0.55f)),
+        shape = PlainButtonLook.shape,
+        border = plainButtonBorder(LocalPalette.current.muted),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onBackground),
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp),
+            .heightIn(min = PlainButtonLook.height),
     ) {
-        Text(text = text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
+        Text(text = text, style = plainButtonTextStyle())
     }
 }
 

@@ -62,6 +62,19 @@ internal object PickerTiming {
     /** C3: «Cambiar» (and an anniversary's «Quitar») and the caps leave. */
     val resultLeave = Timing(90, 0, AccelerateEasing)
 
+    /**
+     * «Tu cuenta»'s hero page (B3): its action block leaves on «Cambiar» as
+     * the other sheets leave on M2 (M2c, Main's O4). The same row, not a new one.
+     */
+    val actionsLeave: Timing get() = gridLeave
+
+    /**
+     * The hero page's action block enters on D3 as «Cambiar» does beside the
+     * inline sheet (D3e: O5's tween, 300 ms STD from D3's start + 100). The
+     * same row, not a new one.
+     */
+    val actionsEnter: Timing get() = resultEnter
+
     /** D3f, C5: the region's height, 464.8 ↔ 126; on P1 and P4 the button under it rides with it. */
     val region = Timing(400, 0, StandardEasing)
 

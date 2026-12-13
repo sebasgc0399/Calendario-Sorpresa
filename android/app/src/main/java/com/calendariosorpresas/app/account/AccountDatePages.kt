@@ -5,10 +5,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -197,6 +202,11 @@ internal fun AnniversaryPage(opened: MonthDay?, ledger: Ledger, saves: DateSaves
  * [onRemoved]; [problem] is a failed save, under it. A back on the grid or
  * the result is the sheet's (back to the list); the month page's is the
  * picker's own.
+ *
+ * The picker shows its result as the hero page (B), whose region ends with
+ * the action block; the page ends 24 dp under it, over the navigation bar's
+ * inset, so the block sits at the inset + 24 dp. The padding adds only the
+ * part of the inset that nothing around the page has taken already.
  */
 @Composable
 private fun DatePage(
@@ -206,7 +216,11 @@ private fun DatePage(
     onRemoved: () -> Unit,
     onBack: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -238,7 +252,9 @@ private fun DatePage(
             startOnResult = picker.startOnResult,
             onChosen = { text -> parsePickerDate(text)?.let(onChosen) },
             onRemoved = onRemoved,
+            // The action block's 20 dp side margins.
             modifier = Modifier.padding(horizontal = 20.dp),
+            resultLayout = picker.resultLayout,
         )
         problem?.let { SaveFailed(it) }
         Spacer(Modifier.height(24.dp))

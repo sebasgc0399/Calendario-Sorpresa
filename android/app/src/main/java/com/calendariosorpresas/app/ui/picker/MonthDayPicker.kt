@@ -6,6 +6,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Indication
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -17,16 +18,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -68,8 +73,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -77,6 +80,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.account.PlainButtonLook
+import com.calendariosorpresas.app.account.plainButtonBorder
+import com.calendariosorpresas.app.account.plainButtonTextStyle
 import com.calendariosorpresas.app.calendar.cellPressEnd
 import com.calendariosorpresas.app.calendar.dayNumberSp
 import com.calendariosorpresas.app.calendar.followsFinger
@@ -124,6 +130,11 @@ private const val GRID_LINE_ALPHA = 0.28f
  * when [onBack] is null. The picker opens from [value] as it first shows and
  * adopts later values for its next page and «Cambiar», so a screen that
  * loads the saved date shows the picker once it has it.
+ *
+ * [resultLayout] is how the result shows: beside its sheet on P1 and P4
+ * ([ResultLayout.INLINE]), or as «Tu cuenta»'s hero page
+ * ([ResultLayout.HERO]), whose region keeps one height and ends with the
+ * action block, so the screen puts only its bottom margin under it.
  */
 @Composable
 internal fun MonthDayPicker(
@@ -134,6 +145,7 @@ internal fun MonthDayPicker(
     onRemoved: () -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    resultLayout: ResultLayout = ResultLayout.INLINE,
 ) {
     val date = remember(value) { parsePickerDate(value) }
     val animate = animatorsEnabled()
@@ -178,11 +190,11 @@ internal fun MonthDayPicker(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val fontScale = LocalDensity.current.fontScale
             val width = if (constraints.hasBoundedWidth) maxWidth.value else PickerSize.DESIGN_WIDTH
-            val geometry = remember(width, fontScale) {
+            val geometry = remember(width, fontScale, mode, resultLayout) {
                 // A day's number as the grid's cell sizes it, so the flight starts and lands on the same type.
-                PickerGeometry(width, dayNumberSp(PickerGeometry(width).columnWidth, fontScale) * fontScale)
+                PickerGeometry(width, dayNumberSp(PickerGeometry(width).columnWidth, fontScale) * fontScale, mode, resultLayout)
             }
-            Region(state, state.frame(geometry), geometry, mode)
+            Region(state, state.frame(geometry), geometry)
         }
     }
 }
@@ -226,15 +238,21 @@ private fun StepCaption(step: String?, animate: Boolean) {
     }
 }
 
-/** The region in [frame]: the grid, the one moving sheet with its page or its result, the buttons, the number. */
+/**
+ * The region in [frame]: the grid, the one moving sheet with its page or its
+ * result, the result's buttons (beside the inline sheet with its caps, or the
+ * hero page's action block), the number.
+ */
 @Composable
-private fun Region(state: PickerState, frame: PickerFrame, g: PickerGeometry, mode: PickerMode) {
+private fun Region(state: PickerState, frame: PickerFrame, g: PickerGeometry) {
+    val buttons = when (g.layout) {
+        ResultLayout.INLINE -> frame.sheet?.result ?: 0f
+        ResultLayout.HERO -> frame.actions
+    }
     Box(Modifier.fillMaxWidth().height(frame.regionHeight.dp)) {
         if (frame.grid > 0f) GridSheets(state, frame, g)
-        frame.sheet?.let { sheet ->
-            MovingSheetView(state, sheet, flying = frame.number?.date?.dayOfMonth, g)
-            if (sheet.result > 0f) ResultButtons(state, sheet.result, g, mode)
-        }
+        frame.sheet?.let { sheet -> MovingSheetView(state, sheet, flying = frame.number?.date?.dayOfMonth, g) }
+        if (buttons > 0f) ResultButtons(state, buttons, g)
         frame.number?.let { FlyingNumberView(it) }
     }
 }
@@ -304,21 +322,22 @@ private fun MovingSheetView(state: PickerState, sheet: MovingSheet, flying: Int?
             }
         }
         if (sheet.result > 0f) {
-            // The result's face: the month in the board's caps, centred on the 178 dp sheet from y 31.
+            // The result's face: the month in the board's caps, centred on the result sheet (178 dp from y 31, × 1.38 on the hero).
+            val face = g.result
             Box(
                 contentAlignment = Alignment.TopCenter,
                 modifier = Modifier
-                    .place(PickerSize.RESULT)
+                    .place(Rect(Offset.Zero, face.bounds.size))
                     .graphicsLayer { alpha = sheet.result }
                     .clearAndSetSemantics {},
             ) {
                 Text(
                     text = pageBandLabel(sheet.month),
-                    style = drawnText(Roboto, FontWeight.Medium, PickerSize.CAPS, PickerSize.BAND_LETTER_SPACING),
+                    style = drawnText(Roboto, FontWeight.Medium, face.caps, face.capsSpacing),
                     color = palette.muted,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.padding(top = PickerSize.CAPS_TOP.dp).wrapContentSize(unbounded = true),
+                    modifier = Modifier.padding(top = face.capsTop.dp).wrapContentSize(unbounded = true),
                 )
             }
         }
@@ -402,33 +421,64 @@ private fun PageContent(state: PickerState, sheet: MovingSheet, flying: Int?, g:
     }
 }
 
-/** «Cambiar» and an anniversary's «Quitar» beside the result: Roboto 500 15, primary, 48 dp tall, a stadium veil. */
+/**
+ * «Cambiar» and an anniversary's «Quitar» at [alpha]: beside the inline
+ * result each as wide as its words (A), on the hero page across the region
+ * as its action block (B2).
+ */
 @Composable
-private fun ResultButtons(state: PickerState, alpha: Float, g: PickerGeometry, mode: PickerMode) {
-    val primary = MaterialTheme.colorScheme.primary
-    val veilHeight = (PickerSize.BUTTON_HEIGHT - 2 * PickerSize.BUTTON_VEIL_INSET).dp
-    val veil = rememberPressVeil(RoundedCornerShape(PickerSize.BUTTON_VEIL_RADIUS.dp), DpSize(Dp.Unspecified, veilHeight))
-    for (button in resultButtons(mode)) {
-        val box = g.button(button)
-        val cambiar = button == ResultButton.CAMBIAR
+private fun ResultButtons(state: PickerState, alpha: Float, g: PickerGeometry) {
+    for (button in resultButtons(g.mode)) {
         key(button) {
-            Pressable(
-                target = if (cambiar) PressTarget.CAMBIAR else PressTarget.QUITAR,
-                enabled = state.takes(if (cambiar) PickerPart.CAMBIAR else PickerPart.QUITAR),
-                veil = veil,
-                onClick = if (cambiar) state::change else state::remove,
+            ResultButtonView(
+                state = state,
+                button = button,
                 modifier = Modifier
-                    .place(box, wrapWidth = true)
+                    .place(g.button(button), wrapWidth = g.layout == ResultLayout.INLINE)
                     .graphicsLayer { this.alpha = alpha },
-            ) {
-                Text(
-                    text = buttonLabel(button),
-                    style = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = PickerSize.BUTTON_TEXT.sp),
-                    color = primary,
-                    maxLines = 1,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = PickerSize.BUTTON_PADDING.dp),
+            )
+        }
+    }
+}
+
+/**
+ * One of the result's buttons in account's PlainButton look
+ * ([PlainButtonLook]). «Cambiar»: its words in ink on the muted line, so it
+ * doesn't compete with a filled primary button. «Quitar», destructive: its
+ * line, its leading cross and its words in primary, no fill. Both lines at
+ * full strength, for a 3:1 edge. Pressed, the button's own bounded ripple
+ * inside its shape, and `VIRTUAL_KEY` on the touch-down ([Pressable]); a
+ * button for TalkBack, read by its words.
+ */
+@Composable
+private fun ResultButtonView(state: PickerState, button: ResultButton, modifier: Modifier) {
+    val cambiar = button == ResultButton.CAMBIAR
+    val primary = MaterialTheme.colorScheme.primary
+    val words = if (cambiar) MaterialTheme.colorScheme.onBackground else primary
+    val line = if (cambiar) LocalPalette.current.muted else primary
+    Pressable(
+        target = if (cambiar) PressTarget.CAMBIAR else PressTarget.QUITAR,
+        enabled = state.takes(if (cambiar) PickerPart.CAMBIAR else PickerPart.QUITAR),
+        veil = ripple(color = words),
+        onClick = if (cambiar) state::change else state::remove,
+        modifier = modifier
+            .border(plainButtonBorder(line), PlainButtonLook.shape)
+            .clip(PlainButtonLook.shape),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = PickerSize.BUTTON_PADDING.dp),
+        ) {
+            if (!cambiar) {
+                Icon(
+                    painter = painterResource(R.drawable.armar_remove),
+                    contentDescription = null,
+                    tint = words,
+                    modifier = Modifier.size(PickerSize.QUITAR_ICON.dp),
                 )
+                Spacer(Modifier.width(PickerSize.QUITAR_ICON_GAP.dp))
             }
+            Text(text = buttonLabel(button), style = plainButtonTextStyle(), color = words, maxLines = 1)
         }
     }
 }

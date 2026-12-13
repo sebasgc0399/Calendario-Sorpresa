@@ -2,6 +2,7 @@ package com.calendariosorpresas.app.ui.picker
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
 import com.calendariosorpresas.app.ui.almanac.StandardEasing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -197,5 +198,92 @@ class PickerSceneTest {
         assertRect(g.dayRing(7), end.number!!.ring)
         assertEquals(0f, end.number!!.primary, 0f)
         assertEquals(464.8f, end.regionHeight, 0.001f)
+    }
+
+    // B: «Tu cuenta»'s hero page.
+
+    private val hero = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = PickerMode.ANNIVERSARY, layout = ResultLayout.HERO)
+
+    private fun heroFrame(move: PickerMove, ms: Float) = pickerFrame(move.to, move, ms, hero)
+
+    @Test
+    fun `at rest the hero page shows the hero sheet, its 80 dp number and the action block`() {
+        val result = pickerFrame(PickerView.Result(april7), null, 0f, hero)
+        assertEquals(hero.resultHeight, result.regionHeight, 0f)
+        val sheet = result.sheet!!
+        assertRect(hero.result.bounds, sheet.bounds)
+        assertEquals(19f, sheet.band, 0f)
+        assertEquals(1f, sheet.result, 0f)
+        assertRect(hero.result.numberBox, result.number!!.number)
+        assertEquals(80f, result.number!!.number.height, 0.001f)
+        assertRect(hero.result.ring, result.number!!.ring)
+        assertEquals(1f, result.actions, 0f)
+    }
+
+    @Test
+    fun `the hero page's picking states are the grid and the page as inline, in the same region, the action block gone`() {
+        val grid = pickerFrame(PickerView.Grid, null, 0f, hero)
+        assertEquals(hero.pickingHeight, grid.regionHeight, 0f)
+        assertEquals(1f, grid.grid, 0f)
+        assertEquals(0f, grid.actions, 0f)
+        val page = pickerFrame(PickerView.Page(4), null, 0f, hero)
+        assertRect(g.page, page.sheet!!.bounds)
+        assertEquals(0f, page.actions, 0f)
+        assertEquals(pickerFrame(PickerView.Page(4), null, 0f, g).sheet, page.sheet)
+    }
+
+    @Test
+    fun `D3 on the hero page flies the 7 onto the hero's number as the page shrinks into it, the block entering from + 100`() {
+        val choose = PickerMove.Choose(april7)
+        val start = heroFrame(choose, 0f)
+        assertRect(hero.page, start.sheet!!.bounds)
+        assertRect(hero.dayNumber(7), start.number!!.number)
+        assertEquals(0f, start.actions, 0f)
+        // The region keeps its height: nothing rides it on this page.
+        assertEquals(hero.pickingHeight, start.regionHeight, 0f)
+        assertEquals(hero.pickingHeight, heroFrame(choose, 200f).regionHeight, 0f)
+        // The action block: nothing before D3's start + 100, then O5's tween.
+        assertEquals(0f, heroFrame(choose, 100f).actions, 0f)
+        assertEquals(PickerTiming.pageEnter.fractionAt(250f), heroFrame(choose, 250f).actions, 0f)
+        assertEquals(StandardEasing.transform(0.5f), heroFrame(choose, 250f).actions, 0.0001f)
+        val mid = heroFrame(choose, 200f)
+        assertTrue(aboveChord(mid.number!!.number.center, hero.dayNumber(7).center, hero.resultNumber.center) > 5f)
+
+        val end = heroFrame(choose, 400f)
+        assertRect(hero.result.bounds, end.sheet!!.bounds)
+        assertEquals(19f, end.sheet!!.band, 0.001f)
+        assertRect(hero.result.numberBox, end.number!!.number)
+        assertEquals(pickerFrame(PickerView.Result(april7), null, 0f, hero), end)
+    }
+
+    @Test
+    fun `«Cambiar» on the hero page grows the hero into April's page as the action block leaves in 90 ms`() {
+        val change = PickerMove.Change(april7)
+        val start = heroFrame(change, 0f)
+        assertEquals(pickerFrame(PickerView.Result(april7), null, 0f, hero).copy(sheet = start.sheet), start)
+        assertRect(hero.result.bounds, start.sheet!!.bounds)
+        assertEquals(19f, start.sheet!!.band, 0.001f)
+        assertEquals(1f, start.actions, 0f)
+        // O4: the block out on M2's own row.
+        assertEquals(1f - PickerTiming.gridLeave.fractionAt(45f), heroFrame(change, 45f).actions, 0f)
+        assertTrue(heroFrame(change, 45f).actions in 0.01f..0.99f)
+        assertEquals(0f, heroFrame(change, 90f).actions, 0f)
+        // M2 from the hero's bounds, the band 19 → 28 riding it.
+        val mid = heroFrame(change, 200f).sheet!!
+        val share = StandardEasing.transform(0.5f)
+        assertRect(lerp(hero.result.bounds, hero.page, share), mid.bounds)
+        assertEquals(19f + share * (28f - 19f), mid.band, 0.001f)
+        assertEquals(hero.pickingHeight, heroFrame(change, 200f).regionHeight, 0f)
+
+        val end = heroFrame(change, 400f)
+        assertRect(hero.page, end.sheet!!.bounds)
+        assertRect(hero.dayNumber(7), end.number!!.number)
+        assertEquals(0f, end.actions, 0f)
+    }
+
+    @Test
+    fun `inline frames give the action block's opacity too, though the buttons ride the caps there`() {
+        assertEquals(1f, pickerFrame(PickerView.Result(april7), null, 0f, g).actions, 0f)
+        assertEquals(0f, pickerFrame(PickerView.Grid, null, 0f, g).actions, 0f)
     }
 }
