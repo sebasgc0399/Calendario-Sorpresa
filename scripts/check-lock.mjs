@@ -29,7 +29,7 @@
 // seed put in Storage, which follow the same lock, and adds and deletes one spare
 // file. Last, the builder can neither mark the test calendar scratch nor delete it.
 import { deleteApp, initializeApp } from 'firebase/app'
-import { getAuth } from 'firebase/auth'
+import { getAuth, signOut } from 'firebase/auth'
 import {
   Timestamp,
   addDoc,
@@ -52,17 +52,16 @@ import { deleteObject, getBytes, getDownloadURL, getStorage, ref as storageRef, 
 import {
   TEST_ANNIVERSARIES,
   TEST_BUILDER_BIRTHDAY,
-  TEST_CALENDAR_ID,
   TEST_COUPLE_ID,
   TEST_LAST_SURPRISE_DAY,
   TEST_PHOTO_DAYS,
   TEST_RECIPIENT_BIRTHDAY,
-  TEST_SWAPPED_CALENDAR_ID,
   firebaseConfig,
   inviterName,
   newInviteCode,
   signInAs,
   storageBucket,
+  testCalendarId,
   testPhotoPath,
 } from './cloud.mjs'
 
@@ -72,6 +71,13 @@ const db = getFirestore(app)
 // Resolved before any check, so a missing FIREBASE_STORAGE_BUCKET stops the run
 // before the first PASS or FAIL line.
 const storage = getStorage(app, storageBucket())
+// The test calendars are named by their builders' uids (testCalendarId), so the
+// run learns both uids first, then signs out for the signed-out checks.
+const builderUid = await signInAs(auth, 'TEST_BUILDER')
+const recipientUid = await signInAs(auth, 'TEST_RECIPIENT')
+await signOut(auth)
+const TEST_CALENDAR_ID = testCalendarId(builderUid)
+const TEST_SWAPPED_CALENDAR_ID = testCalendarId(recipientUid)
 const calendarPath = `calendars/${TEST_CALENDAR_ID}`
 const couplePath = `couples/${TEST_COUPLE_ID}`
 const results = []
@@ -197,7 +203,7 @@ await expectRead('without signing in, the calendar is denied', calendarPath, 'de
 await expectRead('without signing in, the test couple is denied', couplePath, 'denied')
 
 // As the test recipient: the lock, the seen mark, the reactions, their couple.
-const recipientUid = await signInAs(auth, 'TEST_RECIPIENT')
+await signInAs(auth, 'TEST_RECIPIENT')
 const days = await getDocs(collection(db, calendarPath, 'days'))
 const now = Date.now()
 // Only the days that hold a surprise prove the lock: reading a missing surprise
@@ -269,6 +275,23 @@ await expectWrite(
   await expectWrite(
     'the recipient cannot change their partner\'s birthday',
     () => updateDoc(coupleRef, { [`birthdays.${partnerUid}`]: '--01-01' }),
+    'denied',
+  )
+  // memberEmails: «Tu pareja: <email>» shows who joined, so each entry is its
+  // member's token email, which nobody else changes and nobody removes.
+  await expectWrite(
+    'the recipient cannot change their partner\'s email',
+    () => updateDoc(coupleRef, { [`memberEmails.${partnerUid}`]: 'otra@example.com' }),
+    'denied',
+  )
+  await expectWrite(
+    'the recipient cannot store another email as their own',
+    () => updateDoc(coupleRef, { [`memberEmails.${recipientUid}`]: 'otra@example.com' }),
+    'denied',
+  )
+  await expectWrite(
+    'the recipient cannot remove their own email',
+    () => updateDoc(coupleRef, { [`memberEmails.${recipientUid}`]: deleteField() }),
     'denied',
   )
   for (const birthday of ['04-07', '--13-07', '--04-32', '--4-7']) {
@@ -391,7 +414,7 @@ await expectRead('the recipient cannot read its AI usage', `aiUsage/${recipientU
 
 // As the test builder: the lock, who may write the mark, the type, invitations,
 // and someone else's push IDs.
-const builderUid = await signInAs(auth, 'TEST_BUILDER')
+await signInAs(auth, 'TEST_BUILDER')
 // The same document and value the recipient was just allowed: only the identity differs.
 await expectRead("the builder cannot read the recipient's push IDs", `users/${recipientUid}`, 'denied')
 await expectWrite(
@@ -459,7 +482,7 @@ if (photoDay) {
   await setPhotos("cannot put another day's photo in", [`${calendarPath}/surprises/${otherDayId}/check-lock-0.jpg`], 'denied')
   await setPhotos('cannot put a photo of another calendar in', [`calendars/another/surprises/${photoDay.id}/check-lock-0.jpg`], 'denied')
   await setPhotos('cannot put a photo that is not a path in', [{ path: paths(1)[0] }], 'denied')
-  await setPhotos('puts back the test photo of', [testPhotoPath(number)], 'allowed')
+  await setPhotos('puts back the test photo of', [testPhotoPath(TEST_CALENDAR_ID, number)], 'allowed')
 } else {
   skipped.push('the photo list: no test photo day is still ahead without a seen mark')
 }
@@ -692,6 +715,7 @@ const pendingCouple = (code, overrides = {}) => ({
   memberUids: [builderUid],
   createdBy: builderUid,
   createdAt: serverTimestamp(),
+  memberEmails: { [builderUid]: auth.currentUser.email },
   birthdays: { [builderUid]: TEST_BUILDER_BIRTHDAY },
   inviteCode: code,
   ...overrides,
@@ -735,6 +759,7 @@ try {
       memberUids: [builderUid],
       createdBy: builderUid,
       createdAt: serverTimestamp(),
+      memberEmails: { [builderUid]: auth.currentUser.email },
       birthdays: { [recipientUid]: TEST_RECIPIENT_BIRTHDAY },
     }),
     'denied',
@@ -764,7 +789,12 @@ try {
     ok: !(await getDoc(inviteRef(firstCode))).exists(),
   })
   await expectRead('the recipient cannot read a couple they have not joined', `couples/${pending.id}`, 'denied')
-  const join = (couple) => ({ memberUids: arrayUnion(recipientUid), inviteCode: deleteField(), ...couple })
+  const join = (couple) => ({
+    memberUids: arrayUnion(recipientUid),
+    [`memberEmails.${recipientUid}`]: auth.currentUser.email,
+    inviteCode: deleteField(),
+    ...couple,
+  })
   await expectWrite(
     'the recipient cannot join without deleting the invite',
     () => updateDoc(pending, join()),
@@ -1054,7 +1084,7 @@ await signInAs(auth, 'TEST_RECIPIENT')
 const photoDays = []
 for (const number of TEST_PHOTO_DAYS) {
   const day = await getDoc(doc(db, calendarPath, 'days', String(number).padStart(2, '0')))
-  photoDays.push({ number, photo: storageRef(storage, testPhotoPath(number)), locked: day.data().unlockAt.toMillis() > Date.now() })
+  photoDays.push({ number, photo: storageRef(storage, testPhotoPath(TEST_CALENDAR_ID, number)), locked: day.data().unlockAt.toMillis() > Date.now() })
 }
 const openPhoto = photoDays.find((day) => !day.locked)
 const lockedPhoto = photoDays.find((day) => day.locked)

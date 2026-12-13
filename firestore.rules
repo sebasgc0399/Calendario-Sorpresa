@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // Data model:
-//   couples/{coupleId}                       memberUids, createdBy, createdAt, birthdays, anniversaries, inviteCode,
+//   couples/{coupleId}                       memberUids, createdBy, createdAt, memberEmails, birthdays, anniversaries, inviteCode,
 //                                            payAccounts, debtAmount, xCounts, debts   (the ledger of the third X)
 //   invites/{code}                           coupleId, inviterUid, inviterName, createdAt   (a pending invitation)
 //   calendars/{calendarId}                   occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId,
@@ -46,7 +46,7 @@ service cloud.firestore {
     }
 
     // Pairing by code (the UX block, U3): couples/{coupleId}  memberUids, createdBy,
-    // createdAt, birthdays, anniversaries, inviteCode. One user creates the couple
+    // createdAt, memberEmails, birthdays, anniversaries, inviteCode. One user creates the couple
     // with only their uid and an invites/{code} document in the same batch; the
     // partner reads the invite by its code and joins by adding their own uid, in
     // a batch that deletes the invite. Each calendar names its couple (coupleId),
@@ -60,6 +60,17 @@ service cloud.firestore {
         return birthdays is map
           && birthdays.diff(before).affectedKeys().hasOnly([request.auth.uid])
           && (!(request.auth.uid in birthdays) || isMonthDay(birthdays[request.auth.uid]));
+      }
+
+      // memberEmails { uid: email }: each member's own entry, their token's email,
+      // so «Tu pareja: <email>» in «Tu cuenta» shows who joined (U3.9: a
+      // forwarded link can reach the wrong person). Required at create and at
+      // join, so nobody joins unseen; nobody removes or changes another's.
+      function setsOwnEmail(before) {
+        let emails = request.resource.data.get('memberEmails', {});
+        return emails is map
+          && emails.diff(before).affectedKeys().hasOnly([request.auth.uid])
+          && emails.get(request.auth.uid, null) == request.auth.token.email;
       }
 
       // anniversaries: 0 to 2 days of the year, distinct and ascending (U2.6).
@@ -85,18 +96,20 @@ service cloud.firestore {
       allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
 
       allow create: if signedIn()
-        && request.resource.data.keys().hasAll(['memberUids', 'createdBy', 'createdAt'])
+        && request.resource.data.keys().hasAll(['memberUids', 'createdBy', 'createdAt', 'memberEmails'])
         && request.resource.data.keys().hasOnly(
-          ['memberUids', 'createdBy', 'createdAt', 'birthdays', 'inviteCode'])
+          ['memberUids', 'createdBy', 'createdAt', 'birthdays', 'inviteCode', 'memberEmails'])
         && request.resource.data.memberUids == [request.auth.uid]
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
         && setsOwnBirthday({})
+        && setsOwnEmail({})
         && (!('inviteCode' in request.resource.data) || namesOwnInvite(request.resource.data.inviteCode));
 
       // Joining (U3.2): someone who is not a member adds only their own uid to a
-      // couple that has only its creator, may set their own birthday, and removes
-      // the pending code, whose invite they delete in the same batch. The invite
+      // couple that has only its creator, adds their own email, may set their own
+      // birthday, and removes the pending code, whose invite they delete in the
+      // same batch. The invite
       // must exist, belong to this couple and be less than 7 days old: there is no
       // stored expiry, the code expires 7 days after its createdAt. The rules
       // cannot see whether the joiner is in another couple: the app refuses that.
@@ -108,9 +121,10 @@ service cloud.firestore {
           && !(request.auth.uid in resource.data.memberUids)
           && request.resource.data.memberUids == resource.data.memberUids.concat([request.auth.uid])
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['memberUids', 'birthdays', 'inviteCode'])
+            .hasOnly(['memberUids', 'birthdays', 'inviteCode', 'memberEmails'])
           && !('inviteCode' in request.resource.data)
           && setsOwnBirthday(resource.data.get('birthdays', {}))
+          && setsOwnEmail(resource.data.get('memberEmails', {}))
           && exists(inviteDoc(code))
           && invite.coupleId == coupleId
           && request.time < invite.createdAt + duration.value(7, 'd')
@@ -156,13 +170,15 @@ service cloud.firestore {
           && accounts[request.auth.uid].size() <= 100;
       }
 
-      // A member's settings: their own pay account and birthday, and the couple's
-      // anniversaries, which either member edits (the last write wins).
+      // A member's settings: their own pay account, birthday and email (a couple
+      // stored before memberEmails gets each member's own entry this way), and
+      // the couple's anniversaries, which either member edits (the last write wins).
       function editsSettings() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
-        return changed.hasOnly(['payAccounts', 'birthdays', 'anniversaries'])
+        return changed.hasOnly(['payAccounts', 'birthdays', 'anniversaries', 'memberEmails'])
           && (!changed.hasAny(['payAccounts']) || setsOwnAccount())
           && (!changed.hasAny(['birthdays']) || setsOwnBirthday(resource.data.get('birthdays', {})))
+          && (!changed.hasAny(['memberEmails']) || setsOwnEmail(resource.data.get('memberEmails', {})))
           && (!changed.hasAny(['anniversaries']) || validAnniversaries());
       }
 
