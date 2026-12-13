@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.couple
 
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,12 +17,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +45,10 @@ import com.calendariosorpresas.app.R
 import com.google.firebase.FirebaseException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.Instant
 import java.time.MonthDay
 
 private const val TAG = "CoupleSetup"
@@ -53,24 +59,30 @@ private val ActionShape = RoundedCornerShape(6.dp)
 private sealed interface SetupState {
     data object Loading : SetupState
     data object Error : SetupState
-    data class Ready(val status: CoupleStatus) : SetupState
+
+    /** Loaded: the home ([HomePage]) follows the user's couple and its pending invite. */
+    data object Ready : SetupState
+}
+
+/** P3-P5, which open over the unpaired home ([HomePage]). */
+private sealed interface EntryPage {
+    /** P3, with a code a link brought ([prefill]) or none. */
+    data class Code(val prefill: String?) : EntryPage
+
+    /** P4 for [invite]. */
+    data class Join(val invite: StoredInvite) : EntryPage
+
+    /** P5 with the couple's two [pages]. */
+    data class Together(val pages: List<MonthDay?>) : EntryPage
 }
 
 /**
- * STOPGAP until T6 puts the birthday picker (T4, U2.4) on P1 and P4: the
- * choices the old screen offered. Each member now stores only their own
- * birthday (U2.1), and nothing else reads these dates.
- */
-private val STOPGAP_BIRTHDAY_CHOICES = listOf(MonthDay.of(11, 3), MonthDay.of(4, 7))
-
-/**
- * Pairing, shown while the user has no calendar: invite the partner with a
- * code, or wait for them on it. [onPaired] runs once the couple is complete,
- * so the caller can load (and create) the calendars.
- *
- * STOPGAP until T6 builds P1-P5: the email invitation is gone (answer 75 A),
- * and so is joining from here until P3 and P4 exist ([lookUpInvite],
- * [joinCouple]).
+ * Pairing (U3.4), shown while the user has no calendar: P1 «Para empezar» or
+ * P2 «Tu invitación» as the unpaired home, P3 (the code) and P4 (joining)
+ * over it, from «Tengo una invitación» or from a link's code
+ * ([LocalInviteLinkInbox]), and P5 on both phones once the couple is
+ * complete. [onPaired] runs once P5 has shown, so the caller can load (and
+ * create) the calendars.
  */
 @Composable
 fun CoupleSetup(
@@ -78,9 +90,14 @@ fun CoupleSetup(
     onPaired: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val birthdays = STOPGAP_BIRTHDAY_CHOICES
     var state by remember(user.uid) { mutableStateOf<SetupState>(SetupState.Loading) }
     var reloads by remember { mutableIntStateOf(0) }
+    var home by remember(user.uid) { mutableStateOf<HomePage?>(null) }
+    var entry by remember(user.uid) { mutableStateOf<EntryPage?>(null) }
+    // P1's choice, kept while P2's first write runs, or after it fails and the user goes back.
+    var birthday by rememberSaveable(user.uid) { mutableStateOf<MonthDay?>(null) }
+    val scope = rememberCoroutineScope()
+    val inbox = LocalInviteLinkInbox.current
     // The partner's join can arrive more than once; report it once.
     var paired by remember { mutableStateOf(false) }
     val reportPaired = {
@@ -92,12 +109,92 @@ fun CoupleSetup(
 
     LaunchedEffect(user.uid, reloads) {
         state = try {
-            SetupState.Ready(loadCoupleStatus(user))
+            val status = loadCoupleStatus(user)
+            val invite = (status as? CoupleStatus.Waiting)?.couple?.inviteCode?.let { readInvite(it) }
+            home = homeOf(status, invite, Instant.now())
+            SetupState.Ready
         } catch (e: FirebaseFirestoreException) {
             Log.w(TAG, "Could not load the couple", e)
             SetupState.Error
         }
     }
+
+    // A link's code opens P3 filled in, over P1 or P2, unless the couple is complete
+    // (a paired user's link is answered by PairedInviteLink).
+    val linkCode = inbox?.code
+    LaunchedEffect(home, linkCode) {
+        val unpaired = home != null && (home as? HomePage.Invitation)?.state != InvitationState.Joined
+        if (linkCode != null && unpaired && entry !is EntryPage.Together) {
+            inbox.take()
+            entry = EntryPage.Code(linkCode)
+        }
+    }
+
+    // P2 → P5 on this phone: the snapshot listener on the user's own couple (call sequence 5).
+    val partnerJoined: () -> Unit = {
+        val waiting = home as? HomePage.Invitation
+        if (waiting != null && waiting.state != InvitationState.Joined) {
+            home = waiting.copy(state = InvitationState.Joined)
+            scope.launch {
+                // The couple as joined, for the partner's birthday on their sheet.
+                val couple = try {
+                    loadPairedCouple(user.uid)
+                } catch (e: FirebaseFirestoreException) {
+                    Log.w(TAG, "Could not read the couple after the partner joined", e)
+                    null
+                }
+                // The listener only runs on a written couple, so the one P2 showed is there to fall back on.
+                val known = couple ?: waiting.couple
+                if (known != null) entry = EntryPage.Together(pairingPages(known)) else reportPaired()
+            }
+        }
+    }
+    val latestJoined by rememberUpdatedState(partnerJoined)
+    val listened = listenedCouple(home)
+    DisposableEffect(listened) {
+        val registration = listened?.let { id -> listenForPartner(id) { latestJoined() } }
+        onDispose { registration?.remove() }
+    }
+
+    // A ready code expires while P2 shows it, as the rules start refusing its join.
+    val ready = (home as? HomePage.Invitation)?.state as? InvitationState.Ready
+    LaunchedEffect(ready) {
+        if (ready == null) return@LaunchedEffect
+        delay(Duration.between(Instant.now(), ready.expiresAt).toMillis().coerceAtLeast(0))
+        (home as? HomePage.Invitation)?.let { home = it.copy(state = invitationAt(it.state, Instant.now())) }
+    }
+
+    // P2's writes: the first invitation, or a new code that cancels the old one.
+    val write: (InvitationRequest) -> Unit = { request ->
+        val couple = (home as? HomePage.Invitation)?.couple
+        home = HomePage.Invitation(couple, InvitationState.Creating)
+        scope.launch {
+            val written = try {
+                when (request) {
+                    InvitationRequest.CREATE -> {
+                        val made = createCoupleWithInvite(user, checkNotNull(birthday) { "«Invitar» waits for a birthday" })
+                        HomePage.Invitation(made, invitationWritten(checkNotNull(made.inviteCode), Instant.now()))
+                    }
+                    InvitationRequest.RENEW -> {
+                        val current = checkNotNull(couple) { "A new code needs the couple" }
+                        val code = newInvitation(user, current.id)
+                        HomePage.Invitation(current.copy(inviteCode = code), invitationWritten(code, Instant.now()))
+                    }
+                }
+            } catch (e: FirebaseException) {
+                // Firestore's, and the ID token's refresh (offline with an expired token).
+                Log.w(TAG, "Could not write the invitation", e)
+                HomePage.Invitation(couple, InvitationState.Failed(request))
+            }
+            // A partner who joined meanwhile wins: P5 is already on its way.
+            if ((home as? HomePage.Invitation)?.state != InvitationState.Joined) home = written
+        }
+    }
+
+    // Back from P3 or P4 returns home; back from a first invitation that failed returns to P1.
+    BackHandler(enabled = entry is EntryPage.Code || entry is EntryPage.Join) { entry = null }
+    val firstWriteFailed = (home as? HomePage.Invitation)?.let { it.couple == null && it.state is InvitationState.Failed } == true
+    BackHandler(enabled = entry == null && firstWriteFailed) { home = HomePage.Start }
 
     // The boards' 20 from the edge, with the 16 the calendar screen already leaves.
     Column(
@@ -106,48 +203,104 @@ fun CoupleSetup(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 4.dp, vertical = 24.dp),
     ) {
-        when (val current = state) {
+        when (state) {
             SetupState.Loading -> Unit
-            SetupState.Error -> RetryLine("No se pudo comprobar si ya tienes pareja.", onRetry = { reloads++ })
-            is SetupState.Ready -> when (val status = current.status) {
-                CoupleStatus.Single -> InviteForm(user, birthdays, onInvited = { reloads++ })
-                is CoupleStatus.Waiting -> WaitingForPartner(
+            SetupState.Error -> RetryLine(STATUS_FAILED, onRetry = { reloads++ })
+            SetupState.Ready -> when (val page = entry) {
+                is EntryPage.Together -> TogetherPage(pages = page.pages, onDone = reportPaired)
+                // A newer link's code starts the field afresh.
+                is EntryPage.Code -> key(page.prefill) {
+                    CodePage(user = user, prefill = page.prefill, onValid = { entry = EntryPage.Join(it) })
+                }
+                is EntryPage.Join -> JoinPage(
                     user = user,
-                    couple = status.couple,
-                    onJoined = reportPaired,
-                    onRenewed = { reloads++ },
+                    invite = page.invite,
+                    onJoined = { pages -> entry = EntryPage.Together(pages) },
                 )
-                // Paired, yet no calendar showed: creating them failed earlier.
-                is CoupleStatus.Paired -> RetryLine(
-                    "Ya están unidos, pero no se pudieron crear los calendarios.",
-                    onRetry = onPaired,
-                )
+                null -> when (val shown = home) {
+                    // Paired, yet no calendar showed: creating them failed earlier.
+                    null -> RetryLine(CALENDARS_FAILED, onRetry = onPaired)
+                    HomePage.Start -> StartPage(
+                        birthday = birthday,
+                        onBirthday = { birthday = it },
+                        onInvite = { write(InvitationRequest.CREATE) },
+                        onHaveInvitation = { entry = EntryPage.Code(null) },
+                    )
+                    is HomePage.Invitation -> InvitationPage(
+                        state = shown.state,
+                        onRenew = { write(InvitationRequest.RENEW) },
+                        onRetry = { (shown.state as? InvitationState.Failed)?.let { write(it.request) } },
+                        onHaveInvitation = { entry = EntryPage.Code(null) },
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * A screen's title in Alfa Slab One, a heading for the screen reader: 24 on
- * the boards for a title that names an email, 26 for «Para empezar».
+ * P1 «Para empezar» (board Entrar-Invitar after 75 A and 7817; selector-cumple
+ * SPEC's P1 layout): the picker under «¿Cuál es tu cumpleaños?», and
+ * «Invitar» 26 dp under the picker's region, riding its height; disabled
+ * until a birthday is chosen, it enables as a cut. «Tengo una invitación»
+ * opens P3.
  */
 @Composable
-private fun Title(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.headlineSmall) {
+private fun StartPage(
+    birthday: MonthDay?,
+    onBirthday: (MonthDay) -> Unit,
+    onInvite: () -> Unit,
+    onHaveInvitation: () -> Unit,
+) {
+    Title(START_TITLE, style = MaterialTheme.typography.headlineMedium)
+    QuestionLine(BIRTHDAY_QUESTION)
+    BirthdayPicker(birthday = birthday, onChosen = onBirthday)
+    MainAction(
+        text = INVITE,
+        enabled = inviteEnabled(birthday),
+        onClick = onInvite,
+        modifier = Modifier.padding(top = 26.dp),
+    )
+    SecondaryLink(HAVE_INVITATION, onClick = onHaveInvitation, modifier = Modifier.padding(top = 12.dp))
+}
+
+/**
+ * A screen's title in Alfa Slab One, a heading for the screen reader: 24 on
+ * the boards for most titles, 26 for «Para empezar».
+ */
+@Composable
+internal fun Title(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.headlineSmall) {
     Text(text = text, style = style, modifier = modifier.semantics { heading() })
 }
 
-/** Something that could not be done, with the way to try again beside it (board Entrar-Invitacion). */
+/** The question line over the picker, 26 dp under the title (selector-cumple SPEC, P1's layout). */
 @Composable
-private fun RetryLine(text: String, onRetry: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(text = text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        TextButton(onClick = onRetry) { Text("Reintentar") }
+internal fun QuestionLine(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 26.dp),
+    )
+}
+
+/** Something that could not be done, with «Reintentar» beside it (board Entrar-Invitacion). */
+@Composable
+internal fun RetryLine(text: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        TextButton(onClick = onRetry) { Text(RETRY) }
     }
 }
 
 /** A failure, after the circled mark, read out when it shows. */
 @Composable
-private fun ErrorText(text: String, modifier: Modifier = Modifier) {
+internal fun ErrorText(text: String, modifier: Modifier = Modifier) {
     val color = MaterialTheme.colorScheme.error
     Row(modifier = modifier.fillMaxWidth()) {
         Icon(
@@ -168,9 +321,15 @@ private fun ErrorText(text: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** A line under a screen's action: [retries] adds «Reintentar», otherwise it reads as a failure. */
+@Composable
+internal fun OutcomeLine(text: String, retries: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    if (retries) RetryLine(text, onRetry, modifier) else ErrorText(text, modifier)
+}
+
 /** The boards' filled button: the whole width, in Alfa Slab One. */
 @Composable
-private fun MainAction(text: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun MainAction(text: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Button(
         enabled = enabled,
@@ -188,124 +347,23 @@ private fun MainAction(text: String, enabled: Boolean, onClick: () -> Unit, modi
     }
 }
 
-/**
- * Board Entrar-Invitar, as P1 now reads (engram 7817): «Para empezar», the
- * birthday under «¿Cuál es tu cumpleaños?», and «Invitar», disabled until a
- * birthday is chosen. No email field (answer 75 A).
- */
+/** The filled button's outlined companion, in the same shape and size. */
 @Composable
-private fun InviteForm(user: FirebaseUser, birthdays: List<MonthDay>, onInvited: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var birthday by rememberSaveable { mutableStateOf<MonthDay?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    Title("Para empezar", style = MaterialTheme.typography.headlineMedium)
-    Text(
-        text = "¿Cuál es tu cumpleaños?",
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(top = 26.dp),
-    )
-    BirthdayChoice(
-        birthdays = birthdays,
-        selected = birthday,
-        onSelect = { birthday = it },
-        modifier = Modifier.padding(top = 12.dp),
-    )
-    MainAction(
-        text = if (busy) "Invitando…" else "Invitar",
-        enabled = !busy && birthday != null,
-        onClick = {
-            val myBirthday = birthday ?: return@MainAction
-            scope.launch {
-                busy = true
-                error = null
-                try {
-                    createCoupleWithInvite(user, myBirthday)
-                    onInvited()
-                } catch (e: FirebaseException) {
-                    // Firestore's, and the ID token's refresh (offline with an expired token).
-                    Log.w(TAG, "Could not invite", e)
-                    error = "No se pudo enviar la invitación. Inténtalo de nuevo."
-                } finally {
-                    busy = false
-                }
-            }
-        },
-        modifier = Modifier.padding(top = 26.dp),
-    )
-    error?.let { ErrorText(it, Modifier.padding(top = 16.dp)) }
+internal fun SecondaryAction(text: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(
+        enabled = enabled,
+        onClick = onClick,
+        shape = ActionShape,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp),
+    ) {
+        Text(text = text, style = MaterialTheme.typography.titleMedium)
+    }
 }
 
-/**
- * Board Entrar-Espera, STOPGAP for P2 «Tu invitación» (answer 78 A's texts):
- * the pages, the code printed large, and «Crear otra invitación». The snapshot
- * listener on the couple reports the partner's join (P5 on this phone).
- */
+/** A text button for the way elsewhere («Tengo una invitación», «Crear otra invitación»). */
 @Composable
-private fun WaitingForPartner(
-    user: FirebaseUser,
-    couple: Couple,
-    onJoined: () -> Unit,
-    onRenewed: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    val latestOnJoined by rememberUpdatedState(onJoined)
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    DisposableEffect(couple.id) {
-        val registration = listenForPartner(couple.id) { latestOnJoined() }
-        onDispose { registration.remove() }
-    }
-
-    PairingPages(
-        pages = pairingPages(couple),
-        partnerJoined = false,
-        modifier = Modifier.padding(top = 16.dp),
-    )
-    Title("Tu invitación", Modifier.padding(top = 40.dp))
-    Text(
-        text = "Compártela con tu pareja o muéstrale el código.",
-        style = MaterialTheme.typography.bodyLarge,
-        modifier = Modifier.padding(top = 10.dp),
-    )
-    couple.inviteCode?.let { code ->
-        Text(
-            text = displayCode(code),
-            style = MaterialTheme.typography.displaySmall,
-            modifier = Modifier.padding(top = 16.dp),
-        )
-    }
-    Text(
-        text = "Esperando a tu pareja…",
-        style = MaterialTheme.typography.bodyLarge,
-        // The board marks this line role="status": TalkBack reads it when the invitation goes out.
-        modifier = Modifier
-            .padding(top = 10.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-    )
-    TextButton(
-        enabled = !busy,
-        onClick = {
-            scope.launch {
-                busy = true
-                error = null
-                try {
-                    newInvitation(user, couple.id)
-                    onRenewed()
-                } catch (e: FirebaseException) {
-                    // Firestore's, and the ID token's refresh (offline with an expired token).
-                    Log.w(TAG, "Could not make a new invitation", e)
-                    error = "No se pudo enviar la invitación. Inténtalo de nuevo."
-                } finally {
-                    busy = false
-                }
-            }
-        },
-        modifier = Modifier.padding(top = 12.dp),
-    ) {
-        Text("Crear otra invitación")
-    }
-    error?.let { ErrorText(it, Modifier.padding(top = 16.dp)) }
+internal fun SecondaryLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    TextButton(enabled = enabled, onClick = onClick, modifier = modifier) { Text(text) }
 }

@@ -6,16 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -24,31 +21,29 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.auth.DatePage
 import com.calendariosorpresas.app.auth.drawn
-import com.calendariosorpresas.app.ui.almanac.PencilAsset
-import com.calendariosorpresas.app.ui.almanac.PencilPen
-import com.calendariosorpresas.app.ui.almanac.rememberPencilPaths
+import com.calendariosorpresas.app.ui.picker.MonthDayPicker
+import com.calendariosorpresas.app.ui.picker.PickerMode
+import com.calendariosorpresas.app.ui.picker.formatPickerDate
+import com.calendariosorpresas.app.ui.picker.parsePickerDate
 import java.time.MonthDay
 
 /**
- * The two birthday pages over the waiting and invitation screens (boards
- * Entrar-Espera and Entrar-Invitacion), [pages] as [pairingPages] orders them.
- * While [partnerJoined] is false the second one is still a dashed outline; a
- * page whose birthday is unknown is a dashed outline with no date.
- * A drawing only: the title under it says who is invited.
+ * The two birthday pages of P5 (board Entrar-Espera), [pages] as
+ * [pairingPages] orders them. The second one, the partner's, is a dashed
+ * outline that fills in as [partnerFill] goes from 0 to 1 (the dashed page
+ * fades out as the filled one fades in); a page whose birthday is unknown
+ * stays a dashed outline with no date. A drawing only: the title under it
+ * says the couple is together.
  */
 @Composable
-internal fun PairingPages(pages: List<MonthDay?>, partnerJoined: Boolean, modifier: Modifier = Modifier) {
+internal fun PairingPages(pages: List<MonthDay?>, partnerFill: Float, modifier: Modifier = Modifier) {
     if (pages.size < 2) return
     val (first, second) = pages
     Box(
@@ -69,17 +64,15 @@ internal fun PairingPages(pages: List<MonthDay?>, partnerJoined: Boolean, modifi
             } else {
                 BlankPage(null, Modifier.weight(1f).fillMaxHeight().rotate(-2f).alpha(0.85f))
             }
-            if (partnerJoined && second != null) {
-                PairPage(second, Modifier.weight(1f).rotate(2f))
-            } else {
-                BlankPage(
-                    second,
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .rotate(2f)
-                        .alpha(0.85f),
-                )
+            val fill = if (second != null) partnerFill.coerceIn(0f, 1f) else 0f
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .rotate(2f),
+            ) {
+                if (fill < 1f) BlankPage(second, Modifier.fillMaxSize().alpha(0.85f * (1f - fill)))
+                if (fill > 0f && second != null) PairPage(second, Modifier.alpha(fill))
             }
         }
     }
@@ -135,65 +128,19 @@ private fun BlankPage(day: MonthDay?, modifier: Modifier) {
 }
 
 /**
- * The inviter's birthday, one page per option (board Entrar-Invitar): a radio
- * group whose options read as their caption ("7 de abril"); the chosen page's
- * number is circled in pencil.
+ * The user's own birthday on P1 and P4 (U2.4, A1 and A16: inline, under the
+ * screen's question line): the month-day picker in its birthday mode, on its
+ * result when [birthday] is already chosen. [onChosen] gets the choice at the
+ * circle's close (D1's end, with CONFIRM), when the screen's button enables.
  */
 @Composable
-internal fun BirthdayChoice(
-    birthdays: List<MonthDay>,
-    selected: MonthDay?,
-    onSelect: (MonthDay) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .selectableGroup(),
-    ) {
-        birthdays.forEachIndexed { index, option ->
-            val chosen = option == selected
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .weight(1f)
-                    .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(option) }),
-            ) {
-                DatePage(
-                    month = pageMonth(option),
-                    number = option.dayOfMonth.toString(),
-                    sheetHeight = 104.dp,
-                    numberSize = 58.dp,
-                    numberColor = if (chosen) colors.primary else colors.onSurfaceVariant,
-                    gap = 2.dp,
-                    numberModifier = if (chosen) Modifier.pencilCircle(colors.primary) else Modifier,
-                    modifier = Modifier.rotate(if (index % 2 == 0) -1.5f else 1.5f),
-                )
-                Text(
-                    text = birthdayLabel(option),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (chosen) colors.onSurface else colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
- * The board's pencil ring, 92 by 78 around the number: the kit's circle, the
- * same mark as today's circle in the grid, drawn whole (no motion spec here).
- */
-@Composable
-private fun Modifier.pencilCircle(color: Color): Modifier {
-    val paths = rememberPencilPaths(PencilAsset.TODAY_CIRCLE)
-    val pen = remember { PencilPen() }
-    return drawBehind {
-        val dx = (size.width - 92.dp.toPx()) / 2
-        val dy = (size.height - 78.dp.toPx()) / 2
-        inset(dx, dy, dx, dy) { pen.draw(this, paths, color, alpha = 0.92f) { 1f } }
-    }
+internal fun BirthdayPicker(birthday: MonthDay?, onChosen: (MonthDay) -> Unit) {
+    MonthDayPicker(
+        value = birthday?.let(::formatPickerDate),
+        mode = PickerMode.BIRTHDAY,
+        startOnResult = birthday != null,
+        onChosen = { text -> parsePickerDate(text)?.let(onChosen) },
+        // Only an anniversary's result has «Quitar».
+        onRemoved = {},
+    )
 }
