@@ -768,3 +768,16 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     The departures and commit 1's Python edit are clean.
   - Correction: one batch by D2's writer (brief `scratchpad/d2-fix-brief.md`), part 1 B1 and part 2 B2 (with the drop-in-one-frame advisory if cheap). Then part 3, the deferred tap (L114, L115 addition 2), in the same writer since it shares the files. Then one verifier: the recheck limited to B1 and B2, plus part 3 in full. Meanwhile the parent builds the polish list (L84) inline on a separate branch in worktree e.
   - The verifier's scratch: `C:/Users/fuelc/AppData/Local/Temp/tmp.qr6tqw3yhi/`, plus `scratchpad/d2-verify/`.
+- **L117** (2026-12-12) The polish list (L84), inline by the parent on `feat/almanaque-polish` (worktree e, from dad7432):
+  - b54d2c2 `fix(app): name the photo grid only when it holds something` (c): `thumbnailListNamed(items)` in `MediaViews.kt`; the grid's name and collection info apply only from one item up. RED: an unresolved reference (`scratchpad/polish/c-red.log`). GREEN: PhotoThumbnailsTest 12/12.
+  - 9e12b21 `fix(app): start each photo change from the list its last save returned`, covering (a) and (b):
+    - `PhotoAlbumEditor` (`BuilderDay.kt`) keeps `latest`, the list the last save returned, synced from `photos` in a `SideEffect`. The ✕ and the upload read it at save time.
+    - A pick that comes back while a removal runs is dropped (`if (work.isBusy) return@MediaSources`).
+    - No JVM test: the race is in a Compose lambda's capture. `onChanged` is a synchronous state write (`{ photos = it }`), so no frame falls between the save and `latest`.
+  - Full run on e: 626 tests (625 + 1), 0 failures; `assembleDebug` OK (`scratchpad/polish/full.log`).
+  - Differential: `PhotoThumbnails` has one caller, `BuilderDay.kt:624`, and only its empty case changes. The editor's common path writes the same list as before.
+  - Risk: item 6. No test pins the read at save time. It goes to the feature-end verifier, together with D2's recheck and the deferred tap.
+  - Advisories left as accepted (taste, older than this front, or matching the board):
+    - from L93: `StaleDebtXTest`'s hand-copied wiring; a tab switch's motion before its seen days load; no press during the overscroll's release.
+    - from L94: F2–F5.
+    - from L116: the shadow's sharper blur, the circle under the flap on two-digit days, `VIRTUAL_KEY` during the sheet's exit, `entry` without keys.
