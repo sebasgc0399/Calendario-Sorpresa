@@ -104,8 +104,10 @@ import com.calendariosorpresas.app.notifications.WaitingSurprise
 import com.calendariosorpresas.app.notifications.WaitingSurpriseSheet
 import com.calendariosorpresas.app.notifications.rememberWaitingSurprise
 import com.calendariosorpresas.app.notifications.waitingSheetDue
+import com.calendariosorpresas.app.surprises.DayReadCache
 import com.calendariosorpresas.app.surprises.DayScreen
 import com.calendariosorpresas.app.surprises.SurpriseType
+import com.calendariosorpresas.app.surprises.sheetContent
 import com.calendariosorpresas.app.surprises.glyph
 import com.calendariosorpresas.app.surprises.hasPassed
 import com.calendariosorpresas.app.surprises.isClosedForFilling
@@ -255,6 +257,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     var roleAfterCover by rememberSaveable(user.uid) { mutableStateOf<Role?>(null) }
     // The page and the open day over it, in this one window (DayDestination).
     val dayHost = remember(user.uid) { DayHost() }
+    // One read per day, shared by the cell's touch-down, the waiting sheet and the day (U1).
+    val dayReads = remember(user.uid) { DayReadCache.signedIn(user.uid) }
     var notice by remember { mutableStateOf<String?>(null) }
     // The builder's palette choices by calendar id, shown before any reload.
     var chosenPalettes by remember(user.uid) { mutableStateOf(emptyMap<String, String>()) }
@@ -726,6 +730,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             },
                             // A cancelled tap (O1c) drops it too.
                             onDayPressCancel = { queue.clear() },
+                            // The day's read starts at the touch-down (W0), a queued day's too.
+                            onDayPress = { day -> dayReads.prefetch(OpenDayKey(current.calendar.id, day.id, isBuilder).readKey()) },
                             modifier = Modifier.padding(top = if (isBuilder) 6.dp else 14.dp),
                         )
                         if (isBuilder) FillLegend(Modifier.padding(top = 12.dp))
@@ -834,6 +840,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 onLater = { waiting?.dismissed = true },
                 onOpen = { day ->
                     handedOff = shown
+                    // The day shows the surprise the sheet read, with no read of its own (U1.1).
+                    dayReads.handOver(OpenDayKey(calendarId, day.id, isBuilder = false).readKey(), sheetContent(shown.surprise))
                     waiting?.dismissed = true
                     roleAfterCover = Role.RECIPIENT
                     openSource = DaySource.SHEET
@@ -1896,6 +1904,7 @@ private fun CalendarGrid(
     opens: (day: CalendarDay, locked: Boolean) -> Boolean = { _, locked -> !locked },
     flights: DayFlights? = null,
     onDayPressCancel: () -> Unit = {},
+    onDayPress: (CalendarDay) -> Unit = {},
 ) {
     val calendar = loaded.calendar
     val today = now.atZone(calendar.timeZone).toLocalDate()
@@ -1930,7 +1939,8 @@ private fun CalendarGrid(
                                     numberSize = numberSize,
                                     onClick = { onDayClick(day, locked) },
                                     onPressCancel = onDayPressCancel,
-                                    ink = look.overlay?.let { inkFor(day, it) },
+                                    onPress = { onDayPress(day) },
+                                    ink =look.overlay?.let { inkFor(day, it) },
                                     unlock = unlock?.let { it to lookBeforeOpening(day, isBuilder, special != null, fills) },
                                     opens = opens(day, locked),
                                     // An outlined number fades into the header's solid ink (judge Q1).
@@ -2004,6 +2014,7 @@ private fun DayCell(
     numberFlight: Modifier = Modifier,
     glyphFlight: Modifier = Modifier,
     onPressCancel: () -> Unit = {},
+    onPress: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
@@ -2032,9 +2043,11 @@ private fun DayCell(
     val haptics = rememberHaptics()
     val opensNow by rememberUpdatedState(opens)
     val pressCancelled by rememberUpdatedState(onPressCancel)
+    val pressed by rememberUpdatedState(onPress)
     LaunchedEffect(press) {
         press.interactions.collect { interaction ->
             cellPressHaptic(interaction, opensNow)?.let(haptics::perform)
+            if (cellPressReads(interaction, opensNow)) pressed()
             cellPress(interaction)?.let { step -> launch { pressScale.animateTo(step.scale, step.spec()) } }
             // A cancelled tap (O1c): the page scrolled, or the finger left the cell.
             if (interaction is PressInteraction.Cancel) pressCancelled()

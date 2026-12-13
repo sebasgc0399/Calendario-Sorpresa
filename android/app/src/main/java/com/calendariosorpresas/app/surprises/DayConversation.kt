@@ -144,10 +144,18 @@ internal fun composerHint(message: String, problem: MessageProblem?, isFirstRepl
  * both members once the recipient has opened the day. Both write ("los dos",
  * 46), only that day ("solo eso día", 48); the recipient's first reply has 100
  * to 200 characters (47). The phone's clock only decides whether the box to
- * write shows: `firestore.rules` holds the window on the server clock.
+ * write shows: `firestore.rules` holds the window on the server clock. Each
+ * message goes once [beforeSend] returns (the recipient's seen mark, which the
+ * rules need to take a message: [SeenGate]); a throw there fails the send.
  */
 @Composable
-internal fun DayConversation(calendarId: String, dayId: String, unlockAt: Instant, isRecipient: Boolean) {
+internal fun DayConversation(
+    calendarId: String,
+    dayId: String,
+    unlockAt: Instant,
+    isRecipient: Boolean,
+    beforeSend: suspend () -> Unit = {},
+) {
     val myUid = rememberCurrentUser()?.uid
     var messages by remember(calendarId, dayId) { mutableStateOf<List<DayMessage>?>(null) }
     var failed by remember(calendarId, dayId) { mutableStateOf(false) }
@@ -189,6 +197,7 @@ internal fun DayConversation(calendarId: String, dayId: String, unlockAt: Instan
                 // The AI's quick replies to the partner's last message (to the surprise, before the first reply).
                 val replies = rememberQuickReplies(calendarId, dayId, replyTarget(footer.messages, footer.myUid, isRecipient))
                 MessageComposer(footer.isFirstReply, replies, Modifier.padding(top = 14.dp)) { text ->
+                    beforeSend()
                     sendMessage(calendarId, dayId, footer.myUid, text, footer.isFirstReply)
                 }
             }

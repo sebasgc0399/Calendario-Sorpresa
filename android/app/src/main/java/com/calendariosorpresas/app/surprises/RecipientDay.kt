@@ -20,11 +20,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -53,7 +50,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private sealed interface RecipientState {
+internal sealed interface RecipientState {
     data object Loading : RecipientState
     data object Error : RecipientState
 
@@ -69,11 +66,36 @@ private sealed interface RecipientState {
 }
 
 /**
+ * What the recipient's day makes of its read ([DayContent]): a filled
+ * surprise; else, drawn but never filled, the server's empty mark once it set
+ * one, or the wait. The rules deny a day with nothing stored, so it reads as
+ * locked; a day the server judged at its midnight has emptyAt, and grace in a
+ * grace month.
+ */
+internal fun recipientState(content: DayContent): RecipientState = when (val result = content.surprise) {
+    is SurpriseResult.Ready -> when {
+        result.surprise.isFilled -> RecipientState.Ready(result.surprise)
+        else -> content.mark?.let { RecipientState.Locked(it) } ?: RecipientState.Waiting
+    }
+    SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked(content.mark)
+}
+
+/** The recipient's state while its day's [read] waits, failed, or holds content. */
+private fun recipientStateOf(read: DayReadState<DayContent>): RecipientState = when (read) {
+    DayReadState.Waiting -> RecipientState.Loading
+    DayReadState.Failed -> RecipientState.Error
+    is DayReadState.Ready -> recipientState(read.value)
+}
+
+/**
  * What the recipient sees in a day: the surprise, once the server lets it be
- * read. Opening a filled surprise writes the "seen" mark, which opens the
- * day's conversation. [onType] hears the opened surprise's type, for the day's
- * header. With nothing to show, the day reads as one of board Abrir-Estados'
- * states; a failed read offers «Reintentar».
+ * read, from the day's shared read ([DayReadCache]: started at the cell's
+ * touch-down, or handed over by the waiting sheet). Opening a filled surprise
+ * writes the "seen" mark; the day's conversation shows at once, and only a
+ * message waits for the mark ([SeenGate]), which the rules need to take it.
+ * [onType] hears the opened surprise's type, for the day's header. With
+ * nothing to show, the day reads as one of board Abrir-Estados' states; a
+ * failed read offers «Reintentar».
  */
 @Composable
 internal fun RecipientDay(
@@ -83,34 +105,18 @@ internal fun RecipientDay(
     isSpecialDay: Boolean = false,
     onType: (SurpriseType) -> Unit = {},
 ) {
-    var state by remember(calendarId, dayId) { mutableStateOf<RecipientState>(RecipientState.Loading) }
-    var open by remember(calendarId, dayId) { mutableStateOf<DayOpen?>(null) }
-    // Each «Reintentar» reads the day again.
-    var attempt by remember(calendarId, dayId) { mutableIntStateOf(0) }
-    LaunchedEffect(calendarId, dayId, attempt) {
-        state = RecipientState.Loading
-        state = try {
-            when (val result = fetchSurprise(calendarId, dayId)) {
-                // Drawn but never filled: once the server marked it empty, it says so.
-                is SurpriseResult.Ready -> when {
-                    result.surprise.isFilled -> RecipientState.Ready(result.surprise)
-                    else -> readEmptyMark(calendarId, dayId)?.let { RecipientState.Locked(it) } ?: RecipientState.Waiting
-                }
-                // The rules deny a day with nothing stored, so it reads as locked;
-                // a day the server judged at its midnight has emptyAt, and grace in a grace month.
-                SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked(readEmptyMark(calendarId, dayId))
-            }
+    val key = DayReadKey(calendarId, dayId, isBuilder = false)
+    val read = remember(key) { DayReadCache.reads.open(key) }
+    val state = recipientStateOf(read.state)
+    val seen = remember(key) { SeenGate { markSeen(calendarId, dayId) } }
+    val ready = state is RecipientState.Ready
+    LaunchedEffect(seen, ready) {
+        if (!ready) return@LaunchedEffect
+        try {
+            seen.pass()
         } catch (e: FirebaseFirestoreException) {
-            Log.w("RecipientDay", "Could not read surprise $dayId", e)
-            RecipientState.Error
-        }
-        if (state is RecipientState.Ready) {
-            open = try {
-                markSeen(calendarId, dayId)
-            } catch (e: FirebaseFirestoreException) {
-                Log.w("RecipientDay", "Could not mark $dayId as seen", e)
-                null
-            }
+            // A message tries the mark again before it goes.
+            Log.w("RecipientDay", "Could not mark $dayId as seen", e)
         }
     }
     val openedType = (state as? RecipientState.Ready)?.surprise?.type
@@ -120,7 +126,7 @@ internal fun RecipientDay(
     when (val current = state) {
         RecipientState.Loading -> StateLine(StateTile.OPENING, "Abriendo…", muted = true)
         RecipientState.Error -> StateLine(StateTile.FAILED, "No se pudo abrir la sorpresa. Inténtalo de nuevo.") {
-            TextButton(onClick = { attempt++ }) { Text("Reintentar", style = MaterialTheme.typography.labelLarge) }
+            TextButton(onClick = { read.restart() }) { Text("Reintentar", style = MaterialTheme.typography.labelLarge) }
         }
         is RecipientState.Locked -> {
             val now = Instant.now()
@@ -141,15 +147,14 @@ internal fun RecipientDay(
                 unlockAt = unlockAt,
                 isSpecialDay = isSpecialDay,
             )
-            if (open != null) {
-                if (current.surprise.type == SurpriseType.CHALLENGE) {
-                    Spacer(Modifier.height(26.dp))
-                    ProofUpload(calendarId, dayId, unlockAt, current.surprise.dueAt)
-                }
-                // Board Abrir-Mensaje: a dashed rule over the day's conversation.
-                DashedRule(Modifier.padding(top = 26.dp, bottom = 18.dp))
-                DayConversation(calendarId, dayId, unlockAt, isRecipient = true)
+            // Neither the proof (storage.rules) nor reading the conversation needs the seen mark.
+            if (current.surprise.type == SurpriseType.CHALLENGE) {
+                Spacer(Modifier.height(26.dp))
+                ProofUpload(calendarId, dayId, unlockAt, current.surprise.dueAt)
             }
+            // Board Abrir-Mensaje: a dashed rule over the day's conversation.
+            DashedRule(Modifier.padding(top = 26.dp, bottom = 18.dp))
+            DayConversation(calendarId, dayId, unlockAt, isRecipient = true, beforeSend = seen::pass)
         }
     }
 }

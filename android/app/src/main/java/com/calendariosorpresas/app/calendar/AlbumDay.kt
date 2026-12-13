@@ -1,32 +1,34 @@
 package com.calendariosorpresas.app.calendar
 
-import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.surprises.DayContent
 import com.calendariosorpresas.app.surprises.DayConversation
 import com.calendariosorpresas.app.surprises.DayOpen
+import com.calendariosorpresas.app.surprises.DayReadCache
+import com.calendariosorpresas.app.surprises.DayReadKey
+import com.calendariosorpresas.app.surprises.DayReadState
 import com.calendariosorpresas.app.surprises.ProofView
+import com.calendariosorpresas.app.surprises.SeenState
 import com.calendariosorpresas.app.surprises.Surprise
 import com.calendariosorpresas.app.surprises.SurpriseContent
 import com.calendariosorpresas.app.surprises.SurpriseResult
 import com.calendariosorpresas.app.surprises.SurpriseType
-import com.calendariosorpresas.app.surprises.fetchOpen
-import com.calendariosorpresas.app.surprises.fetchSurprise
-import com.google.firebase.firestore.FirebaseFirestoreException
 
-private const val TAG = "AlbumDay"
-
-private sealed interface AlbumDayState {
+internal sealed interface AlbumDayState {
     data object Loading : AlbumDayState
     data object Error : AlbumDayState
     data class Loaded(val surprise: SurpriseResult, val open: DayOpen?) : AlbumDayState
 }
+
+/** The album's day from the day's shared read: its surprise and seen mark, one that can't be read counting as none. */
+internal fun albumDayState(content: DayContent): AlbumDayState.Loaded =
+    AlbumDayState.Loaded(content.surprise, (content.seen as? SeenState.Loaded)?.open)
 
 /**
  * One day of the album, as it was: the surprise (its photos, a voucher's state
@@ -43,6 +45,9 @@ private sealed interface AlbumDayState {
  * A day the midnight job left empty ([CalendarDay.emptyAt]) shows as empty,
  * without reading anything, with [emptyDayText]. [owesDebt]: the user has an
  * open debt; the rules then keep a day they never opened closed, here too.
+ *
+ * It reads the day's shared read ([DayReadCache]), the same one the day's
+ * own screen reads: a day seen there shows at once, refreshed behind it.
  */
 @Composable
 internal fun AlbumDay(calendarId: String, day: CalendarDay, isBuilder: Boolean, owesDebt: Boolean) {
@@ -50,13 +55,12 @@ internal fun AlbumDay(calendarId: String, day: CalendarDay, isBuilder: Boolean, 
         Text(emptyDayText(grace = day.grace, isBuilder = isBuilder))
         return
     }
-    val state by produceState<AlbumDayState>(AlbumDayState.Loading, calendarId, day.id) {
-        value = try {
-            AlbumDayState.Loaded(fetchSurprise(calendarId, day.id), readOpen(calendarId, day.id))
-        } catch (e: FirebaseFirestoreException) {
-            Log.w(TAG, "Could not read day ${day.id} of $calendarId", e)
-            AlbumDayState.Error
-        }
+    val key = DayReadKey(calendarId, day.id, isBuilder)
+    val read = remember(key) { DayReadCache.reads.open(key) }
+    val state = when (val readState = read.state) {
+        DayReadState.Waiting -> AlbumDayState.Loading
+        DayReadState.Failed -> AlbumDayState.Error
+        is DayReadState.Ready -> albumDayState(readState.value)
     }
     when (val current = state) {
         AlbumDayState.Loading -> Text("Abriendo…")
@@ -93,15 +97,6 @@ internal fun emptyDayText(grace: Boolean, isBuilder: Boolean): String = when {
     isBuilder -> "Este día quedó vacío: te costó una X."
     else -> "Este día quedó vacío: a tu pareja le costó una X."
 }
-
-/** The seen mark, or null when there is none or it cannot be read: the day still shows. */
-private suspend fun readOpen(calendarId: String, dayId: String): DayOpen? =
-    try {
-        fetchOpen(calendarId, dayId)
-    } catch (e: FirebaseFirestoreException) {
-        Log.w(TAG, "Could not read the seen mark of $dayId", e)
-        null
-    }
 
 /** The surprise, a challenge's proof and the day's conversation (closed by now). */
 @Composable

@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.surprises.DayReadKey
 import com.calendariosorpresas.app.ui.almanac.ArrowBack
 import com.calendariosorpresas.app.ui.almanac.DayFlightKey
 import com.calendariosorpresas.app.ui.almanac.DayPath
@@ -441,6 +442,17 @@ internal fun cellPressHaptic(interaction: Interaction, opens: Boolean): Haptic? 
     interaction is PressInteraction.Release -> Haptic.RELEASE
     else -> null
 }
+
+/**
+ * Whether a cell's [interaction] starts its day's read (abrir-dia W0, U1.2):
+ * the touch-down on a cell that [opens], not the lift. A cancelled tap leaves
+ * the read running, for the next open; a locked day, or one the debt keeps
+ * closed, reads nothing, as the rules would refuse it.
+ */
+internal fun cellPressReads(interaction: Interaction, opens: Boolean): Boolean = opens && interaction is PressInteraction.Press
+
+/** The day's shared read ([DayReadKey]) for the open day's ids and role. */
+internal fun OpenDayKey.readKey(): DayReadKey = DayReadKey(calendarId, dayId, isBuilder)
 
 /**
  * The day whose cell holds its flight keys ([DayFlightKey]) while the host
