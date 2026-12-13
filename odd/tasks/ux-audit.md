@@ -298,3 +298,9 @@ So "ready for the phone pass" means:
     - the 20 sp titles go to `title`;
     - the ★ mark stays at 14.
   - **Phone check:** the source buttons are now 52 dp with 15 sp labels, while `sourceLayout`'s widths assume 13 sp, so check the labels for wrapping at 1.3×.
+- **L11** (2026-12-13) UX ruled on A4's calls. 1, 2 and 5 are accepted. The others got rules, applied inline in 08b8288:
+  - **Rule 3:** a button's size goes by its width, so «Guardar» beside a photo is compact.
+  - **Rule 4:** dialog titles take `title`, and a heading inside a page above content takes `bodyStrong`, so the media words' title is now `titleSmall`.
+  - **Rule 6:** button labels never wrap. The source buttons now measure their labels with TextMeasurer and stack 12 dp apart when a label wouldn't fit on one line. Tiles test their longest word, which I asked UX to confirm. RED was a compile failure on the new `sourceLayout(style, labelWidthsDp, widthDp)`; GREEN was `surprises.*` with exit 0, and MediaSourcesTest gave 10/10.
+  - **Follow-up, not blocking:** an `interactionSource` parameter on PrimaryButton and SecondaryButton, so «¡Girar!», «Otras ideas» and the picker stop copying tokens.
+  - **Seam:** with A3 and A4 merged and the follow-ups in, the run gave 1037 tests, 0 failures, and assembleDebug built.
