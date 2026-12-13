@@ -27,6 +27,11 @@ internal const val SIGN_OUT_TITLE = "¿Salir de tu cuenta?"
 internal const val SIGN_OUT_TEXT =
     "Tus calendarios y tus X quedan guardados. Para volver, entra con la misma cuenta de Google."
 
+/** The question before an anniversary leaves (UX batch, text 96): anniversaries are shared. */
+internal const val REMOVE_ANNIVERSARY_TITLE = "¿Quitar este aniversario?"
+internal const val REMOVE_ANNIVERSARY_TEXT = "Tu pareja también deja de verlo."
+internal const val REMOVE_ANNIVERSARY_CONFIRM = "Quitar"
+
 /** The album's line when no calendar month is shown: the album's own words (board Album-Lista). */
 private const val ALBUM_KEPT = "Los calendarios cuyo mes ya terminó, con lo que guardó cada día."
 

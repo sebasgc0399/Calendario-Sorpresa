@@ -3,9 +3,6 @@ package com.calendariosorpresas.app.couple
 import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,7 +13,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.surprises.EditorStatus
+import com.calendariosorpresas.app.surprises.StatusPlacement
+import com.calendariosorpresas.app.ui.PrimaryButton
 import com.calendariosorpresas.app.ui.almanac.AccelerateEasing
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
 import com.google.firebase.FirebaseException
@@ -31,9 +30,11 @@ private const val TAG = "PairingJoin"
 /**
  * P4, joining (U3.4; selector-cumple SPEC A16): «{Nombre} te invitó a armar
  * calendarios juntos.» with the invite's inviterName, the joiner's birthday
- * through the picker under «¿Cuál es tu cumpleaños?», and «Unirme», which
- * waits for the birthday and enables as a cut. It runs [joinCouple] once; a
- * failure offers «Reintentar». [onJoining] says when the join's writes start
+ * through the picker under «¿Cuál es tu cumpleaños?», and «Unirme» pinned at
+ * the bottom (S9), which waits for the birthday and enables as a cut. It
+ * runs [joinCouple] once, saying «Uniéndome…» meanwhile (text 93); after a
+ * failure the same Primary says «Reintentar» ([joinButton]), with the
+ * outcome directly above it. [onJoining] says when the join's writes start
  * and when they settle without joining, so nothing leaves P4 meanwhile. Once
  * joined, P4 fades out (the fade-through's first half, P5-A3) as the couple
  * is read, and [onJoined] gets its two pages for P5.
@@ -93,27 +94,23 @@ internal fun JoinPage(
         }
     }
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .graphicsLayer { alpha = shown.value },
+    val button = joinButton(birthday, state)
+    PinnedStep(
+        modifier = Modifier.graphicsLayer { alpha = shown.value },
+        actions = {
+            // The outcome directly above the pinned block (F5).
+            joinLine(state)?.let { line -> EditorStatus(line, failed = true, placement = StatusPlacement.ABOVE_ACTIONS) }
+            PrimaryButton(
+                text = button.text,
+                onClick = join,
+                enabled = button.enabled,
+                busy = button.busy,
+                busyText = JOINING,
+            )
+        },
     ) {
         Title(invitationTitle(invite.inviterName))
         QuestionLine(BIRTHDAY_QUESTION)
         BirthdayPicker(birthday = birthday, onChosen = { birthday = it })
-        MainAction(
-            text = JOIN,
-            enabled = joinEnabled(birthday, state),
-            onClick = join,
-            modifier = Modifier.padding(top = 26.dp),
-        )
-        joinLine(state)?.let { line ->
-            OutcomeLine(
-                text = line,
-                retries = joinRetries(state),
-                onRetry = join,
-                modifier = Modifier.padding(top = 16.dp),
-            )
-        }
     }
 }

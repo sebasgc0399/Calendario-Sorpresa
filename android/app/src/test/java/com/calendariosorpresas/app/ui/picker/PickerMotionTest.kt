@@ -132,16 +132,16 @@ class PickerMotionTest {
     }
 
     @Test
-    fun `the page is the whole region, its days in 7 columns of 51_43 dp and rows of 72 from y 88`() {
+    fun `the page is the whole region, its days in 7 columns of 53_14 dp across it and rows of 72 from y 88`() {
         assertRect(Rect(0f, 0f, 372f, 464.8f), design.page)
-        assertEquals(360f / 7f, design.columnWidth, 0.001f)
-        // The 7, as the storyboard measures it, with its 44 x 50 circle around it.
-        assertEquals(Offset(340.29f, 124.5f).x, design.dayCentre(7).x, 0.01f)
+        assertEquals(372f / 7f, design.columnWidth, 0.001f)
+        // The 7 in the last column (UX batch K7: no side margin of the page's own), its 44 x 50 circle around it.
+        assertEquals(Offset(345.43f, 124.5f).x, design.dayCentre(7).x, 0.01f)
         assertEquals(124.5f, design.dayCentre(7).y, 0.01f)
-        assertRect(Rect(318.29f, 99.5f, 362.29f, 149.5f), design.dayRing(7))
+        assertRect(Rect(323.43f, 99.5f, 367.43f, 149.5f), design.dayRing(7))
         // Day 1 in the first column, no weekdays; the 31st on the fifth row still inside the page.
-        assertRect(Rect(6f, 88f, 6f + 360f / 7f, 160f), design.dayCell(1))
-        assertRect(Rect(6f, 376f, 6f + 360f / 7f, 448f), design.dayCell(29))
+        assertRect(Rect(0f, 88f, 372f / 7f, 160f), design.dayCell(1))
+        assertRect(Rect(0f, 376f, 372f / 7f, 448f), design.dayCell(29))
         assertTrue(design.dayCell(31).bottom <= PickerSize.GRID_HEIGHT)
         assertRect(Rect(4f, 32f, 52f, 80f), PickerSize.BACK)
         assertEquals(28f, PickerSize.PAGE_BAND)
@@ -160,9 +160,10 @@ class PickerMotionTest {
     }
 
     @Test
-    fun `«Cambiar» wraps its words with 16 dp each side, as the secondary outlined button`() {
-        assertEquals(16f, PickerSize.BUTTON_PADDING)
-        assertEquals(48f, PickerSize.BUTTON_HEIGHT)
+    fun `beside the sheet «Cambiar» is the compact Secondary, 44 drawn in a 48 touch box, 14 dp each side of its words`() {
+        assertEquals(14f, design.buttonPadding)
+        assertEquals(48f, design.buttonHeight)
+        assertEquals(44f, design.buttonFace)
     }
 
     @Test
@@ -236,10 +237,10 @@ class PickerMotionTest {
     fun `the hero page keeps one height in every view, the picking states' 464_8, 24 dp and the action block`() {
         val birthday = PickerGeometry(width = PickerSize.DESIGN_WIDTH, layout = ResultLayout.HERO)
         assertEquals(24f, PickerSize.ACTIONS_GAP)
-        assertEquals(464.8f + 24f + 48f, birthday.pickingHeight, 0.001f)
+        assertEquals(464.8f + 24f + 52f, birthday.pickingHeight, 0.001f)
         assertEquals(birthday.pickingHeight, birthday.resultHeight, 0f)
         val anniversary = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = PickerMode.ANNIVERSARY, layout = ResultLayout.HERO)
-        assertEquals(464.8f + 24f + 48f + 12f + 48f, anniversary.pickingHeight, 0.001f)
+        assertEquals(464.8f + 24f + 52f + 12f + 52f, anniversary.pickingHeight, 0.001f)
         assertEquals(anniversary.pickingHeight, anniversary.resultHeight, 0f)
         // The picking states are drawn as before: the grid and the page start at the region's top.
         assertRect(design.sheet(4), birthday.sheet(4))
@@ -247,20 +248,20 @@ class PickerMotionTest {
     }
 
     @Test
-    fun `a birthday's action block is «Cambiar» across the region, 48 dp, ending the region`() {
+    fun `a birthday's action block is «Cambiar» across the region, 52 dp, ending the region`() {
         val birthday = PickerGeometry(width = PickerSize.DESIGN_WIDTH, layout = ResultLayout.HERO)
-        assertRect(Rect(0f, 488.8f, 372f, 536.8f), birthday.button(ResultButton.CAMBIAR))
+        assertRect(Rect(0f, 488.8f, 372f, 540.8f), birthday.button(ResultButton.CAMBIAR))
         assertEquals(birthday.resultHeight, birthday.button(ResultButton.CAMBIAR).bottom, 0.001f)
     }
 
     @Test
     fun `an anniversary's action block is «Quitar», 12 dp, then «Cambiar» nearest the thumb`() {
         val anniversary = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = PickerMode.ANNIVERSARY, layout = ResultLayout.HERO)
-        assertRect(Rect(0f, 488.8f, 372f, 536.8f), anniversary.button(ResultButton.QUITAR))
-        assertRect(Rect(0f, 548.8f, 372f, 596.8f), anniversary.button(ResultButton.CAMBIAR))
+        assertRect(Rect(0f, 488.8f, 372f, 540.8f), anniversary.button(ResultButton.QUITAR))
+        assertRect(Rect(0f, 552.8f, 372f, 604.8f), anniversary.button(ResultButton.CAMBIAR))
         assertEquals(anniversary.resultHeight, anniversary.button(ResultButton.CAMBIAR).bottom, 0.001f)
-        // «Quitar»'s leading cross: 14 dp, 8 dp before its word.
-        assertEquals(14f, PickerSize.QUITAR_ICON)
+        // «Quitar»'s leading cross: the set's 18 dp icon, 8 dp before its word.
+        assertEquals(18f, PickerSize.QUITAR_ICON)
         assertEquals(8f, PickerSize.QUITAR_ICON_GAP)
     }
 
@@ -268,7 +269,6 @@ class PickerMotionTest {
     fun `the step caption keeps its 20 dp line in every view, so the region starts 36 dp under the question line (A20)`() {
         assertEquals(4f, PickerSize.CAPTION_TOP)
         assertEquals(20f, PickerSize.CAPTION_LINE)
-        assertEquals(14f, PickerSize.CAPTION_TEXT)
         assertEquals(12f, PickerSize.CAPTION_GAP)
         assertEquals(36f, PickerSize.REGION_TOP, 0.001f)
         // On P1 the question line ends at 197.4 dp: the region 233.4-698.2 under the grid, 233.4-359.4 under the result,
@@ -294,7 +294,7 @@ class PickerMotionTest {
         val narrow = PickerGeometry(width = 320f)
         assertRect(Rect(112f, 0f, 208f, 107.2f), narrow.sheet(2))
         assertRect(Rect(224f, 0f, 320f, 107.2f), narrow.sheet(3))
-        assertEquals(44f, narrow.columnWidth, 0.001f)
+        assertEquals(320f / 7f, narrow.columnWidth, 0.001f)
         assertRect(Rect(0f, 0f, 320f, 464.8f), narrow.page)
     }
 }

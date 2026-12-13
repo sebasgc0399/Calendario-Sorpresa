@@ -1,7 +1,14 @@
 package com.calendariosorpresas.app.ui.picker
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Typography
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.TextStyle
+import com.calendariosorpresas.app.ui.AppButtonSize
+import com.calendariosorpresas.app.ui.OutlinedLook
+import com.calendariosorpresas.app.ui.destructiveLook
+import com.calendariosorpresas.app.ui.secondaryLook
 
 /*
  * The picker's layout (selector-cumple SPEC.md, "Conventions" and "Layout",
@@ -21,15 +28,21 @@ internal object PickerSize {
     /** The region with the result. */
     const val RESULT_HEIGHT = 126f
 
-    /** The step caption: 4 dp under the question line, a 20 dp line in every view (A20), Roboto 400 14 sp. */
+    /**
+     * The step caption: 4 dp under the question line, a line of at least 20 dp
+     * in every view (A20), in the small role ([captionStyle], [captionBoxHeight]).
+     */
     const val CAPTION_TOP = 4f
     const val CAPTION_LINE = 20f
-    const val CAPTION_TEXT = 14f
 
     /** The region follows 12 dp under the caption's line. */
     const val CAPTION_GAP = 12f
 
-    /** Where the region starts under the question line: on P1 at 197.4 + 36 = 233.4 dp. */
+    /**
+     * Where the region starts under the question line at the phone's normal
+     * font size: on P1 at 197.4 + 36 = 233.4 dp. A larger font's caption
+     * pushes it down ([captionBoxHeight]).
+     */
     const val REGION_TOP = CAPTION_TOP + CAPTION_LINE + CAPTION_GAP
 
     /** A grid sheet: the album thumbnail × 1.6. */
@@ -59,8 +72,12 @@ internal object PickerSize {
     /** The page's back arrow: its 48 dp target. */
     val BACK = Rect(4f, 32f, 52f, 80f)
 
-    /** The page's days: 7 columns between 6 dp margins, rows of 72 dp from y 88, a grid line on each cell's top. */
-    const val DAYS_X = 6f
+    /**
+     * The page's days: 7 columns across the whole page (UX batch K7: with the
+     * screens' 20 dp margins a day is 49 dp on a 384 dp phone), rows of 72 dp
+     * from y 88, a grid line on each cell's top.
+     */
+    const val DAYS_X = 0f
     const val DAYS_TOP = 88f
     const val ROW_HEIGHT = 72f
 
@@ -87,19 +104,16 @@ internal object PickerSize {
 
     /**
      * «Cambiar» and, 12 dp under it, an anniversary's «Quitar», from this x:
-     * the app's secondary outlined button (account's PlainButton look), 48 dp
-     * tall, the column centred on the sheet's height.
+     * drawn with the button set's Secondary and Destructive tokens
+     * ([resultButtonLook]), the column centred on the sheet's height. Their
+     * sizes are the set's ([PickerGeometry.buttonHeight]).
      */
     const val BUTTONS_X = 194f
-    const val BUTTON_HEIGHT = 48f
     const val BUTTON_GAP = 12f
 
-    /** A button's words with this much on each side: beside the sheet its width wraps them. */
-    const val BUTTON_PADDING = 16f
-
-    /** «Quitar»'s leading cross (armar_remove), this size and this far before its word. */
-    const val QUITAR_ICON = 14f
-    const val QUITAR_ICON_GAP = 8f
+    /** «Quitar»'s leading cross (armar_remove): the set's leading icon, this far before its word (F2). */
+    val QUITAR_ICON: Float = AppButtonSize.Icon.value
+    val QUITAR_ICON_GAP: Float = AppButtonSize.IconGap.value
 
     /**
      * «Tu cuenta»'s hero (B1): the result sheet × 1.38, so that its number is
@@ -281,11 +295,33 @@ internal class PickerGeometry(
     val resultRing: Rect get() = result.ring
 
     /**
-     * [button]'s place, 48 dp tall, its column 12 dp apart. Inline: beside the
-     * sheet from [PickerSize.BUTTONS_X] to the region's edge, the column
-     * centred on the sheet's height, «Cambiar» on top. The hero: across the
-     * region from [actionsTop], ending it, «Cambiar» at the bottom, nearest the
-     * thumb. A button the result does not have has no place.
+     * A result button's touch box, which [button] places (F2): beside the
+     * inline sheet the compact Secondary's 48, the hero's full-width buttons
+     * their least 52.
+     */
+    val buttonHeight: Float get() = when (layout) {
+        ResultLayout.INLINE -> AppButtonSize.CompactTouch.value
+        ResultLayout.HERO -> AppButtonSize.Full.value
+    }
+
+    /** A result button as drawn, centred in its touch box: compact, 44; full width, the whole 52. */
+    val buttonFace: Float get() = when (layout) {
+        ResultLayout.INLINE -> AppButtonSize.Compact.value
+        ResultLayout.HERO -> AppButtonSize.Full.value
+    }
+
+    /** A result button's words from its sides: the compact Secondary's 14 (its width wraps them), or the full width's 16. */
+    val buttonPadding: Float get() = when (layout) {
+        ResultLayout.INLINE -> AppButtonSize.SecondaryCompactPadding.value
+        ResultLayout.HERO -> AppButtonSize.FullPadding.value
+    }
+
+    /**
+     * [button]'s place, [buttonHeight] tall, its column 12 dp apart. Inline:
+     * beside the sheet from [PickerSize.BUTTONS_X] to the region's edge, the
+     * column centred on the sheet's height, «Cambiar» on top. The hero: across
+     * the region from [actionsTop], ending it, «Cambiar» at the bottom, nearest
+     * the thumb. A button the result does not have has no place.
      */
     fun button(button: ResultButton): Rect {
         val order = when (layout) {
@@ -294,19 +330,44 @@ internal class PickerGeometry(
         }
         val index = order.indexOf(button)
         require(index >= 0) { "A ${mode.name.lowercase()} result has no $button" }
-        val step = index * (PickerSize.BUTTON_HEIGHT + PickerSize.BUTTON_GAP)
+        val step = index * (buttonHeight + PickerSize.BUTTON_GAP)
         return when (layout) {
             ResultLayout.INLINE -> {
                 val top = (PickerSize.RESULT.height - stackHeight()) / 2f + step
-                Rect(PickerSize.BUTTONS_X, top, width, top + PickerSize.BUTTON_HEIGHT)
+                Rect(PickerSize.BUTTONS_X, top, width, top + buttonHeight)
             }
-            ResultLayout.HERO -> Rect(0f, actionsTop + step, width, actionsTop + step + PickerSize.BUTTON_HEIGHT)
+            ResultLayout.HERO -> Rect(0f, actionsTop + step, width, actionsTop + step + buttonHeight)
         }
     }
 
     /** The result's buttons' column, top to bottom. */
     private fun stackHeight(): Float {
         val count = resultButtons(mode).size
-        return count * PickerSize.BUTTON_HEIGHT + (count - 1) * PickerSize.BUTTON_GAP
+        return count * buttonHeight + (count - 1) * PickerSize.BUTTON_GAP
     }
+}
+
+/** The step caption's type: the small role, with no size of its own (UX batch K8). */
+internal fun captionStyle(typography: Typography): TextStyle = typography.bodySmall
+
+/**
+ * The step caption's box for a text line [lineDp] dp tall (its sp at the
+ * phone's font size): the 20 dp line, or the text's own when it is taller,
+ * so a larger font pushes the region down instead of reaching the grid (K11).
+ */
+internal fun captionBoxHeight(lineDp: Float): Float = maxOf(PickerSize.CAPTION_LINE, lineDp)
+
+/** A result button's line and words: «Cambiar» a Secondary's, «Quitar» a Destructive's (F2). */
+internal fun resultButtonLook(scheme: ColorScheme, button: ResultButton): OutlinedLook = when (button) {
+    ResultButton.CAMBIAR -> secondaryLook(scheme, enabled = true)
+    ResultButton.QUITAR -> destructiveLook(scheme, enabled = true)
+}
+
+/**
+ * «Quitar»'s tap: through the screen's question when it [ask]s one, which
+ * gets [remove] to run once the person confirms (K4); [remove] at once
+ * otherwise. A question left unanswered removes nothing.
+ */
+internal fun tapQuitar(ask: ((remove: () -> Unit) -> Unit)?, remove: () -> Unit) {
+    if (ask != null) ask(remove) else remove()
 }

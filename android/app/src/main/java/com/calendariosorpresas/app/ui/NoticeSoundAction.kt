@@ -32,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.notifications.appSoundsOn
@@ -139,7 +138,7 @@ fun AppSoundsRow(on: Boolean, onChoose: (Boolean) -> Unit, modifier: Modifier = 
     ) {
         Text(
             text = APP_SOUNDS_LABEL,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.labelLarge,
             color = colors.onSurface,
             modifier = Modifier.weight(1f),
         )
@@ -195,7 +194,7 @@ private fun SoundOption(sound: Boolean, selected: Boolean, onSelect: () -> Unit)
         )
         Text(
             text = noticeSoundLabel(sound),
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.labelLarge,
             color = colors.onSurface,
             modifier = Modifier.weight(1f),
         )

@@ -1,15 +1,14 @@
 package com.calendariosorpresas.app.couple
 
 import android.util.Log
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.calendariosorpresas.app.account.PaperDialog
+import com.calendariosorpresas.app.ui.PrimaryButton
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 
@@ -43,11 +42,10 @@ fun PairedInviteLink(user: FirebaseUser) {
         }
     }
 
+    // The app's dialog chrome (F9), titled with text 88, and one Primary «Listo».
     if (shown) {
-        AlertDialog(
-            onDismissRequest = { shown = false },
-            confirmButton = { TextButton(onClick = { shown = false }) { Text(DONE) } },
-            text = { Text(ALREADY_PAIRED) },
-        )
+        PaperDialog(title = ALREADY_PAIRED, text = null, onDismissRequest = { shown = false }) {
+            PrimaryButton(text = DONE, onClick = { shown = false })
+        }
     }
 }

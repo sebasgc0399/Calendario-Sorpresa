@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -99,29 +98,6 @@ internal fun PaperTop(height: Int, handle: Boolean) {
                 .fillMaxWidth()
                 .height(5.dp)
                 .background(tones.sheetEdge, TornStripShape),
-        )
-    }
-}
-
-/** A page's title with the way back to the sheet's list before it (board Cuenta-Avisos). */
-@Composable
-internal fun BackTitle(title: String, onBack: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 8.dp, top = 12.dp, end = 20.dp),
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(painterResource(R.drawable.account_back), contentDescription = BACK_TO_ACCOUNT, modifier = Modifier.size(24.dp))
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier
-                .weight(1f)
-                .semantics { heading() },
         )
     }
 }

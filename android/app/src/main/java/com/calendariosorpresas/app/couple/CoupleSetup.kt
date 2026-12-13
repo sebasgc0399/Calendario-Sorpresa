@@ -3,23 +3,19 @@ package com.calendariosorpresas.app.couple
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,17 +29,21 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.ui.ButtonStack
+import com.calendariosorpresas.app.ui.PrimaryButton
+import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.Spacing
+import com.calendariosorpresas.app.ui.StateBlock
+import com.calendariosorpresas.app.ui.StateKind
 import com.google.firebase.FirebaseException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -54,17 +54,6 @@ import java.time.Instant
 import java.time.MonthDay
 
 private const val TAG = "CoupleSetup"
-
-/** The filled buttons' shape on the boards Entrar-*. */
-private val ActionShape = RoundedCornerShape(6.dp)
-
-private sealed interface SetupState {
-    data object Loading : SetupState
-    data object Error : SetupState
-
-    /** Loaded: the home ([HomePage]) follows the user's couple and its pending invite. */
-    data object Ready : SetupState
-}
 
 /** P3 and P4 through a rotation, with a link's code and the invite ([savedEntry]). */
 private val EntrySaver = Saver<EntryPage?, ArrayList<String?>>(
@@ -221,17 +210,26 @@ fun CoupleSetup(
     val firstWriteFailed = (home as? HomePage.Invitation)?.let { it.couple == null && it.state is InvitationState.Failed } == true
     BackHandler(enabled = entry == null && firstWriteFailed) { home = HomePage.Start }
 
-    // The boards' 20 from the edge, with the 16 the calendar screen already leaves.
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 4.dp, vertical = 24.dp),
-    ) {
-        when (state) {
-            SetupState.Loading -> Unit
-            SetupState.Error -> RetryLine(STATUS_FAILED, onRetry = { reloads++ })
-            SetupState.Ready -> when (val page = entry) {
+    // The calendar screen already leaves the 20 dp side margin (F7); each step lays out its own height.
+    Column(modifier.fillMaxSize()) {
+        val block = setupBlock(state, home, entry)
+        if (block != null) {
+            StateBlock(
+                kind = block.kind,
+                message = block.message,
+                // A failure is read out when it shows, as its line was.
+                modifier = Modifier
+                    .weight(1f)
+                    .then(if (block.kind == StateKind.ERROR) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
+                onAction = when (state) {
+                    SetupState.Error -> ({ reloads += 1 })
+                    // Paired, yet no calendar showed: creating them failed earlier.
+                    SetupState.Ready -> onPaired
+                    SetupState.Loading -> null
+                },
+            )
+        } else {
+            when (val page = entry) {
                 is EntryPage.Together -> TogetherPage(
                     pages = page.pages,
                     arrival = page.arrival,
@@ -241,12 +239,19 @@ fun CoupleSetup(
                     },
                     onDone = reportPaired,
                     waitingCopy = page.waiting?.let { waiting ->
-                        { InvitationPage(state = waiting, onRenew = {}, onRetry = {}, onHaveInvitation = {}) }
+                        { InvitationPage(state = waiting, coupleCode = null, onRenew = {}, onRetry = {}, onHaveInvitation = {}) }
                     },
                 )
                 // A newer link's code starts the field afresh.
                 is EntryPage.Code -> key(page.prefill) {
-                    CodePage(user = user, prefill = page.prefill, onValid = { entry = EntryPage.Join(it) })
+                    CodePage(
+                        user = user,
+                        prefill = page.prefill,
+                        onValid = { entry = EntryPage.Join(it) },
+                        // The header's arrow goes where the system's back goes.
+                        onBack = { if (backLeavesEntry(joining)) entry = null },
+                        headerModifier = Modifier.bleed(Spacing.Side),
+                    )
                 }
                 is EntryPage.Join -> JoinPage(
                     user = user,
@@ -263,8 +268,8 @@ fun CoupleSetup(
                     },
                 )
                 null -> when (val shown = home) {
-                    // Paired, yet no calendar showed: creating them failed earlier.
-                    null -> RetryLine(CALENDARS_FAILED, onRetry = onPaired)
+                    // Paired, yet no calendar showed: [setupBlock]'s state block is up instead.
+                    null -> Unit
                     HomePage.Start -> StartPage(
                         birthday = birthday,
                         onBirthday = { birthday = it },
@@ -274,6 +279,7 @@ fun CoupleSetup(
                     is HomePage.Invitation -> InvitationPage(
                         // While the joined couple is read, P2 keeps what it showed.
                         state = shown.state.takeUnless { it == InvitationState.Joined } ?: waitingShown ?: shown.state,
+                        coupleCode = shown.couple?.inviteCode,
                         onRenew = { write(InvitationRequest.RENEW) },
                         onRetry = { (shown.state as? InvitationState.Failed)?.let { write(it.request) } },
                         onHaveInvitation = { entry = EntryPage.Code(null) },
@@ -286,10 +292,10 @@ fun CoupleSetup(
 
 /**
  * P1 «Para empezar» (board Entrar-Invitar after 75 A and 7817; selector-cumple
- * SPEC's P1 layout): the picker under «¿Cuál es tu cumpleaños?», and
- * «Invitar» 26 dp under the picker's region, riding its height; disabled
- * until a birthday is chosen, it enables as a cut. «Tengo una invitación»
- * opens P3.
+ * SPEC's P1 layout): the picker under «¿Cuál es tu cumpleaños?», then the
+ * pinned block (S9): «Invitar», disabled until a birthday is chosen, and
+ * «Tengo una invitación», which opens P3, under it. «Invitar» stays where it
+ * is when the grid collapses (D3).
  */
 @Composable
 private fun StartPage(
@@ -298,118 +304,80 @@ private fun StartPage(
     onInvite: () -> Unit,
     onHaveInvitation: () -> Unit,
 ) {
-    Title(START_TITLE, style = MaterialTheme.typography.headlineMedium)
-    QuestionLine(BIRTHDAY_QUESTION)
-    BirthdayPicker(birthday = birthday, onChosen = onBirthday)
-    MainAction(
-        text = INVITE,
-        enabled = inviteEnabled(birthday),
-        onClick = onInvite,
-        modifier = Modifier.padding(top = 26.dp),
-    )
-    SecondaryLink(HAVE_INVITATION, onClick = onHaveInvitation, modifier = Modifier.padding(top = 12.dp))
+    PinnedStep(
+        actions = {
+            ButtonStack {
+                PrimaryButton(text = INVITE, onClick = onInvite, enabled = inviteEnabled(birthday))
+                SecondaryButton(text = HAVE_INVITATION, onClick = onHaveInvitation)
+            }
+        },
+    ) {
+        Title(START_TITLE)
+        QuestionLine(BIRTHDAY_QUESTION)
+        BirthdayPicker(birthday = birthday, onChosen = onBirthday)
+    }
 }
 
 /**
- * A screen's title in Alfa Slab One, a heading for the screen reader: 24 on
- * the boards for most titles, 26 for «Para empezar».
+ * A pairing step whose actions are pinned at the bottom (S9, F8): the
+ * [content] top-aligned under the header, scrolling on a short phone, and
+ * the [actions] block at the navigation bar + 24 dp. The calendar screen
+ * around the steps already leaves the 20 dp sides, so the block adds only
+ * its bottom ([com.calendariosorpresas.app.ui.PinnedActions] would add the
+ * sides again).
  */
 @Composable
-internal fun Title(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.headlineSmall) {
-    Text(text = text, style = style, modifier = modifier.semantics { heading() })
+internal fun PinnedStep(
+    actions: @Composable ColumnScope.() -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = Spacing.Section),
+            content = content,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                .padding(bottom = Spacing.ActionBlockBottom),
+            content = actions,
+        )
+    }
 }
 
-/** The question line over the picker, 26 dp under the title (selector-cumple SPEC, P1's layout). */
+/**
+ * Lets a full-width part (a [com.calendariosorpresas.app.ui.PageHeader])
+ * reach [side] past each side of the margin its parent already leaves.
+ */
+internal fun Modifier.bleed(side: Dp): Modifier = layout { measurable, constraints ->
+    val extra = (side * 2).roundToPx()
+    val wide = constraints.copy(
+        minWidth = constraints.minWidth + extra,
+        maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + extra else constraints.maxWidth,
+    )
+    val placeable = measurable.measure(wide)
+    layout(placeable.width - extra, placeable.height) { placeable.place(-side.roundToPx(), 0) }
+}
+
+/** A screen's title in Alfa Slab One at 24 (the title role, F6), a heading for the screen reader. */
+@Composable
+internal fun Title(text: String, modifier: Modifier = Modifier) {
+    Text(text = text, style = MaterialTheme.typography.headlineSmall, modifier = modifier.semantics { heading() })
+}
+
+/** The question line over the picker, 8 dp under the title (F7). */
 @Composable
 internal fun QuestionLine(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(top = 26.dp),
+        modifier = Modifier.padding(top = Spacing.TitleToText),
     )
 }
 
-/** Something that could not be done, with «Reintentar» beside it (board Entrar-Invitacion). */
-@Composable
-internal fun RetryLine(text: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier
-                .weight(1f)
-                .semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        TextButton(onClick = onRetry) { Text(RETRY) }
-    }
-}
-
-/** A failure, after the circled mark, read out when it shows. */
-@Composable
-internal fun ErrorText(text: String, modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.error
-    Row(modifier = modifier.fillMaxWidth()) {
-        Icon(
-            painter = painterResource(R.drawable.entrar_alert),
-            contentDescription = null,
-            tint = color,
-            modifier = Modifier
-                .padding(top = 1.dp)
-                .size(18.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = color,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-    }
-}
-
-/** A line under a screen's action: [retries] adds «Reintentar», otherwise it reads as a failure. */
-@Composable
-internal fun OutcomeLine(text: String, retries: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    if (retries) RetryLine(text, onRetry, modifier) else ErrorText(text, modifier)
-}
-
-/** The boards' filled button: the whole width, in Alfa Slab One. */
-@Composable
-internal fun MainAction(text: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Button(
-        enabled = enabled,
-        onClick = onClick,
-        shape = ActionShape,
-        colors = ButtonDefaults.buttonColors(
-            disabledContainerColor = colors.surfaceVariant,
-            disabledContentColor = colors.onSurfaceVariant,
-        ),
-        modifier = modifier
-            .fillMaxWidth()
-            .height(52.dp),
-    ) {
-        Text(text = text, style = MaterialTheme.typography.titleMedium)
-    }
-}
-
-/** The filled button's outlined companion, in the same shape and size. */
-@Composable
-internal fun SecondaryAction(text: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    OutlinedButton(
-        enabled = enabled,
-        onClick = onClick,
-        shape = ActionShape,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(52.dp),
-    ) {
-        Text(text = text, style = MaterialTheme.typography.titleMedium)
-    }
-}
-
-/** A text button for the way elsewhere («Tengo una invitación», «Crear otra invitación»). */
-@Composable
-internal fun SecondaryLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    TextButton(enabled = enabled, onClick = onClick, modifier = modifier) { Text(text) }
-}

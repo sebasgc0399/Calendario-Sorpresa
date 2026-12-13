@@ -3,7 +3,6 @@ package com.calendariosorpresas.app.account
 import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -14,18 +13,16 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -34,23 +31,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.SAVE_FAILED
 import com.calendariosorpresas.app.couple.saveCoupleSettings
+import com.calendariosorpresas.app.ui.CANCEL_TEXT
+import com.calendariosorpresas.app.ui.DestructiveButton
+import com.calendariosorpresas.app.ui.PageHeader
+import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.Spacing
+import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
 import com.calendariosorpresas.app.ui.picker.MonthDayPicker
 import com.calendariosorpresas.app.ui.picker.formatPickerDate
 import com.calendariosorpresas.app.ui.picker.parsePickerDate
-import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.MonthDay
 
@@ -167,13 +164,25 @@ internal fun BirthdayPage(uid: String, ledger: Ledger, saves: DateSaves, onBack:
 /**
  * An anniversary's page (U2.6, A18), opened on [opened], or on the grid for
  * «Agregar aniversario» when null. The page keeps the date it shows: a choice
- * replaces it, and «Quitar» deletes it and goes to [onRemoved], which closes
- * the page (A17).
+ * replaces it, and «Quitar» asks first ([RemoveQuestion], text 96), then
+ * deletes it and goes to [onRemoved], which closes the page (A17).
  */
 @Composable
 internal fun AnniversaryPage(opened: MonthDay?, ledger: Ledger, saves: DateSaves, onRemoved: () -> Unit, onBack: () -> Unit) {
     val latest by rememberUpdatedState(ledger)
     var shown by rememberSaveable { mutableStateOf(opened?.let(::formatPickerDate)) }
+    val question = remember { RemoveQuestion() }
+    val scope = rememberCoroutineScope()
+    val animate = remember { animatorsEnabled() }
+    if (question.asking) {
+        RemoveAnniversaryDialog(question, onGone = {
+            // The dialog's own exit fade plays over the page, which stays still; only then does the date go.
+            scope.launch {
+                delay(removalDelayMs(animate))
+                question.dialogGone()
+            }
+        })
+    }
     DatePage(
         picker = checkNotNull(datePicker(AccountPage.Anniversary(opened), parsePickerDate(shown))),
         problem = saves.problem,
@@ -192,16 +201,85 @@ internal fun AnniversaryPage(opened: MonthDay?, ledger: Ledger, saves: DateSaves
             onRemoved()
         },
         onBack = onBack,
+        onRemoveAsked = question::ask,
     )
 }
 
+/** The dialog's default exit fade, which Compose's Dialog reports no end of. */
+private const val DIALOG_EXIT_MS = 150L
+
 /**
- * A date's page in «Tu cuenta» (A14, A18): the account's top bar and its way
- * back, the [picker]'s question line as the title, then the picker, which
- * gives each complete choice to [onChosen] and an anniversary's «Quitar» to
- * [onRemoved]; [problem] is a failed save, under it. A back on the grid or
- * the result is the sheet's (back to the list); the month page's is the
- * picker's own.
+ * How long the anniversary waits after the question is dismissed before it
+ * goes and the page closes: the dialog's exit fade, or nothing when
+ * animations are off (ANIMATOR_DURATION_SCALE 0).
+ */
+internal fun removalDelayMs(animate: Boolean): Long = if (animate) DIALOG_EXIT_MS else 0L
+
+/**
+ * The question before an anniversary leaves (UX batch S5, text 96), in the
+ * order UX asked for: [ask] only shows it; [confirm] hides it and keeps the
+ * `remove`, which runs once at [dialogGone], once the dialog has faded out
+ * over the page ([removalDelayMs]), so it never shows over «Tu cuenta».
+ * [cancel], or a dialog that leaves unanswered, removes nothing; a removal
+ * already confirmed is not asked again.
+ */
+@Stable
+internal class RemoveQuestion {
+    var asking: Boolean by mutableStateOf(false)
+        private set
+    private var pending: (() -> Unit)? = null
+    private var confirmed = false
+
+    fun ask(remove: () -> Unit) {
+        if (confirmed) return
+        pending = remove
+        confirmed = false
+        asking = true
+    }
+
+    fun cancel() {
+        pending = null
+        asking = false
+    }
+
+    fun confirm() {
+        if (!asking) return
+        confirmed = true
+        asking = false
+    }
+
+    fun dialogGone() {
+        val remove = pending.takeIf { confirmed }
+        pending = null
+        confirmed = false
+        remove?.invoke()
+    }
+}
+
+/**
+ * «¿Quitar este aniversario?» (text 96) over the anniversary's page: a
+ * Destructive «Quitar» and «Cancelar» under it, coming and going with the
+ * dialog's default fade. [onGone] runs as it is dismissed, answered or not.
+ */
+@Composable
+private fun RemoveAnniversaryDialog(question: RemoveQuestion, onGone: () -> Unit) {
+    val latestGone by rememberUpdatedState(onGone)
+    // Declared before the dialog, so it is forgotten after it: the dialog's window is already dismissed.
+    DisposableEffect(question) { onDispose { latestGone() } }
+    PaperDialog(title = REMOVE_ANNIVERSARY_TITLE, text = REMOVE_ANNIVERSARY_TEXT, onDismissRequest = question::cancel) {
+        DestructiveButton(text = REMOVE_ANNIVERSARY_CONFIRM, onClick = question::confirm)
+        SecondaryButton(text = CANCEL_TEXT, onClick = question::cancel)
+    }
+}
+
+/**
+ * A date's page in «Tu cuenta» (A14, A18): the page header (F6) with the
+ * account as its context line and the [picker]'s question line as the
+ * title, then the picker, which gives each complete choice to [onChosen] and
+ * an anniversary's «Quitar» to [onRemoved], after [onRemoveAsked] when there
+ * is one; [problem] is a failed save, directly above the result's action
+ * block (F5). A back on the grid or the result is the sheet's (back to the
+ * list); the month page's is the picker's own.
  *
  * The picker shows its result as the hero page (B), whose region ends with
  * the action block; the page ends 24 dp under it, over the navigation bar's
@@ -215,37 +293,14 @@ private fun DatePage(
     onChosen: (MonthDay) -> Unit,
     onRemoved: () -> Unit,
     onBack: () -> Unit,
+    onRemoveAsked: ((remove: () -> Unit) -> Unit)? = null,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, top = 12.dp, end = 8.dp),
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(painterResource(R.drawable.account_back), contentDescription = BACK_TO_ACCOUNT, modifier = Modifier.size(24.dp))
-            }
-            Text(
-                text = ACCOUNT_TITLE,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                color = LocalPalette.current.muted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.size(48.dp))
-        }
-        Text(
-            text = picker.question,
-            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.sp),
-            modifier = Modifier
-                .padding(start = 20.dp, top = 4.dp, end = 20.dp)
-                .semantics { heading() },
-        )
+        PageHeader(title = picker.question, onBack = onBack, backDescription = BACK_TO_ACCOUNT, context = ACCOUNT_TITLE)
         MonthDayPicker(
             value = picker.value,
             mode = picker.mode,
@@ -253,10 +308,11 @@ private fun DatePage(
             onChosen = { text -> parsePickerDate(text)?.let(onChosen) },
             onRemoved = onRemoved,
             // The action block's 20 dp side margins.
-            modifier = Modifier.padding(horizontal = 20.dp),
+            modifier = Modifier.padding(horizontal = Spacing.Side),
             resultLayout = picker.resultLayout,
+            actionsStatus = problem,
+            onRemoveAsked = onRemoveAsked,
         )
-        problem?.let { SaveFailed(it) }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(Spacing.ActionBlockBottom))
     }
 }

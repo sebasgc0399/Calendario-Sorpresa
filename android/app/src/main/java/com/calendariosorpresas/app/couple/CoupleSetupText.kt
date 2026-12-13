@@ -94,6 +94,40 @@ internal const val CODE_CHECK_FAILED = "No se pudo comprobar el código. Revisa 
 /** The login screen's line while a link's code waits for the user to sign in (90). */
 internal const val LOGIN_INVITATION_LINE = "Entra para aceptar la invitación."
 
+// Texts 91-95 (the UX audit batch, S7).
+
+/** P3's field label (91): the heading already says «Escribe el código». */
+internal const val CODE_LABEL = "Código"
+
+/** P3 while the code is checked (92), beside a small progress. */
+internal const val CHECKING_CODE = "Comprobando…"
+
+/** P4's «Unirme» while the join runs (93). */
+internal const val JOINING = "Uniéndome…"
+
+/** After «Copiar código» on Android 12 and older, which confirm nothing themselves (94). */
+internal const val CODE_COPIED = "Código copiado"
+
+/** The question before a code that still works is replaced (95). */
+internal const val RENEW_QUESTION = "¿Crear otra invitación?"
+internal const val RENEW_WARNING = "El código que compartiste deja de servir."
+internal const val RENEW_CONFIRM = "Crear otra"
+
+/** The pairing screen while it loads the couple: the calendar screen's own loading line. */
+internal const val LOADING_TEXT = "Cargando…"
+
+/** P3's back arrow, as TalkBack says it: back to the home, P1 or P2 (no spec text; L4 leaves TalkBack out). */
+internal const val BACK_HOME = "Volver"
+
+/** What each of P2's buttons says ([InvitationButton]). */
+internal fun invitationButtonText(button: InvitationButton): String = when (button) {
+    InvitationButton.SHARE -> SHARE_LINK
+    InvitationButton.COPY -> COPY_CODE
+    InvitationButton.RENEW -> NEW_INVITATION
+    InvitationButton.RETRY -> RETRY
+    InvitationButton.HAVE_INVITATION -> HAVE_INVITATION
+}
+
 /**
  * What «Compartir enlace» sends: answer 78 B's message, with [code]'s link and
  * the code as shown, so it still works where the link does not open the app.
