@@ -980,3 +980,25 @@ brackets. She can change any of them later.
     - It is delegated on the context backstop: this parent session is long, and B needs the whole picker read.
     - It lands in the phone pass's APK if it returns before the deploy.
     - UX's full-app audit follows the pass as one correction batch.
+- **L25** (2026-12-13) The feature-end verifier on 7231b6e found two blockers. The full suite there gives 952 tests and 0 failures.
+  - **Verdicts:** S1, S2, S3, S5, S7 and S8 MET. S4 is PARTLY MET (P5's J7 cut, the join gap, B1), and S6 U4.6 is NOT MET (B2). All seven merges are tree-identical to a clean `git merge-tree` of their parents.
+  - **B1, caused by 7231b6e.** While P5 held the pairing screen over existing calendars, the page's motion started unseen and recorded today's ritual. The calendar then showed at rest after P5.
+  - **B2, caused by T8.** With «Quitar animaciones» the tear never sounded, because the ritual doesn't run.
+  - **The correction batch, inline: 7027e0b.**
+    - `motionReady(pairingHeld)`.
+    - The motion reads the ritual as of t = 0 (`currentRitual`).
+    - `tearsAtCut` in RitualMotion.kt sounds the tear at the cut when animations are off.
+    - Under the hold, the header is pairing's (advisory 3).
+    - The stale sound comments are fixed (advisory 9).
+    - RED and GREEN are in `scratchpad/t9/red-end.log` and `green-end.log`. The run gives 954 tests and 0 failures.
+  - **Scoped recheck:** with the same verifier.
+  - **Advisories accepted for the phone pass or for UX's audit:**
+    1. P1's day columns fall under 48 dp below about 396 dp of width, and P1 and P5 have 24 dp margins against the board's 20.
+    2. Re-tapping the saved day after «Cambiar» redraws its circle and gives CONFIRM again.
+    3. `momentReleased` isn't reset within a session.
+    4. Joiner's P5 has a blank gap on a slow couple read.
+    5. A CoupleSetup load error before any calendar exists needs one «Reintentar» once calendars arrive.
+    6. With animations off, the roulette's jump may give one tick at the stop.
+    7. A rotation during P5 cuts it.
+    8. No unit test covers the tear's timing.
+  - **The verifier's 13 phone checks** join the batched pass. Its report is the source for the pass brief.
