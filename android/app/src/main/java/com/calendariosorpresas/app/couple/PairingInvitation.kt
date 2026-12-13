@@ -47,6 +47,7 @@ import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.StateBlock
 import com.calendariosorpresas.app.ui.StateKind
 import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
+import com.calendariosorpresas.app.ui.theme.DisplayText
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 
 private const val TAG = "PairingInvitation"
@@ -196,20 +197,19 @@ private fun CodeSheet(modifier: Modifier = Modifier, content: @Composable Column
 @Composable
 private fun WorkingCode(code: String) {
     InviteQr(code = code, side = QrSide)
-    Text(
+    // On one line, shrinking rather than breaking the code at a large font (S6).
+    DisplayText(
         text = displayCode(code),
-        style = MaterialTheme.typography.displaySmall,
         textAlign = TextAlign.Center,
         modifier = Modifier.padding(top = 12.dp),
     )
 }
 
-/** A code that no longer works: muted and struck through, with no QR to scan (S4). */
+/** A code that no longer works: muted and struck through, with no QR to scan (S4); on one line, as the working code. */
 @Composable
 private fun StruckCode(code: String) {
-    Text(
+    DisplayText(
         text = displayCode(code),
-        style = MaterialTheme.typography.displaySmall,
         color = LocalPalette.current.muted,
         textAlign = TextAlign.Center,
         textDecoration = TextDecoration.LineThrough,

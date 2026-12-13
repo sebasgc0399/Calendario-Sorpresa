@@ -47,6 +47,7 @@ import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.surprises.EditorStatus
 import com.calendariosorpresas.app.surprises.StatusPlacement
 import com.calendariosorpresas.app.ui.Spacing
+import com.calendariosorpresas.app.ui.theme.DisplayText
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import java.time.LocalDate
 import kotlinx.coroutines.launch
@@ -76,11 +77,12 @@ fun LoginScreen(modifier: Modifier = Modifier, invitationLine: String? = null) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         TornOffPage()
-        Text(
+        // S6's display: one line, shrinking to 24 sp, and two lines only on a phone too narrow for that.
+        DisplayText(
             text = "Calendario de Sorpresas",
-            style = MaterialTheme.typography.displaySmall,
             color = MaterialTheme.colorScheme.primary,
             textAlign = TextAlign.Center,
+            maxLines = 2,
             modifier = Modifier
                 .padding(top = 44.dp)
                 .semantics { heading() },
