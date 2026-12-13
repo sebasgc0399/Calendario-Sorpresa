@@ -47,7 +47,7 @@ class PairingTextTest {
     fun `P2's status line follows its state`() {
         assertNull(invitationLine(InvitationState.Creating))
         assertEquals("Esperando a tu pareja…", invitationLine(invitationWritten("K7P4QX2M", made)))
-        assertEquals(EXPIRED_INVITATION_PLACEHOLDER, invitationLine(InvitationState.Expired))
+        assertEquals("Esta invitación ya no sirve.", invitationLine(InvitationState.Expired))
         assertEquals("No se pudo enviar la invitación. Inténtalo de nuevo.", invitationLine(InvitationState.Failed(InvitationRequest.CREATE)))
         assertEquals("No se pudo enviar la invitación. Inténtalo de nuevo.", invitationLine(InvitationState.Failed(InvitationRequest.RENEW)))
         assertNull(invitationLine(InvitationState.Joined))
@@ -59,8 +59,11 @@ class PairingTextTest {
         assertNull(codeEntryLine(CodeEntryState.Checking("K7P4QX2M")))
         assertEquals("Ese código no sirve. Pídele a tu pareja uno nuevo.", codeEntryLine(CodeEntryState.Unusable))
         assertEquals("Esa invitación es tuya. Compártela con tu pareja.", codeEntryLine(CodeEntryState.Own))
-        assertEquals(ALREADY_PAIRED_PLACEHOLDER, codeEntryLine(CodeEntryState.AlreadyPaired))
-        assertEquals(CODE_CHECK_FAILED_PLACEHOLDER, codeEntryLine(CodeEntryState.Failed))
+        assertEquals("Ya tienes pareja en la app.", codeEntryLine(CodeEntryState.AlreadyPaired))
+        assertEquals(
+            "No se pudo comprobar el código. Revisa tu conexión e inténtalo de nuevo.",
+            codeEntryLine(CodeEntryState.Failed),
+        )
         assertNull(codeEntryLine(CodeEntryState.Valid(invite)))
     }
 
@@ -71,7 +74,7 @@ class PairingTextTest {
         assertNull(joinLine(JoinState.Joining))
         assertEquals("No se pudo aceptar la invitación. Inténtalo de nuevo.", joinLine(JoinState.Failed))
         assertEquals("Esa invitación es tuya. Compártela con tu pareja.", joinLine(JoinState.Own))
-        assertEquals(ALREADY_PAIRED_PLACEHOLDER, joinLine(JoinState.AlreadyPaired))
+        assertEquals("Ya tienes pareja en la app.", joinLine(JoinState.AlreadyPaired))
         assertNull(joinLine(JoinState.Joined))
     }
 
@@ -86,10 +89,10 @@ class PairingTextTest {
     }
 
     @Test
-    fun `the texts no answer covers are named placeholders`() {
-        // Reported to the parent: no approved copy exists for these lines yet.
-        assertEquals("Este código ya no sirve.", EXPIRED_INVITATION_PLACEHOLDER)
-        assertEquals("Ya tienes pareja.", ALREADY_PAIRED_PLACEHOLDER)
-        assertEquals("No se pudo comprobar el código.", CODE_CHECK_FAILED_PLACEHOLDER)
+    fun `answers 87-90 are word for word`() {
+        assertEquals("Esta invitación ya no sirve.", EXPIRED_INVITATION)
+        assertEquals("Ya tienes pareja en la app.", ALREADY_PAIRED)
+        assertEquals("No se pudo comprobar el código. Revisa tu conexión e inténtalo de nuevo.", CODE_CHECK_FAILED)
+        assertEquals("Entra para aceptar la invitación.", LOGIN_INVITATION_LINE)
     }
 }

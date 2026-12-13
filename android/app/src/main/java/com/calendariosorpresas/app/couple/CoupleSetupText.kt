@@ -80,17 +80,19 @@ internal const val CALENDARS_FAILED = "Ya están unidos, pero no se pudieron cre
 /** Closes a notice (the app's dialogs and pages). */
 internal const val DONE = "Listo"
 
-// Lines no answer covers yet: placeholders, reported to the parent. Change
-// them here once there is approved copy.
+// Answers 87-90 (L17).
 
-/** PLACEHOLDER, no approved copy: P2's status line when its code no longer works (expired, revoked or used). */
-internal const val EXPIRED_INVITATION_PLACEHOLDER = "Este código ya no sirve."
+/** P2's status line when its code no longer works: expired, revoked or used (87). */
+internal const val EXPIRED_INVITATION = "Esta invitación ya no sirve."
 
-/** PLACEHOLDER, no approved copy: the user is already in a couple of two (P3, P4, and a link opened once paired). */
-internal const val ALREADY_PAIRED_PLACEHOLDER = "Ya tienes pareja."
+/** The user is already in a couple of two: P3, P4, and a link opened once paired, closed with «Listo» (88). */
+internal const val ALREADY_PAIRED = "Ya tienes pareja en la app."
 
-/** PLACEHOLDER, no approved copy: P3 could not read the code's invitation (offline), with «Reintentar». */
-internal const val CODE_CHECK_FAILED_PLACEHOLDER = "No se pudo comprobar el código."
+/** P3 could not read the code's invitation (offline), with «Reintentar» (89). */
+internal const val CODE_CHECK_FAILED = "No se pudo comprobar el código. Revisa tu conexión e inténtalo de nuevo."
+
+/** The login screen's line while a link's code waits for the user to sign in (90). */
+internal const val LOGIN_INVITATION_LINE = "Entra para aceptar la invitación."
 
 /**
  * What «Compartir enlace» sends: answer 78 B's message, with [code]'s link and
@@ -106,7 +108,7 @@ internal fun copiedCode(code: String): String = displayCode(code)
 internal fun invitationLine(state: InvitationState): String? = when (state) {
     InvitationState.Creating, InvitationState.Joined -> null
     is InvitationState.Ready -> WAITING_STATUS
-    InvitationState.Expired -> EXPIRED_INVITATION_PLACEHOLDER
+    InvitationState.Expired -> EXPIRED_INVITATION
     is InvitationState.Failed -> INVITE_FAILED
 }
 
@@ -115,8 +117,8 @@ internal fun codeEntryLine(state: CodeEntryState): String? = when (state) {
     CodeEntryState.Typing, is CodeEntryState.Checking, is CodeEntryState.Valid -> null
     CodeEntryState.Unusable -> CODE_UNUSABLE
     CodeEntryState.Own -> CODE_IS_YOURS
-    CodeEntryState.AlreadyPaired -> ALREADY_PAIRED_PLACEHOLDER
-    CodeEntryState.Failed -> CODE_CHECK_FAILED_PLACEHOLDER
+    CodeEntryState.AlreadyPaired -> ALREADY_PAIRED
+    CodeEntryState.Failed -> CODE_CHECK_FAILED
 }
 
 /** P4's line in [state], under «Unirme». */
@@ -124,7 +126,7 @@ internal fun joinLine(state: JoinState): String? = when (state) {
     JoinState.Choosing, JoinState.Joining, JoinState.Joined -> null
     JoinState.Failed -> JOIN_FAILED
     JoinState.Own -> CODE_IS_YOURS
-    JoinState.AlreadyPaired -> ALREADY_PAIRED_PLACEHOLDER
+    JoinState.AlreadyPaired -> ALREADY_PAIRED
 }
 
 /** Whether P2's line offers «Reintentar»: only after a failed write. */

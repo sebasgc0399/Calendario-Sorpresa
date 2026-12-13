@@ -140,6 +140,18 @@ suspend fun readInvite(code: String): StoredInvite? =
     invites().document(code).get(Source.SERVER).await().data?.let { inviteFrom(code, it) }
 
 /**
+ * Reads `invites/[code]` from this phone's cache only, for P2 offline: null
+ * when the cache knows it is gone or it lacks a field. A createdAt still
+ * pending on the server reads as the local estimate.
+ *
+ * Throws [FirebaseFirestoreException] when the cache does not hold it.
+ */
+suspend fun readCachedInvite(code: String): StoredInvite? =
+    invites().document(code).get(Source.CACHE).await()
+        .getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        ?.let { inviteFrom(code, it) }
+
+/**
  * What [typed] (a code typed, pasted, or brought by a link) leads to for
  * [user] at [now] (P3): not a code, missing, expired, their own, already
  * paired, or valid with the inviter's name.

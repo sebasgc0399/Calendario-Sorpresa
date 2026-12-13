@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.couple
 
 import com.calendariosorpresas.app.calendar.CoupleDates
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -104,6 +105,30 @@ class PairingStatesTest {
         assertEquals("K7P4QX2M", codeFieldText(" https://calendario-sorpresa.web.app/i/K7P4QX2M/ "))
     }
 
+    // B1: P3 refused the message «Compartir enlace» sends.
+    @Test
+    fun `pasting the whole shared message fills in its code`() {
+        assertEquals("K7P4QX2M", codeFieldText(inviteShareMessage("K7P4QX2M")))
+    }
+
+    @Test
+    fun `a hyphen splits a code's halves as the separator does`() {
+        assertEquals("K7P4QX2M", codeFieldText("K7P4-QX2M"))
+        assertEquals("K7P4QX2M", codeFieldText("k7p4 - qx2m"))
+    }
+
+    @Test
+    fun `a pasted text's link is found anywhere in it, and else the code after «código»`() {
+        assertEquals("K7P4QX2M", codeFieldText("mira esto: https://calendario-sorpresa.web.app/i/K7P4QX2M, ¿vale?"))
+        assertEquals("K7P4QX2M", codeFieldText("Únete con el código K7P4·QX2M porfa"))
+        assertEquals("K7P4QX2M", codeFieldText("(codigo k7p4-qx2m)"))
+    }
+
+    @Test
+    fun `a text with neither a link nor «código» goes through the normaliser as before`() {
+        assertEquals("HOLAQUET", codeFieldText("hola que tal"))
+    }
+
     @Test
     fun `the code checks itself once it has 8 characters`() {
         assertEquals(CodeEntryState.Typing, codeEntryFor(""))
@@ -148,26 +173,82 @@ class PairingStatesTest {
         assertEquals(JoinState.AlreadyPaired, joinStateOf(JoinResult.AlreadyPaired))
     }
 
+    // Advisory 1: back or a new link while «Unirme» runs would cancel the join's writes mid-flight.
+    @Test
+    fun `back from P3 or P4 waits while «Unirme» runs`() {
+        assertTrue(backLeavesEntry(joining = false))
+        assertFalse(backLeavesEntry(joining = true))
+    }
+
+    @Test
+    fun `a link's code waits while «Unirme» runs, and opens P3 once the join settles`() {
+        assertFalse(linkOpensCode(HomePage.Start, together = false, joining = true))
+        assertTrue(linkOpensCode(HomePage.Start, together = false, joining = false))
+    }
+
+    @Test
+    fun `a link's code opens P3 only over an unpaired home, and never over P5`() {
+        val waiting = HomePage.Invitation(null, InvitationState.Creating)
+        assertTrue(linkOpensCode(waiting, together = false, joining = false))
+        assertFalse(linkOpensCode(null, together = false, joining = false))
+        assertFalse(linkOpensCode(waiting.copy(state = InvitationState.Joined), together = false, joining = false))
+        assertFalse(linkOpensCode(HomePage.Start, together = true, joining = false))
+    }
+
+    // Advisory 6: a rotation on P3 or P4 kept neither the page nor a link's code.
+    @Test
+    fun `P3 with its link's code and P4 with its invite survive a rotation`() {
+        listOf(EntryPage.Code(null), EntryPage.Code("K7P4QX2M"), EntryPage.Join(invite)).forEach { entry ->
+            assertEquals(entry, restoredEntry(savedEntry(entry)))
+        }
+    }
+
+    @Test
+    fun `P5 is not kept through a rotation, nor is the home`() {
+        assertNull(savedEntry(EntryPage.Together(listOf(april7, november3), TogetherArrival.JOINER, "couple-1")))
+        assertNull(savedEntry(null))
+        assertNull(restoredEntry(null))
+    }
+
+    // Advisory 7: offline, P2 showed from the cache at 0cc10a4.
+    // Firestore's own exception cannot be built on the JVM (its codes need Android), so a stand-in plays it.
+    private class Offline : Exception("offline")
+
+    private suspend fun pending(fromServer: suspend (String) -> StoredInvite?, fromCache: suspend (String) -> StoredInvite?) =
+        pendingInviteFor("K7P4QX2M", fromServer, fromCache, serverFailed = { it is Offline })
+
+    @Test
+    fun `P2's invite comes from the server, and from the cache when the server can't be read`() = runBlocking {
+        val cached = invite.copy(inviterName = "cached")
+        assertEquals(invite, pending(fromServer = { invite }, fromCache = { cached }))
+        assertEquals(cached, pending(fromServer = { throw Offline() }, fromCache = { cached }))
+    }
+
+    @Test
+    fun `P2's invite fails only when neither the server nor the cache has it`() = runBlocking {
+        val failed = runCatching { pending(fromServer = { throw Offline() }, fromCache = { throw Offline() }) }
+        assertTrue(failed.exceptionOrNull() is Offline)
+    }
+
+    @Test
+    fun `any other failure of the server's read is not hidden by the cache`() = runBlocking {
+        val failed = runCatching { pending(fromServer = { throw IllegalStateException("bug") }, fromCache = { invite }) }
+        assertTrue(failed.exceptionOrNull() is IllegalStateException)
+    }
+
     // P5, together
 
     @Test
-    fun `P5 fills the partner's sheet, confirms when it is full, then holds before the calendars`() {
-        assertEquals(300L, TogetherTiming.FILL_START_MS)
-        assertEquals(400, TogetherTiming.FILL_MS)
-        assertEquals(700L, togetherFilledAtMs(animate = true))
-        assertEquals(2700L, togetherDoneAtMs(animate = true))
-    }
-
-    @Test
-    fun `with «Quitar animaciones» the sheet is full at once and the hold stays`() {
-        assertEquals(0L, togetherFilledAtMs(animate = false))
-        assertEquals(2000L, togetherDoneAtMs(animate = false))
-    }
-
-    @Test
-    fun `the joiner's pages are the couple's, else their own birthday after an empty page`() {
+    fun `the joiner's sheet on P5 is the date they picked on P4, on the right after the inviter's`() {
         val couple = Couple("couple-1", listOf("dev", "partner"), "dev", CoupleDates(mapOf("dev" to november3, "partner" to april7)))
         assertEquals(listOf(november3, april7), joinerPages(couple, april7))
+        // A couple read before the joiner's date landed still fills the joiner's own sheet.
+        val early = couple.copy(dates = CoupleDates(mapOf("dev" to november3)))
+        assertEquals(listOf(november3, april7), joinerPages(early, april7))
+    }
+
+    @Test
+    fun `without the couple, the joiner's sheet is still theirs, after an empty page`() {
         assertEquals(listOf(null, april7), joinerPages(null, april7))
     }
 }

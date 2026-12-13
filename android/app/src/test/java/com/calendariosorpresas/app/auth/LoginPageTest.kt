@@ -20,8 +20,8 @@ class LoginPageTest {
 
     @Test
     fun aLinkBroughtCodeShowsOneLineAboutTheInvitation() {
-        // U3.5 and answer 79 A: the login screen says an invitation is waiting.
-        assertEquals("Tengo una invitación", loginInvitationLine("K7P4QX2M"))
+        // U3.5 and answer 90: the login screen says an invitation is waiting to be accepted.
+        assertEquals("Entra para aceptar la invitación.", loginInvitationLine("K7P4QX2M"))
     }
 
     @Test

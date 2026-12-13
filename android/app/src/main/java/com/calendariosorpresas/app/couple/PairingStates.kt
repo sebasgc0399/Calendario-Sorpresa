@@ -1,11 +1,12 @@
 package com.calendariosorpresas.app.couple
 
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.time.Instant
 import java.time.MonthDay
 
 // The pairing screens' states and moves (U3.4, P1-P5), as data, so each
-// screen's rules are checked without Compose or Firestore. CoupleSetup.kt and
-// the Pairing*.kt screens show them and run the writes.
+// screen's rules are checked without Compose or Firestore's reads.
+// CoupleSetup.kt and the Pairing*.kt screens show them and run the writes.
 
 // P1 «Para empezar»
 
@@ -110,13 +111,32 @@ internal sealed interface CodeEntryState {
     data class Valid(val invite: StoredInvite) : CodeEntryState
 }
 
+/** An invitation link anywhere in a text, up to its code (and a closing slash): what P3 looks for in a paste. */
+private val LINK_IN_TEXT = Regex("""https://${Regex.escape(INVITE_LINK_HOST)}/i/[0-9A-Za-z]+/?""", RegexOption.IGNORE_CASE)
+
+/** The code after «código», as [inviteShareMessage] writes it: its two halves, split or not. */
+private val CODE_IN_TEXT = Regex("""c[óo]digo\s+([0-9A-Za-z]{4})\s*[·-]?\s*([0-9A-Za-z]{4})""", RegexOption.IGNORE_CASE)
+
+/** A code's halves may also be split by a hyphen (K7P4-QX2M), as by [CODE_SEPARATOR]. */
+private const val CODE_HYPHEN = '-'
+
 /**
- * What the code field holds for [typed] text: the code of a pasted
- * invitation link, or the text through the shared normaliser ([codeInput]:
- * uppercase, no separator, no spaces), at most 8 characters.
+ * The code a pasted text carries: its invitation link's, anywhere in it, or
+ * else the one after «código». So the whole message «Compartir enlace» sends
+ * fills in its own code. Null when it carries neither.
+ */
+internal fun inviteCodeInText(text: String): String? =
+    LINK_IN_TEXT.findAll(text).firstNotNullOfOrNull { inviteCodeFromLink(it.value) }
+        ?: CODE_IN_TEXT.findAll(text).firstNotNullOfOrNull { parseInviteCode(it.groupValues[1] + it.groupValues[2]) }
+
+/**
+ * What the code field holds for [typed] text: the code a pasted text
+ * carries ([inviteCodeInText]), or the text through the shared normaliser
+ * ([codeInput]: uppercase, no separator, no spaces) without hyphens, at most
+ * 8 characters.
  */
 internal fun codeFieldText(typed: String): String =
-    inviteCodeFromLink(typed) ?: codeInput(typed).take(CODE_LENGTH)
+    inviteCodeInText(typed) ?: codeInput(typed.filterNot { it == CODE_HYPHEN }).take(CODE_LENGTH)
 
 /** P3 for the field's [text]: typing until it has 8 characters, then checking it. */
 internal fun codeEntryFor(text: String): CodeEntryState =
@@ -171,31 +191,92 @@ internal fun joinStateOf(result: JoinResult): JoinState = when (result) {
 /** «Unirme» needs a complete birthday, and runs once: a failure retries with «Reintentar». */
 internal fun joinEnabled(birthday: MonthDay?, state: JoinState): Boolean = birthday != null && state == JoinState.Choosing
 
+// P3-P5 over the home
+
+/** P3-P5, which open over the unpaired home ([HomePage]). */
+internal sealed interface EntryPage {
+    /** P3, with a code a link brought ([prefill]) or none. */
+    data class Code(val prefill: String?) : EntryPage
+
+    /** P4 for [invite]. */
+    data class Join(val invite: StoredInvite) : EntryPage
+
+    /**
+     * P5 for [coupleId] with the couple's two [pages], opened as [arrival]
+     * says. On the inviter's phone, [waiting] is the P2 state whose copy
+     * leaves at J1 (none on a start that finds the couple complete).
+     */
+    data class Together(
+        val pages: List<MonthDay?>,
+        val arrival: TogetherArrival,
+        val coupleId: String,
+        val waiting: InvitationState? = null,
+    ) : EntryPage
+}
+
+private const val SAVED_CODE = "code"
+private const val SAVED_JOIN = "join"
+
+/**
+ * [entry] as a rotation keeps it, in strings a Bundle holds: P3 with its
+ * link's code, P4 with its invite. P5 is not kept: its flag is set at t0, so
+ * it would not play again, and the reload after a rotation finds the couple
+ * paired.
+ */
+internal fun savedEntry(entry: EntryPage?): ArrayList<String?>? = when (entry) {
+    is EntryPage.Code -> arrayListOf(SAVED_CODE, entry.prefill)
+    is EntryPage.Join -> with(entry.invite) {
+        arrayListOf(SAVED_JOIN, code, coupleId, inviterUid, inviterName, createdAt.toString())
+    }
+    is EntryPage.Together, null -> null
+}
+
+/** The page [savedEntry] kept; null for none, or for anything it does not read. */
+internal fun restoredEntry(saved: List<String?>?): EntryPage? = when (saved?.firstOrNull()) {
+    SAVED_CODE -> EntryPage.Code(saved.getOrNull(1))
+    SAVED_JOIN -> runCatching {
+        val (code, coupleId, inviterUid, inviterName, createdAt) = saved.drop(1).map { checkNotNull(it) }
+        EntryPage.Join(StoredInvite(code, coupleId, inviterUid, inviterName, Instant.parse(createdAt)))
+    }.getOrNull()
+    else -> null
+}
+
+/**
+ * Whether a link's code may open P3 now: over an unpaired [home], not during
+ * P5 ([together]), and not while «Unirme» runs ([joining]): leaving P4 then
+ * would cancel the join's writes mid-flight. A code that waits opens P3 once
+ * the join settles, unless it paired the user.
+ */
+internal fun linkOpensCode(home: HomePage?, together: Boolean, joining: Boolean): Boolean =
+    home != null && (home as? HomePage.Invitation)?.state != InvitationState.Joined && !together && !joining
+
+/** Back from P3 or P4 returns home, but not while «Unirme» runs: it waits for the join to settle. */
+internal fun backLeavesEntry(joining: Boolean): Boolean = !joining
+
+/**
+ * The pending invite P2 shows for [code]: the server's, or, when that read
+ * fails (offline: [serverFailed], Firestore's failure), the one this phone
+ * cached, as P2 showed from the cache before. It throws only when neither can
+ * be read, or on any other failure.
+ */
+internal suspend fun pendingInviteFor(
+    code: String,
+    fromServer: suspend (String) -> StoredInvite?,
+    fromCache: suspend (String) -> StoredInvite?,
+    serverFailed: (Exception) -> Boolean = { it is FirebaseFirestoreException },
+): StoredInvite? = try {
+    fromServer(code)
+} catch (e: Exception) {
+    if (!serverFailed(e)) throw e
+    fromCache(code)
+}
+
 // P5, together
 
 /**
- * P5's timeline, from when it shows: the partner's dashed sheet fills in
- * after [FILL_START_MS] over [FILL_MS] (STD), CONFIRM fires when it is full,
- * and «¡Ya están juntos!» holds [HOLD_MS] before the calendars load. The
- * author's: the board has no timing.
- */
-internal object TogetherTiming {
-    const val FILL_START_MS = 300L
-    const val FILL_MS = 400
-    const val HOLD_MS = 2000L
-}
-
-/** When the partner's sheet is full and CONFIRM fires: at once with «Quitar animaciones». */
-internal fun togetherFilledAtMs(animate: Boolean): Long =
-    if (animate) TogetherTiming.FILL_START_MS + TogetherTiming.FILL_MS else 0L
-
-/** When P5 hands over to the calendars: the hold is reading time, so it stays with «Quitar animaciones». */
-internal fun togetherDoneAtMs(animate: Boolean): Long = togetherFilledAtMs(animate) + TogetherTiming.HOLD_MS
-
-/**
- * The joiner's two pages on P5: the [couple]'s as read after joining, or,
- * when that read failed, an empty page for the inviter and the joiner's own
- * [birthday].
+ * The joiner's two pages on P5 (P5-A3): the inviter's from the [couple] as
+ * read after joining (an empty page when that read failed), then the
+ * joiner's own, the [birthday] they just picked on P4.
  */
 internal fun joinerPages(couple: Couple?, birthday: MonthDay): List<MonthDay?> =
-    couple?.let(::pairingPages) ?: listOf(null, birthday)
+    listOf(couple?.let(::pairingPages)?.first(), birthday)

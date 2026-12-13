@@ -30,10 +30,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -64,25 +66,19 @@ private sealed interface SetupState {
     data object Ready : SetupState
 }
 
-/** P3-P5, which open over the unpaired home ([HomePage]). */
-private sealed interface EntryPage {
-    /** P3, with a code a link brought ([prefill]) or none. */
-    data class Code(val prefill: String?) : EntryPage
-
-    /** P4 for [invite]. */
-    data class Join(val invite: StoredInvite) : EntryPage
-
-    /** P5 with the couple's two [pages]. */
-    data class Together(val pages: List<MonthDay?>) : EntryPage
-}
+/** P3 and P4 through a rotation, with a link's code and the invite ([savedEntry]). */
+private val EntrySaver = Saver<EntryPage?, ArrayList<String?>>(
+    save = { savedEntry(it) },
+    restore = { restoredEntry(it) },
+)
 
 /**
  * Pairing (U3.4), shown while the user has no calendar: P1 «Para empezar» or
  * P2 «Tu invitación» as the unpaired home, P3 (the code) and P4 (joining)
  * over it, from «Tengo una invitación» or from a link's code
  * ([LocalInviteLinkInbox]), and P5 on both phones once the couple is
- * complete. [onPaired] runs once P5 has shown, so the caller can load (and
- * create) the calendars.
+ * complete, once per couple ([PairedMoments]). [onPaired] runs once P5 has
+ * shown, so the caller can load (and create) the calendars.
  */
 @Composable
 fun CoupleSetup(
@@ -90,10 +86,14 @@ fun CoupleSetup(
     onPaired: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val moments = remember { PairedMoments.of(context) }
     var state by remember(user.uid) { mutableStateOf<SetupState>(SetupState.Loading) }
     var reloads by remember { mutableIntStateOf(0) }
     var home by remember(user.uid) { mutableStateOf<HomePage?>(null) }
-    var entry by remember(user.uid) { mutableStateOf<EntryPage?>(null) }
+    var entry by rememberSaveable(user.uid, stateSaver = EntrySaver) { mutableStateOf<EntryPage?>(null) }
+    // «Unirme» is running: back and a new link wait until it settles.
+    var joining by remember(user.uid) { mutableStateOf(false) }
     // P1's choice, kept while P2's first write runs, or after it fails and the user goes back.
     var birthday by rememberSaveable(user.uid) { mutableStateOf<MonthDay?>(null) }
     val scope = rememberCoroutineScope()
@@ -110,8 +110,15 @@ fun CoupleSetup(
     LaunchedEffect(user.uid, reloads) {
         state = try {
             val status = loadCoupleStatus(user)
-            val invite = (status as? CoupleStatus.Waiting)?.couple?.inviteCode?.let { readInvite(it) }
+            val invite = (status as? CoupleStatus.Waiting)?.couple?.inviteCode?.let { code ->
+                pendingInviteFor(code, fromServer = ::readInvite, fromCache = ::readCachedInvite)
+            }
             home = homeOf(status, invite, Instant.now())
+            // P5-A2: the partner joined while this phone was away from P2.
+            val couple = (status as? CoupleStatus.Paired)?.couple
+            if (couple != null && moments.playsOnStart(couple.id)) {
+                entry = EntryPage.Together(pairingPages(couple), TogetherArrival.INVITER, couple.id)
+            }
             SetupState.Ready
         } catch (e: FirebaseFirestoreException) {
             Log.w(TAG, "Could not load the couple", e)
@@ -120,20 +127,22 @@ fun CoupleSetup(
     }
 
     // A link's code opens P3 filled in, over P1 or P2, unless the couple is complete
-    // (a paired user's link is answered by PairedInviteLink).
+    // (a paired user's link is answered by PairedInviteLink) or «Unirme» is running.
     val linkCode = inbox?.code
-    LaunchedEffect(home, linkCode) {
-        val unpaired = home != null && (home as? HomePage.Invitation)?.state != InvitationState.Joined
-        if (linkCode != null && unpaired && entry !is EntryPage.Together) {
+    LaunchedEffect(home, linkCode, joining) {
+        if (linkCode != null && linkOpensCode(home, together = entry is EntryPage.Together, joining = joining)) {
             inbox.take()
             entry = EntryPage.Code(linkCode)
         }
     }
 
     // P2 → P5 on this phone: the snapshot listener on the user's own couple (call sequence 5).
+    // What P2 showed until then, for its copy to leave at J1.
+    var waitingShown by remember { mutableStateOf<InvitationState?>(null) }
     val partnerJoined: () -> Unit = {
         val waiting = home as? HomePage.Invitation
         if (waiting != null && waiting.state != InvitationState.Joined) {
+            waitingShown = waiting.state
             home = waiting.copy(state = InvitationState.Joined)
             scope.launch {
                 // The couple as joined, for the partner's birthday on their sheet.
@@ -145,13 +154,19 @@ fun CoupleSetup(
                 }
                 // The listener only runs on a written couple, so the one P2 showed is there to fall back on.
                 val known = couple ?: waiting.couple
-                if (known != null) entry = EntryPage.Together(pairingPages(known)) else reportPaired()
+                if (known != null && moments.plays(known.id)) {
+                    entry = EntryPage.Together(pairingPages(known), TogetherArrival.INVITER, known.id, waiting.state)
+                } else {
+                    reportPaired()
+                }
             }
         }
     }
     val latestJoined by rememberUpdatedState(partnerJoined)
     val listened = listenedCouple(home)
     DisposableEffect(listened) {
+        // This phone waits on that couple: a start after the partner joins plays P5 (P5-A2).
+        listened?.let(moments::markAwaited)
         val registration = listened?.let { id -> listenForPartner(id) { latestJoined() } }
         onDispose { registration?.remove() }
     }
@@ -191,8 +206,10 @@ fun CoupleSetup(
         }
     }
 
-    // Back from P3 or P4 returns home; back from a first invitation that failed returns to P1.
-    BackHandler(enabled = entry is EntryPage.Code || entry is EntryPage.Join) { entry = null }
+    // Back from P3 or P4 returns home, once «Unirme» settles; back from a first invitation that failed returns to P1.
+    BackHandler(enabled = entry is EntryPage.Code || entry is EntryPage.Join) {
+        if (backLeavesEntry(joining)) entry = null
+    }
     val firstWriteFailed = (home as? HomePage.Invitation)?.let { it.couple == null && it.state is InvitationState.Failed } == true
     BackHandler(enabled = entry == null && firstWriteFailed) { home = HomePage.Start }
 
@@ -207,7 +224,15 @@ fun CoupleSetup(
             SetupState.Loading -> Unit
             SetupState.Error -> RetryLine(STATUS_FAILED, onRetry = { reloads++ })
             SetupState.Ready -> when (val page = entry) {
-                is EntryPage.Together -> TogetherPage(pages = page.pages, onDone = reportPaired)
+                is EntryPage.Together -> TogetherPage(
+                    pages = page.pages,
+                    arrival = page.arrival,
+                    onStart = { moments.markSeen(page.coupleId) },
+                    onDone = reportPaired,
+                    waitingCopy = page.waiting?.let { waiting ->
+                        { InvitationPage(state = waiting, onRenew = {}, onRetry = {}, onHaveInvitation = {}) }
+                    },
+                )
                 // A newer link's code starts the field afresh.
                 is EntryPage.Code -> key(page.prefill) {
                     CodePage(user = user, prefill = page.prefill, onValid = { entry = EntryPage.Join(it) })
@@ -215,7 +240,16 @@ fun CoupleSetup(
                 is EntryPage.Join -> JoinPage(
                     user = user,
                     invite = page.invite,
-                    onJoined = { pages -> entry = EntryPage.Together(pages) },
+                    onJoining = { joining = it },
+                    onJoined = { pages ->
+                        joining = false
+                        val coupleId = page.invite.coupleId
+                        if (moments.plays(coupleId)) {
+                            entry = EntryPage.Together(pages, TogetherArrival.JOINER, coupleId)
+                        } else {
+                            reportPaired()
+                        }
+                    },
                 )
                 null -> when (val shown = home) {
                     // Paired, yet no calendar showed: creating them failed earlier.
@@ -227,7 +261,8 @@ fun CoupleSetup(
                         onHaveInvitation = { entry = EntryPage.Code(null) },
                     )
                     is HomePage.Invitation -> InvitationPage(
-                        state = shown.state,
+                        // While the joined couple is read, P2 keeps what it showed.
+                        state = shown.state.takeUnless { it == InvitationState.Joined } ?: waitingShown ?: shown.state,
                         onRenew = { write(InvitationRequest.RENEW) },
                         onRetry = { (shown.state as? InvitationState.Failed)?.let { write(it.request) } },
                         onHaveInvitation = { entry = EntryPage.Code(null) },

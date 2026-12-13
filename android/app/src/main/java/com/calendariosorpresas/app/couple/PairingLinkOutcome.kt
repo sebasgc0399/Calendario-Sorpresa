@@ -47,7 +47,7 @@ fun PairedInviteLink(user: FirebaseUser) {
         AlertDialog(
             onDismissRequest = { shown = false },
             confirmButton = { TextButton(onClick = { shown = false }) { Text(DONE) } },
-            text = { Text(ALREADY_PAIRED_PLACEHOLDER) },
+            text = { Text(ALREADY_PAIRED) },
         )
     }
 }
