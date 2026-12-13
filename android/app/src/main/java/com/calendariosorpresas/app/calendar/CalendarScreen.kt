@@ -23,13 +23,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -703,6 +708,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 .then(if (sheetShows != null) Modifier.clearAndSetSemantics {} else Modifier),
             color = MaterialTheme.colorScheme.background,
         ) {
+          Box(Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -729,7 +735,6 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                         onAlbum = if (album.isNotEmpty() && !holdsPairing) ({ albumOpen = true }) else null,
                     )
                 }
-                if ((state as? ScreenState.Ready)?.provisional == true) UpdatingHint()
                 // «Reintentar» listens again (UX S4): the skeleton comes back, unless calendars stay meanwhile.
                 val retry: () -> Unit = {
                     state = retriedState(state)
@@ -878,6 +883,20 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                     }
                 }
             }
+            // Over the page, never in its flow: the grid stays put when the server's answer comes.
+            // Pairing shows in place of the calendars, with its own action block in this slot.
+            val pairingShows = calendarPage(state).let { it == CalendarPage.CALENDARS || it == CalendarPage.CALENDARS_FAILED } &&
+                (role == null || current == null || holdsPairing)
+            UpdatingPatch(
+                provisional = (state as? ScreenState.Ready)?.provisional == true,
+                noticeShows = notice != null,
+                pairingShows = pairingShows,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                    .padding(bottom = Spacing.ActionBlockBottom),
+            )
+          }
         }
     }
 
@@ -1695,17 +1714,6 @@ private val HEADER_TOP = 8.dp
 
 /** Board Cal-Armo's title margin inside the header: (48 - 36) / 2, where the account circle starts. */
 private val TITLE_TOP = 6.dp
-
-/** While the screen shows the phone's cache: something may still be missing. */
-@Composable
-private fun UpdatingHint() {
-    Text(
-        text = "Actualizando…",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
-}
 
 /** What the calendar and the album say while they load: TalkBack hears it on their skeletons. */
 internal const val LOADING_TEXT = "Cargando…"
