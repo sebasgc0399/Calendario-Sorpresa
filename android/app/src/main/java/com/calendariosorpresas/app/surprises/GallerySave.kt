@@ -12,8 +12,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -111,9 +109,9 @@ private enum class GalleryStatus { Idle, Saving, Saved, Failed, NoPermission }
  * boards draw it: a Secondary with the save arrow (S1), a short «Guardar» at
  * its own width beside a photo (board Abrir-Fotos) and «Guardar el vídeo en
  * el teléfono» across the page under a video (board Abrir-Video), with how it
- * went on a line below. Both are the set's full-height Secondary: its compact
- * size puts the modifier on its touch frame, which would part the button from
- * the words TalkBack hears for it.
+ * went on a line below. The video's spans the page, so it is the set's
+ * full-width Secondary; the photo's wraps its word, so it is the compact one
+ * (UX: a button's size goes by its width).
  */
 @Composable
 internal fun SaveToGalleryButton(path: String, contentType: String) {
@@ -157,9 +155,9 @@ internal fun SaveToGalleryButton(path: String, contentType: String) {
                 }
             },
             icon = R.drawable.media_download,
-            // Beside a photo the button only says «Guardar», at its own width; TalkBack still hears what it saves.
-            modifier = (if (isVideo) Modifier else Modifier.width(IntrinsicSize.Max))
-                .semantics { contentDescription = label },
+            // Beside a photo it only says «Guardar» and wraps its words, so it is compact (UX rule 3: by width).
+            compact = !isVideo,
+            modifier = Modifier.semantics { contentDescription = label },
         )
         val message = when (status) {
             GalleryStatus.Idle -> null

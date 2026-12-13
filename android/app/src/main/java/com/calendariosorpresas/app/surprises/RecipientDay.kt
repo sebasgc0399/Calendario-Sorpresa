@@ -546,8 +546,9 @@ internal fun wordsTitle(type: SurpriseType?, title: String): String? = title.tak
 
 /**
  * The words that come with a photo, a video or an audio (boards Abrir-Fotos,
- * Abrir-Video, Abrir-Audio): a title ([wordsTitle]) in the title style and
- * the body in the body style (S6).
+ * Abrir-Video, Abrir-Audio): a title ([wordsTitle]) in bodyStrong, as a
+ * heading inside the page above its words (UX), and the body in the body
+ * style (S6).
  */
 @Composable
 private fun MediaWords(surprise: Surprise, modifier: Modifier = Modifier) {
@@ -555,7 +556,7 @@ private fun MediaWords(surprise: Surprise, modifier: Modifier = Modifier) {
         wordsTitle(surprise.type, surprise.title)?.let { title ->
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleSmall,
             )
         }
         if (surprise.body.isNotBlank()) {

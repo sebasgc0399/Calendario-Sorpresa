@@ -42,42 +42,47 @@ class MediaSourcesTest {
         assertEquals("Grabar un vídeo", visualSourceLabel(VisualSource.Video, manyPhotos = false))
     }
 
+    // Inline, a button needs its label on one line plus 60 dp: 1 dp lines, 16 dp padding, the 18 dp icon and its 8 dp gap.
+    // Two buttons on 372 dp share (372 - 10) / 2 = 181 dp each.
+
     @Test
-    fun theBoardsButtonsSitSideBySideOnAPhone() {
-        // The boards' 372 dp between their margins, and a 360 dp phone's 320.
-        for (width in listOf(372f, 320f)) {
-            assertEquals(SourceLayout(columns = 2, tiles = false), sourceLayout(SourceStyle.Inline, count = 2, widthDp = width, fontScale = 1f))
-            assertEquals(SourceLayout(columns = 3, tiles = true), sourceLayout(SourceStyle.Tiles, count = 3, widthDp = width, fontScale = 1f))
-        }
+    fun inlineButtonsSitSideBySideWhenEveryLabelFitsOnOneLine() {
+        assertEquals(SourceLayout(columns = 2, tiles = false), sourceLayout(SourceStyle.Inline, listOf(121f, 100f), widthDp = 372f))
     }
 
     @Test
-    fun atTwiceTheFontTheButtonsStackWithTheIconBesideTheLabel() {
-        assertEquals(SourceLayout(columns = 1, tiles = false), sourceLayout(SourceStyle.Inline, count = 2, widthDp = 372f, fontScale = 2f))
-        assertEquals(SourceLayout(columns = 1, tiles = false), sourceLayout(SourceStyle.Tiles, count = 3, widthDp = 372f, fontScale = 2f))
+    fun inlineButtonsStackWhenOneLabelWouldWrap() {
+        // 122 + 60 = 182 is one more than the 181 each button gets: its label would wrap, so both stack (UX rule 6).
+        assertEquals(SourceLayout(columns = 1, tiles = false), sourceLayout(SourceStyle.Inline, listOf(122f, 40f), widthDp = 372f))
+    }
+
+    // A tile needs its longest word plus 14 dp (1 dp lines, 6 dp padding); three on 372 dp share (372 - 20) / 3 = 117.3 dp.
+
+    @Test
+    fun tilesSitSideBySideWhenEveryLongestWordFits() {
+        assertEquals(SourceLayout(columns = 3, tiles = true), sourceLayout(SourceStyle.Tiles, listOf(103f, 60f, 70f), widthDp = 372f))
     }
 
     @Test
-    fun aLargerFontStacksTheButtonsOnANarrowPhoneFirst() {
-        // At 130 %, the board's width still holds them side by side; a 360 dp phone does not.
-        assertEquals(2, sourceLayout(SourceStyle.Inline, count = 2, widthDp = 372f, fontScale = 1.3f).columns)
-        assertEquals(1, sourceLayout(SourceStyle.Inline, count = 2, widthDp = 320f, fontScale = 1.3f).columns)
-        assertEquals(3, sourceLayout(SourceStyle.Tiles, count = 3, widthDp = 372f, fontScale = 1.3f).columns)
-        assertEquals(1, sourceLayout(SourceStyle.Tiles, count = 3, widthDp = 320f, fontScale = 1.3f).columns)
-        // At 115 % the tiles still fit a 360 dp phone; the side-by-side buttons no longer do.
-        assertEquals(3, sourceLayout(SourceStyle.Tiles, count = 3, widthDp = 320f, fontScale = 1.15f).columns)
-        assertEquals(1, sourceLayout(SourceStyle.Inline, count = 2, widthDp = 320f, fontScale = 1.15f).columns)
+    fun tilesStackAsInlineButtonsWhenAWordWouldBreak() {
+        assertEquals(SourceLayout(columns = 1, tiles = false), sourceLayout(SourceStyle.Tiles, listOf(104f, 60f, 70f), widthDp = 372f))
     }
 
     @Test
     fun aWideScreenNeverMakesMoreColumnsThanButtons() {
-        assertEquals(SourceLayout(columns = 2, tiles = false), sourceLayout(SourceStyle.Inline, count = 2, widthDp = 800f, fontScale = 1f))
-        assertEquals(SourceLayout(columns = 3, tiles = true), sourceLayout(SourceStyle.Tiles, count = 3, widthDp = 800f, fontScale = 1f))
+        assertEquals(SourceLayout(columns = 2, tiles = false), sourceLayout(SourceStyle.Inline, listOf(150f, 150f), widthDp = 800f))
+        assertEquals(SourceLayout(columns = 3, tiles = true), sourceLayout(SourceStyle.Tiles, listOf(90f, 90f, 90f), widthDp = 800f))
     }
 
     @Test
     fun aSingleButtonOrNoneTakesTheWholeWidth() {
-        assertEquals(SourceLayout(columns = 1, tiles = false), sourceLayout(SourceStyle.Tiles, count = 1, widthDp = 372f, fontScale = 1f))
-        assertEquals(SourceLayout(columns = 1, tiles = false), sourceLayout(SourceStyle.Inline, count = 0, widthDp = 372f, fontScale = 1f))
+        assertEquals(SourceLayout(columns = 1, tiles = false), sourceLayout(SourceStyle.Tiles, listOf(50f), widthDp = 372f))
+        assertEquals(SourceLayout(columns = 1, tiles = false), sourceLayout(SourceStyle.Inline, emptyList(), widthDp = 372f))
+    }
+
+    @Test
+    fun aTilesLabelIsMeasuredByItsLongestWordAndAnInlineLabelWhole() {
+        assertEquals(listOf("Elegir", "de", "la", "galería"), sourceLabelPieces(SourceStyle.Tiles, "Elegir de la galería"))
+        assertEquals(listOf("Elegir de la galería"), sourceLabelPieces(SourceStyle.Inline, "Elegir de la galería"))
     }
 }

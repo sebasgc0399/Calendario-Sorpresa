@@ -117,7 +117,9 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.ui.PlayerView
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.sound.MediaPlaying
+import com.calendariosorpresas.app.ui.AppButtonSize
 import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.outlinedButtonTextStyle
 import com.calendariosorpresas.app.ui.secondaryLook
 import com.calendariosorpresas.app.ui.theme.Ink
@@ -131,6 +133,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 
 /** Where a pick-and-upload stands, for the line under the buttons, or that a photo is being taken out. */
@@ -266,30 +269,43 @@ internal enum class SourceStyle {
 /** The buttons' arrangement: [columns] side by side, drawn as tiles when [tiles], else with the icon beside the label. */
 internal data class SourceLayout(val columns: Int, val tiles: Boolean)
 
-/** The gap between the buttons, on both boards. */
+/** The gap between the buttons side by side, on both boards; stacked, they keep the set's 12 dp. */
 private const val SOURCE_GAP_DP = 10f
 
-/**
- * The narrowest a button can be at 100 % font: its padding and icon (fixed),
- * plus room for its label's longest words (that part grows with the font).
- */
-private const val TILE_FIXED_DP = 12f
-private const val TILE_LABEL_DP = 72f
-private const val INLINE_FIXED_DP = 48f
-private const val INLINE_LABEL_DP = 96f
+/** A tile's width besides its label: its 1 dp lines and 6 dp padding on each side. */
+private val TILE_FIXED_DP = 2 * (AppButtonSize.Line.value + TILE_PADDING_DP)
+
+/** An inline button's width besides its label: lines, the set's padding, the icon and its gap. */
+private val INLINE_FIXED_DP =
+    2 * (AppButtonSize.Line.value + AppButtonSize.FullPadding.value) + AppButtonSize.Icon.value + AppButtonSize.IconGap.value
+
+private const val TILE_PADDING_DP = 6f
 
 /**
- * How [count] buttons of [style] fit [widthDp] with their labels at
- * [fontScale]: all side by side when each keeps room for its label, else one
- * under the other across the whole width, with the icon beside the label
- * (a narrow tile would wrap its label word by word, or break a word).
+ * The parts of a [label] that must stay on one line: an inline button's whole
+ * label, a tile's every word (a tile puts its words under its icon, line by
+ * line, but never breaks one).
  */
-internal fun sourceLayout(style: SourceStyle, count: Int, widthDp: Float, fontScale: Float): SourceLayout {
-    val narrowest = when (style) {
-        SourceStyle.Tiles -> TILE_FIXED_DP + TILE_LABEL_DP * fontScale
-        SourceStyle.Inline -> INLINE_FIXED_DP + INLINE_LABEL_DP * fontScale
+internal fun sourceLabelPieces(style: SourceStyle, label: String): List<String> = when (style) {
+    SourceStyle.Tiles -> label.split(' ').filter { it.isNotEmpty() }
+    SourceStyle.Inline -> listOf(label)
+}
+
+/**
+ * How buttons of [style] fit [widthDp], given each button's widest
+ * [sourceLabelPieces] as measured at the current font ([labelWidthsDp], one
+ * per button): all side by side when every one fits its equal share, else one
+ * under the other across the whole width, with the icon beside the label.
+ * A button's label never wraps (UX rule 6), so this is measured, never guessed.
+ */
+internal fun sourceLayout(style: SourceStyle, labelWidthsDp: List<Float>, widthDp: Float): SourceLayout {
+    val count = labelWidthsDp.size
+    val fixed = when (style) {
+        SourceStyle.Tiles -> TILE_FIXED_DP
+        SourceStyle.Inline -> INLINE_FIXED_DP
     }
-    val sideBySide = count > 1 && count * narrowest + (count - 1) * SOURCE_GAP_DP <= widthDp
+    val share = (widthDp - (count - 1) * SOURCE_GAP_DP) / count
+    val sideBySide = count > 1 && labelWidthsDp.all { fixed + it <= share }
     return if (sideBySide) SourceLayout(columns = count, tiles = style == SourceStyle.Tiles) else SourceLayout(columns = 1, tiles = false)
 }
 
@@ -396,11 +412,21 @@ private fun SourceButtons(
     manyPhotos: Boolean,
     onClick: (VisualSource) -> Unit,
 ) {
-    // The labels' own scale: with Android 14's nonlinear font scaling, small text grows less than the setting.
-    val labelSize = outlinedButtonTextStyle().fontSize
-    val fontScale = with(LocalDensity.current) { labelSize.toDp().value } / labelSize.value
+    // Each label measured at the current font (Android 14's nonlinear scaling included), never estimated.
+    val labelStyle = outlinedButtonTextStyle()
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labels = sources.map { visualSourceLabel(it, manyPhotos) }
+    val labelWidths = remember(labels, style, labelStyle, density) {
+        labels.map { label ->
+            sourceLabelPieces(style, label).maxOfOrNull { piece ->
+                val px = measurer.measure(piece, labelStyle, softWrap = false, maxLines = 1, density = density).size.width
+                with(density) { ceil(px.toFloat()).toDp().value }
+            } ?: 0f
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val layout = sourceLayout(style, sources.size, maxWidth.value, fontScale)
+        val layout = sourceLayout(style, labelWidths, maxWidth.value)
         if (layout.columns > 1) {
             Row(
                 Modifier.fillMaxWidth().height(IntrinsicSize.Min),
@@ -418,7 +444,7 @@ private fun SourceButtons(
                 }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(SOURCE_GAP_DP.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.StackedButtons)) {
                 sources.forEach { source ->
                     SourceButton(
                         source,
@@ -465,7 +491,7 @@ private fun SourceButton(
                 disabledContainerColor = Color.Transparent,
                 disabledContentColor = look.content,
             ),
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = TILE_PADDING_DP.dp, vertical = 10.dp),
             modifier = modifier.heightIn(min = 84.dp),
         ) {
             Column(
