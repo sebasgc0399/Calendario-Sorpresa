@@ -627,3 +627,12 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - Left: (A3) the sheet uses the shown tab's palette, as at baseline; (A4) TalkBack has nothing for 350 ms during E0.
   - Corrections running: D1's writer in c (B1, B2, A1, A2, one batch), C2's writer in e (A1). Then a recheck limited to D1's blockers, the merge of C2 into this branch, and one full run as the seam check.
   - From the parent: origin/main is at 2ac19d8 (the media seed, PR #1). The parent has the user's git autonomy and merges a front into main when this front says it is ready.
+- **L105** (2026-12-12, after the sessions' restart) Both writers were cut off mid-task and resumed from their trees. C2's A1: ddf04d1 `fix(app): bring a half-receded day back when a later back is cancelled` (worktree e; `DayDestination.kt` +22/−5, `DayGestureTest.kt` +39).
+  - `followBack` decides on the host's state, not `gestureDay`. The new `partwayHome(seeker)` is true when the host is on a day heading for the page.
+    - A back starting while partway home keeps `gestureDay`.
+    - A cancel while partway home, with the day still open, comes back from `fraction` whether or not progress arrived.
+    - An open still flying is left alone.
+  - RED: `DayGestureTest` 13 tests, 2 failures, including the verifier's probe: `expected:<[0.2]> but was:<[]>`. The third test, "a cancelled back during the open's flight leaves the open alone", passed on the old code by design. GREEN: 13/13.
+  - Full run: 595 tests, 0 failures; `assembleDebug` OK.
+  - An advisory fix, so no recheck; it merges into this branch once D1's correction batch finishes in this tree.
+  - Risk: item 4 (the order of back gestures; unit tests cover it through `followBack`, the screen's wiring is for the phone).
