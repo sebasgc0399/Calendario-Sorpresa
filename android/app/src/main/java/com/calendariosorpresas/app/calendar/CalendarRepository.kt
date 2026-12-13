@@ -30,6 +30,9 @@ import java.time.ZoneId
  * optional IANA id stored on the calendar and falls back to the phone's zone
  * when the field is missing or unknown. [palette] is the optional id of the
  * colors the builder picked; front C owns the palettes, this front only reads it.
+ * [createdAt]: when the calendar was made, as the app wrote it; null while that
+ * write is pending or on a calendar without it. Only what the grid shows reads
+ * it, since its builder may rewrite it: the server trusts its own creation time.
  */
 data class Calendar(
     val id: String,
@@ -40,6 +43,7 @@ data class Calendar(
     val targetDate: Instant,
     val timeZone: ZoneId,
     val palette: String?,
+    val createdAt: Instant? = null,
 )
 
 /**
@@ -47,6 +51,9 @@ data class Calendar(
  * [emptyAt]: set when the day was left empty for good, at the cost of an X to
  * its builder (answer 29); null for every other day. [grace]: it was left
  * empty in a grace month, so it cost no X (see [StoredDay.grace]).
+ * [beforeCalendar]: it opened before its calendar was made, in a calendar made
+ * in the middle of its month, so it could never hold a surprise (the rules'
+ * mayFillDay) and the midnight job never judges it (emptyDays' isDue).
  */
 data class CalendarDay(
     val id: String,
@@ -55,9 +62,13 @@ data class CalendarDay(
     val unlockAt: Instant,
     val emptyAt: Instant? = null,
     val grace: Boolean = false,
+    val beforeCalendar: Boolean = false,
 ) {
     /** The day cost its builder an X: left empty for good outside a grace month. */
     val costAnX: Boolean get() = emptyAt != null && !grace
+
+    /** Left empty for good: by the midnight job ([emptyAt]), or by opening before its calendar existed. */
+    val leftEmpty: Boolean get() = emptyAt != null || beforeCalendar
 }
 
 data class LoadedCalendar(
@@ -354,6 +365,8 @@ internal fun toCalendar(doc: DocumentSnapshot): Calendar? {
         targetDate = targetDate,
         timeZone = zoneOrSystem(doc.getString("timeZone")),
         palette = doc.getString("palette"),
+        // A field of another type reads as none rather than throwing.
+        createdAt = runCatching { doc.getTimestamp("createdAt") }.getOrNull()?.toInstant(),
     )
 }
 

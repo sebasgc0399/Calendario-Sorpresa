@@ -489,7 +489,8 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
         mutableStateOf(TextFieldValue(surprise.body, TextRange(surprise.body.length)))
     }
     val body = bodyField.text
-    val ideas = rememberEditorIdeas(calendarId, dayId, type)
+    // Whether the day held its surprise when it opened: the server prepares no ideas for a filled day.
+    val ideas = rememberEditorIdeas(calendarId, dayId, type, holdsSurprise = surprise.isFilled)
     val ideaTarget = remember(calendarId, dayId) { IdeaTarget() }
     var media by remember(calendarId, dayId) { mutableStateOf(surprise.media) }
     var photos by remember(calendarId, dayId) { mutableStateOf(surprise.photos) }

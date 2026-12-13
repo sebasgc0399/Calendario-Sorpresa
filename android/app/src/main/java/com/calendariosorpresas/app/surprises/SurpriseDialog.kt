@@ -32,7 +32,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.ui.Spacing
@@ -165,6 +164,7 @@ internal fun DayScreen(
                                 contentSlot = contentSlot,
                                 onBackToCalendar = onBack,
                                 stateHeight = stateHeight.coerceAtLeast(0.dp),
+                                leftEmpty = isEmptyDay,
                             ) {
                                 openedType = it
                                 recipientRead = true
@@ -207,8 +207,7 @@ private fun DayTopBar(title: String, onBack: () -> Unit, modifier: Modifier = Mo
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            // At a large font scale it wraps, never cut with «…» (K11).
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.size(48.dp))

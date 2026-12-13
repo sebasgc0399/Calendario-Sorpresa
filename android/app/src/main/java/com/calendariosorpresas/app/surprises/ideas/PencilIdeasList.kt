@@ -127,6 +127,14 @@ internal val IdeaRowHeight = 48.dp
 
 /** A slot: the row and its 1 dp rule. */
 internal val IdeaRulePitch = IdeaRowHeight + 1.dp
+
+/**
+ * The gap between the heading row and the first of [slots] rows: none while no
+ * row is on the paper, so a list with no ideas is its heading row alone (phone
+ * pass 1, UX's answer A).
+ */
+internal fun ideasRowsGap(slots: Int): Dp = if (slots > 0) 6.dp else 0.dp
+
 private val BulletWidth = 14.dp
 private val BulletGap = 10.dp
 
@@ -371,18 +379,21 @@ fun PencilIdeasList(
                 pen.flight?.let { drawFlight(it, measurer, fieldStyle, graphite, scheme.onSurface) }
             },
     ) {
-        // At least the board's 24, and as tall as its text at a larger font size.
+        // At least the board's 24, and as tall as its text at a larger font size. The heading takes
+        // what the button leaves, so at a larger font it is the heading that wraps, never the
+        // button's words (UX rule 6).
         Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = heading,
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.muted,
-                modifier = Modifier.semantics {
-                    heading()
-                    contentDescription = headingSpoken
-                },
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics {
+                        heading()
+                        contentDescription = headingSpoken
+                    },
             )
-            Spacer(Modifier.weight(1f))
             if (onOtherIdeas != null) {
                 Crossfade(targetState = writing || pen.busy, animationSpec = tween(120), label = "otrasIdeas") { busy ->
                     if (busy) {
@@ -409,7 +420,7 @@ fun PencilIdeasList(
         val slots = if (pen.busy || writing || pen.erasedWidths.isNotEmpty()) maxOf(IDEAS_PER_LIST, pen.rows.size) else pen.rows.size
         Column(
             modifier = Modifier
-                .padding(top = 6.dp)
+                .padding(top = ideasRowsGap(slots))
                 .fillMaxWidth()
                 .onGloballyPositioned { pen.rowsBox = it }
                 .drawBehind { drawSmudge(pen, smudgeColor) }

@@ -61,8 +61,11 @@ import java.time.LocalDate
  * and the person writes their own (L20).
  */
 
-/** The field's placeholder while the ideas show (board Armar-Ideas). */
+/** The field's placeholder while an idea line is on the paper or being written (board Armar-Ideas). */
 const val IDEAS_PLACEHOLDER = "Escribe aquí, o toca una idea."
+
+/** The field's placeholder while the list shows no idea line: there is none to tap (answer 101). */
+const val IDEAS_PLACEHOLDER_NONE = "Escribe aquí."
 
 /** How long a preparation's ideas may take to show in the document after the call returned. */
 private const val PREPARED_GRACE_MS = 3_000L
@@ -73,15 +76,18 @@ data class IdeasLine(val text: String, val isCap: Boolean)
 private fun nowMs(): Long = SystemClock.elapsedRealtime()
 
 /**
- * The ideas of one day's editor, for surprises of [type]. [clock] (elapsed
- * milliseconds) and [callOtherIdeas] are the device's clock and the
- * otherIdeas function, replaced in the JVM tests.
+ * The ideas of one day's editor, for surprises of [type]. [holdsSurprise]
+ * when the day was opened already holding one: the server prepares no ideas
+ * for a filled day, so none is asked for and «Escribiendo…» never shows.
+ * [clock] (elapsed milliseconds) and [callOtherIdeas] are the device's clock
+ * and the otherIdeas function, replaced in the JVM tests.
  */
 @Stable
 class EditorIdeasState internal constructor(
     private val calendarId: String,
     private val dayId: String,
     val type: SurpriseType,
+    private val holdsSurprise: Boolean = false,
     private val clock: () -> Long = ::nowMs,
     private val callOtherIdeas: suspend () -> Int = { requestOtherIdeas(calendarId, dayId, type) },
 ) {
@@ -109,8 +115,17 @@ class EditorIdeasState internal constructor(
     /** Whether the list shows: the day's ideas can be read and the AI answers. */
     val visible: Boolean get() = available && ideas != null
 
-    /** The field's placeholder: [IDEAS_PLACEHOLDER] while the list shows, none while an idea flies. */
-    val placeholder: String? get() = if (visible && !flying) IDEAS_PLACEHOLDER else null
+    /**
+     * The field's placeholder while the list shows: [IDEAS_PLACEHOLDER] once an
+     * idea line is on the paper or being written, [IDEAS_PLACEHOLDER_NONE] before
+     * (answer 101); none while an idea flies.
+     */
+    val placeholder: String?
+        get() = when {
+            !visible || flying -> null
+            lines.isNotEmpty() || writing -> IDEAS_PLACEHOLDER
+            else -> IDEAS_PLACEHOLDER_NONE
+        }
 
     /** The person's next action (a tap, an edit, «Guardar») takes the line away (answer 6). */
     fun clearLine() {
@@ -176,9 +191,11 @@ class EditorIdeasState internal constructor(
     /**
      * Point 1 for this day: asks the server to prepare it (then the month, in
      * the background). With no line of [type] stored yet, the pencil waits on
-     * the first row and writes the lines as they come.
+     * the first row and writes the lines as they come. A day that already
+     * holds a surprise asks nothing: the server skips filled days.
      */
     internal suspend fun prepare() {
+        if (holdsSurprise) return
         val call = IdeasPreparer.prepareDay(calendarId, dayId) ?: return
         snapshotFlow { ideas != null || !available }.first { it }
         if (!available) return
@@ -203,12 +220,12 @@ class EditorIdeasState internal constructor(
 
 /**
  * The ideas of [dayId]'s editor in [calendarId] for a surprise of [type]: it
- * listens to the day's stored ideas, asks for the day to be prepared, and
- * runs «Otras ideas»' wait.
+ * listens to the day's stored ideas, asks for the day to be prepared unless
+ * it was opened already [holdsSurprise], and runs «Otras ideas»' wait.
  */
 @Composable
-fun rememberEditorIdeas(calendarId: String, dayId: String, type: SurpriseType): EditorIdeasState {
-    val state = remember(calendarId, dayId, type) { EditorIdeasState(calendarId, dayId, type) }
+fun rememberEditorIdeas(calendarId: String, dayId: String, type: SurpriseType, holdsSurprise: Boolean): EditorIdeasState {
+    val state = remember(calendarId, dayId, type) { EditorIdeasState(calendarId, dayId, type, holdsSurprise) }
     LaunchedEffect(state) {
         try {
             dayIdeas(calendarId, dayId).collect { state.onIdeas(it) }

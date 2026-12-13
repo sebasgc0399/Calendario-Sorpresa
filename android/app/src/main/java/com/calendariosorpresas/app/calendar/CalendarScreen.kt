@@ -23,13 +23,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -703,6 +708,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 .then(if (sheetShows != null) Modifier.clearAndSetSemantics {} else Modifier),
             color = MaterialTheme.colorScheme.background,
         ) {
+          Box(Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -729,7 +735,6 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                         onAlbum = if (album.isNotEmpty() && !holdsPairing) ({ albumOpen = true }) else null,
                     )
                 }
-                if ((state as? ScreenState.Ready)?.provisional == true) UpdatingHint()
                 // «Reintentar» listens again (UX S4): the skeleton comes back, unless calendars stay meanwhile.
                 val retry: () -> Unit = {
                     state = retriedState(state)
@@ -795,7 +800,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             debtBlocksDay(
                                 owesDebt,
                                 seenDayIds?.contains(day.id) == true,
-                                day.emptyAt,
+                                day.leftEmpty,
                                 pastForBuilder = isBuilder && hasPassed(day.unlockAt, now),
                             )
                         }
@@ -878,6 +883,20 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                     }
                 }
             }
+            // Over the page, never in its flow: the grid stays put when the server's answer comes.
+            // Pairing shows in place of the calendars, with its own action block in this slot.
+            val pairingShows = calendarPage(state).let { it == CalendarPage.CALENDARS || it == CalendarPage.CALENDARS_FAILED } &&
+                (role == null || current == null || holdsPairing)
+            UpdatingPatch(
+                provisional = (state as? ScreenState.Ready)?.provisional == true,
+                noticeShows = notice != null,
+                pairingShows = pairingShows,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                    .padding(bottom = Spacing.ActionBlockBottom),
+            )
+          }
         }
     }
 
@@ -938,7 +957,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 calendarTitle = calendar?.title ?: DEFAULT_TITLE,
                 date = day.date,
                 isToday = day.date == dayToday,
-                isEmptyDay = day.emptyAt != null,
+                isEmptyDay = day.leftEmpty,
                 knownType = knownType,
                 numberModifier = flights.flies(DayFlightKey.number(key.calendarId, day.date), fades = outlined),
                 glyphModifier = flights.flies(DayFlightKey.glyph(key.calendarId, day.date)),
@@ -1092,17 +1111,17 @@ private fun rememberMinuteClock(): State<Instant> = produceState(Instant.now()) 
  * for a member who [owesDebt] (answers 26, 45 and 46): only where the builder's
  * editor or roulette, or a surprise the recipient never opened, would show. A
  * day already [seen] opens front B's day view with its conversation (and, for
- * the builder, a voucher's redemption); a day the midnight job left empty
- * ([emptyAt]) opens to say so. A day whose midnight has passed opens for its
- * builder ([pastForBuilder]), read-only or closed: no editor or roulette shows
- * there, and builder tiles are never locked.
+ * the builder, a voucher's redemption); a day [leftEmpty] (by the midnight job,
+ * or by opening before its calendar was made) opens to say so. A day whose
+ * midnight has passed opens for its builder ([pastForBuilder]), read-only or
+ * closed: no editor or roulette shows there, and builder tiles are never locked.
  */
 internal fun debtBlocksDay(
     owesDebt: Boolean,
     seen: Boolean,
-    emptyAt: Instant?,
+    leftEmpty: Boolean,
     pastForBuilder: Boolean = false,
-): Boolean = owesDebt && !seen && emptyAt == null && !pastForBuilder
+): Boolean = owesDebt && !seen && !leftEmpty && !pastForBuilder
 
 /** The seen days the screen loaded, with the calendar they belong to. */
 internal data class SeenDays(val calendarId: String, val ids: Set<String>)
@@ -1138,7 +1157,7 @@ internal fun seenDaysFor(loaded: SeenDays?, calendarId: String?): Set<String>? =
  * only once the [seen] days are in, so no day looks blocked while they load.
  */
 internal fun gridBlocked(owesDebt: Boolean, seen: Set<String>?, day: CalendarDay): Boolean =
-    seen != null && debtBlocksDay(owesDebt, day.id in seen, day.emptyAt)
+    seen != null && debtBlocksDay(owesDebt, day.id in seen, day.leftEmpty)
 
 /** What the countdown's place shows: the [sheet], with the builder's [hint] on it or alone. */
 internal data class InfoContent(val sheet: CountdownSheet?, val hint: String?)
@@ -1469,7 +1488,8 @@ internal fun dayLook(
     val isToday = day.date == today
     val type = fills?.get(day.id)?.type
     return when {
-        day.emptyAt != null -> DayLook(DayTone.MUTED, overlay = if (day.costAnX) DayOverlay.X else null, empty = true)
+        // Left empty by the midnight job, or by opening before its calendar was made: the X only for one it cost.
+        day.leftEmpty -> DayLook(DayTone.MUTED, overlay = if (day.costAnX) DayOverlay.X else null, empty = true)
         isBuilder -> builderLook(
             fill = fills?.get(day.id),
             read = fills != null,
@@ -1584,7 +1604,7 @@ internal fun dayDescription(day: CalendarDay, occasion: String?, locked: Boolean
         "Día ${day.number}",
         occasion,
         if (locked) "cerrado" else null,
-        if (day.emptyAt != null || look.empty) "quedó vacío" else null,
+        if (day.leftEmpty || look.empty) "quedó vacío" else null,
         when (look.fill) {
             FillState.FILLED -> "lleno"
             FillState.DRAWN -> "sorteado"
@@ -1603,7 +1623,7 @@ internal fun dayDescription(day: CalendarDay, occasion: String?, locked: Boolean
  */
 internal fun fillDayIds(loaded: LoadedCalendar, isBuilder: Boolean, now: Instant, opened: Set<String>?): List<String> =
     loaded.days.filter { day ->
-        day.emptyAt == null && (isBuilder || hasPassed(day.unlockAt, now) && opened?.contains(day.id) == true)
+        !day.leftEmpty && (isBuilder || hasPassed(day.unlockAt, now) && opened?.contains(day.id) == true)
     }.map { it.id }
 
 /**
@@ -1695,17 +1715,6 @@ private val HEADER_TOP = 8.dp
 
 /** Board Cal-Armo's title margin inside the header: (48 - 36) / 2, where the account circle starts. */
 private val TITLE_TOP = 6.dp
-
-/** While the screen shows the phone's cache: something may still be missing. */
-@Composable
-private fun UpdatingHint() {
-    Text(
-        text = "Actualizando…",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
-}
 
 /** What the calendar and the album say while they load: TalkBack hears it on their skeletons. */
 internal const val LOADING_TEXT = "Cargando…"

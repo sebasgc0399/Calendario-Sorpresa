@@ -126,7 +126,8 @@ internal fun editorStatusMark(failed: Boolean, waiting: Boolean): StatusMark? = 
  * [Spacing.ControlToStatus]): put it right after its control in a column
  * that adds no gap of its own, or first in the pinned action block. Without
  * one it brings none, and its column spaces it, as before F5. [announce]
- * reads it out when it appears or changes.
+ * reads it out when it appears or changes. [maxLines]: for a line that must
+ * keep one row, such as «Actualizando…» over the page.
  */
 @Composable
 internal fun EditorStatus(
@@ -136,6 +137,7 @@ internal fun EditorStatus(
     announce: Boolean = true,
     placement: StatusPlacement? = null,
     waiting: Boolean = false,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     val scheme = MaterialTheme.colorScheme
     val mark = editorStatusMark(failed, waiting)
@@ -164,6 +166,7 @@ internal fun EditorStatus(
                 null -> scheme.onSurfaceVariant
                 else -> scheme.onSurface
             },
+            maxLines = maxLines,
         )
     }
 }

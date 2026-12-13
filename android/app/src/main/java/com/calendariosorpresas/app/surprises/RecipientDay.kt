@@ -105,9 +105,10 @@ private fun recipientStateOf(read: DayReadState<DayContent>): RecipientState = w
  * with none to show, for the day's header. With nothing to show, the day
  * reads as one centred state ([recipientStateBlock], F4), at least
  * [stateHeight] tall, with «Volver al calendario» calling [onBackToCalendar];
- * a day the server marked empty keeps its sheet ([EmptyDay]). The read's wait
- * is the [contentSlot]'s ([DayContentSlot]): its skeleton, and its error row
- * with «Reintentar».
+ * a day the server marked empty, or one the grid knows was left empty
+ * ([leftEmpty]), keeps its sheet ([EmptyDay]). The read's wait is the
+ * [contentSlot]'s ([DayContentSlot]): its skeleton, and its error row with
+ * «Reintentar».
  */
 @Composable
 internal fun RecipientDay(
@@ -118,6 +119,7 @@ internal fun RecipientDay(
     contentSlot: DaySlot = DaySlot(),
     onBackToCalendar: (() -> Unit)? = null,
     stateHeight: Dp = 0.dp,
+    leftEmpty: Boolean = false,
     onType: (SurpriseType?) -> Unit = {},
 ) {
     val key = DayReadKey(calendarId, dayId, isBuilder = false)
@@ -153,7 +155,7 @@ internal fun RecipientDay(
         error = "No se pudo abrir la sorpresa. Inténtalo de nuevo.",
         onRetry = read::restart,
     ) {
-        RecipientContent(calendarId, dayId, unlockAt, isSpecialDay, state, seen, onBackToCalendar, stateHeight)
+        RecipientContent(calendarId, dayId, unlockAt, isSpecialDay, state, seen, onBackToCalendar, stateHeight, leftEmpty)
     }
 }
 
@@ -168,10 +170,11 @@ internal data class DayStateBlock(
  * The centred state a recipient's day shows (F4): locked before [unlockAt],
  * nothing there yet after it ([closedDayText]'s words), or the surprise still
  * being prepared, each with «Volver al calendario». None for a day the server
- * marked empty (its sheet stays), one with content, or a read under way.
+ * marked empty or one [leftEmpty] (their sheet stays, [recipientShowsEmptySheet]),
+ * one with content, or a read under way.
  */
-internal fun recipientStateBlock(state: RecipientState, unlockAt: Instant, now: Instant): DayStateBlock? = when (state) {
-    is RecipientState.Locked -> if (state.mark != null) {
+internal fun recipientStateBlock(state: RecipientState, unlockAt: Instant, now: Instant, leftEmpty: Boolean = false): DayStateBlock? = when (state) {
+    is RecipientState.Locked -> if (recipientShowsEmptySheet(state, leftEmpty)) {
         null
     } else {
         DayStateBlock(
@@ -182,6 +185,15 @@ internal fun recipientStateBlock(state: RecipientState, unlockAt: Instant, now: 
     RecipientState.Waiting -> DayStateBlock(StateKind.EMPTY, "Tu sorpresa aún se está preparando. Vuelve más tarde.")
     RecipientState.Loading, RecipientState.Error, is RecipientState.Ready -> null
 }
+
+/**
+ * Whether the recipient's day draws its empty sheet ([EmptyDay]): one the
+ * server marked empty, or one the grid knows was left empty ([leftEmpty]: it
+ * opened before its calendar was made, so the midnight job never marks it)
+ * where the read found nothing. A surprise the read found always shows.
+ */
+internal fun recipientShowsEmptySheet(state: RecipientState, leftEmpty: Boolean): Boolean =
+    state is RecipientState.Locked && (state.mark != null || leftEmpty)
 
 /** The recipient's day once read; while it waits or failed, the slot shows its skeleton or its error row. */
 @Composable
@@ -194,9 +206,10 @@ private fun RecipientContent(
     seen: SeenGate,
     onBackToCalendar: (() -> Unit)?,
     stateHeight: Dp,
+    leftEmpty: Boolean,
 ) {
     val now = Instant.now()
-    val block = recipientStateBlock(state, unlockAt, now)
+    val block = recipientStateBlock(state, unlockAt, now, leftEmpty)
     if (block != null) {
         StateBlock(
             kind = block.kind,
@@ -209,8 +222,8 @@ private fun RecipientContent(
     }
     when (val current = state) {
         RecipientState.Loading, RecipientState.Error, RecipientState.Waiting -> Unit
-        is RecipientState.Locked -> current.mark?.let { mark ->
-            EmptyDay(unlockAt, mark, closedDayText(unlockAt, now, isEmpty = true))
+        is RecipientState.Locked -> if (recipientShowsEmptySheet(current, leftEmpty)) {
+            EmptyDay(unlockAt, current.mark, closedDayText(unlockAt, now, isEmpty = true))
         }
         is RecipientState.Ready -> Column {
             SurpriseContent(

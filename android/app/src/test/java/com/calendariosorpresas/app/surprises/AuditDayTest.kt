@@ -4,7 +4,9 @@ import com.calendariosorpresas.app.ui.StateAction
 import com.calendariosorpresas.app.ui.StateKind
 import com.calendariosorpresas.app.ui.theme.AppType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 
@@ -49,6 +51,20 @@ class AuditDayTest {
         assertNull(recipientStateBlock(RecipientState.Ready(Surprise(SurpriseType.MESSAGE, "", "Hola")), unlockAt, now))
         assertNull(recipientStateBlock(RecipientState.Loading, unlockAt, now))
         assertNull(recipientStateBlock(RecipientState.Error, unlockAt, now))
+    }
+
+    @Test
+    fun `a day that opened before its calendar was made shows the empty sheet, never a line asking to come back`() {
+        val now = unlockAt.plusSeconds(3600)
+        val nothing = RecipientState.Locked(null)
+        assertNull(recipientStateBlock(nothing, unlockAt, now, leftEmpty = true))
+        assertTrue(recipientShowsEmptySheet(nothing, leftEmpty = true))
+        // A surprise the read found still shows, whatever the grid thought of the day.
+        val filled = RecipientState.Ready(Surprise(SurpriseType.MESSAGE, "", "Hola"))
+        assertFalse(recipientShowsEmptySheet(filled, leftEmpty = true))
+        // Any other day with nothing yet keeps its centred line.
+        assertFalse(recipientShowsEmptySheet(nothing, leftEmpty = false))
+        assertTrue(recipientShowsEmptySheet(RecipientState.Locked(EmptyMark(grace = true)), leftEmpty = false))
     }
 
     @Test

@@ -271,6 +271,7 @@ So "ready for the phone pass" means:
 | A5 | S1 F10 guard, all | Merge A2–A4, the `TextButton(`/`AlertDialog(` source guard, full suite and assembleDebug once | inline | done (L13) | 08b8288, fcae760, 7afbb4c, cf0f523 |
 | A7 | S10 | UX's pairing answers: «Tengo una invitación» into P2's content, P3 read-only while checking, EditorStatus's check only for a finished success | inline | done (L14) | 9019ae7 |
 | A6 | S0–S10 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | done (L15) | B1, N1 and N4 corrected in ec07940, 944472e; scoped recheck FIXED |
+| A8 | S1–S7 (phone pass 1) | The parent's rulings on pass 1: N7, a filled day's preparation, the day subtitle, «Actualizando…» overlay, the empty ideas area with text 101, days before a mid-month calendar | inline | done (L17, L18) | f392675, 10e567b, d277844, 1fd5ab0, 4eb452a, 2fb3dfd |
 
 ## Log
 
@@ -359,3 +360,24 @@ So "ready for the phone pass" means:
   - The guard `ui/almanac/PressVeilPlacesTest` pins where the veil may stay: MonthDayPicker (3: the sheet, the days and the sheet's own drawn arrow), CalendarScreen (1, the grid's day) and PencilIdeasList (1, the idea row). Its RED named AlbumScreen×2 and SurpriseDialog×1.
   - The parent also accepted the one-line display titles and asked that the login screen and the calendar header go into UX's fs 1.0 and 1.3 screenshot set.
   - The full run gives 1094 tests, 0 failures, and assembleDebug built.
+- **L17** (2026-12-13) The batched phone pass (one worker driving the SM-S918B) installed the APK of 94f09f0 with `install -r`, after the signer check, and kept the app's data.
+  - **Early stop:** it stopped at 11:44, because of physical touches it hadn't made (the notification shade). The final tally was 15 PASS, 1 FAIL, 79 NOT RUN, 24 N/A and 3 NEEDS USER. Every setting was restored, and nothing was spun, paid, sent or saved.
+  - **The FAIL is N7, at 1.3×:** «Otras ideas» wrapped to two lines beside «MENSAJES RÁPIDOS», and the row grew to 52.3 dp. In the fix, the heading takes the row's weight, so the heading wraps and never the button. The full run gives 1094 tests, 0 failures, and assembleDebug built.
+  - **Not batch defects:**
+    - The double haptic on «Otras ideas» is the press haptic plus the release haptic. An adb tap puts them 1 ms apart; a finger puts them about 100 ms apart.
+    - The cold-start jump of about 15 dp when «Actualizando…» leaves comes from 6ae1cdd, before the batch.
+    - The empty ideas list on day 17's first open is L20's design: a prepare that fails or hits the cap shows no line. Why the server didn't prepare that day is a cloud question.
+    - «de 5 a 15 minutos» on a 12 s audio is MediaLimits' minimum, an open partner question (32).
+  - **Still to run** is most of the checklist, in a second window with the user away from the phone. Some checks need test data the account lacks:
+    - recipient days with content;
+    - the waiting sheet;
+    - a debt for the creditor card;
+    - the 2027 named calendars.
+- **L18** (2026-12-13) The parent's rulings on pass 1, verbatim in substance: «Fix the cold-start jump now: take «Actualizando…» out of the layout flow as an overlay in a fixed slot that fades in and out. UX picks the slot»; day 17 is not a server failure, «when the day already holds a surprise, don't call prepare and don't show «Escribiendo…». When there are no ideas, show no empty block, only «Otras ideas»»; the audio minimum and the double haptic are not bugs; the subtitle «wrap to two lines, never truncate»; a mid-month calendar's days that opened before it «show as closed past days with no content and no «preparing» line». UX's answers: the overlay at the bottom centre with four conditions, the ideas area as recommendation A, no line for the mid-month days. Text 101 decided by the parent (main db96abb).
+  - **10e567b:** `EditorIdeasState` takes `holdsSurprise`; a filled day never asks prepareIdeas and never writes «Escribiendo…». RED was a counted preparation call.
+  - **d277844:** the day's top-bar line wraps instead of ending in «…».
+  - **1fd5ab0:** «Actualizando…» is `UpdatingPatch`, out of the page's flow at the bottom centre (navigation bar + 24 dp): the muted waiting `EditorStatus`, one line, on a round patch of the page's background with no outline or shadow, fading over 150 ms. `UpdatingHintState` shows it only after 500 ms of cache and keeps it 800 ms once shown (`delay`, so the animator scale leaves them alone); it yields to a tap's notice and to pairing. Taps pass through.
+  - **4eb452a:** the rows' 6 dp gap comes only with a row (`ideasRowsGap`); the placeholder is «Escribe aquí.» until an idea line is on the paper or being written, then «Escribe aquí, o toca una idea.».
+  - **2fb3dfd:** the explorer mapped the gap: the recipient saw `Locked(null)` → «Aquí todavía no hay sorpresa. Vuelve más tarde.», the client never parsed the calendar's `createdAt`, and the rules already forbid a surprise on those days. `Calendar.createdAt` is read; `monthDays` marks `beforeCalendar` when no `emptyAt` and `unlockAt <= createdAt`; `CalendarDay.leftEmpty` drives the grid's muted no-X look on both sides, «quedó vacío», the debt gate (`debtBlocksDay` now takes `leftEmpty`), the fill reads, the album's grid, title and sheet, and the opened day's empty sheet («Este día quedó vacío.», no note) through `recipientShowsEmptySheet`. A surprise the read finds still shows. No server change is needed. Caveats for the parent: days repaired later by `writeMissingDays` are not judged by the server either, and the builder may rewrite `createdAt` (cosmetic only, the read wins on open).
+  - RED: compile errors for every new symbol across the six focused test classes. GREEN: 32 focused tests. Full run 1112 tests, 0 failures, assembleDebug built.
+  - Risk: item 6 for the Compose wiring (the overlay's slot and fade, the opened day's sheet), which no JVM test renders; the logic under it is pinned, and the second phone window checks the rest.
