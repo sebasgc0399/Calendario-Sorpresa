@@ -800,3 +800,16 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - the polish list;
     - the differential against dad7432.
   - Risk: items 4 and 6.
+- **L119** (2026-12-12) The front's closing verifier on `dad7432..ae25f9c` (fresh `--rerun`: 636 tests, 0 failures): **no blockers.** B1 FIXED, B2 FIXED. The deferred tap, its races and the polish list (a, b, c) all HOLD.
+  - Item 3, by body comparison: `dayMove`, `takesTouches`, `followBack`, `partwayHome`, `comeBack`, `backHeading`, `cellFlightDay`, `dayOnScreen`, `landingConfirms`, `DayHost`, `Receding`, `leaving`, `driveStage`, `stageMotion`, `stageTransform`, `flies`, `pad`, `cellPress*` and `dayTap` are byte-identical, and so are `DayFlight.kt` and `DayHeader.kt`. With nothing queued, every new path does nothing, and the new `BackHandler` is disabled.
+  - The writer's readings are right, with one narrowing: only a scroll that starts on a cell (a cancelled press) clears B.
+  - Advisories:
+    1. **The bars' strips switch at R+462.** With a light tab and a Negro day they keep the page's colours around the opaque day for about 260 ms. They belong to MainActivity's `Scaffold`, which H3 doesn't cover. R+200 would never clash. Goes to the phone pass.
+    2. **Reachability, pre-existing, by reading only.** The exiting day stays above the page (zIndex 1) and its full-size `leaving` input consumes touches through the tail (DD:769, :820-828). If so, no tap reaches the grid during the tail, and neither L81's reopen nor the deferred tap is reachable. This range didn't cause it. **Check it first on the phone.**
+    3. A swipe that starts while B waits and commits after B's release. A narrow race.
+    4. The release doesn't re-check `dayTap`. The rules enforce a debt block anyway.
+    5. A recreation during a hand-off shows Main for about one frame in the tab's palette.
+    6. Declared: a tab tap in the tail; the header's divider; the skipped one-frame sheet drop.
+  - Accepted as advisories; none blocks front D. 2 and 1 lead the phone pass.
+  - Verifier scratch: `C:/Users/fuelc/AppData/Local/Temp/tmp.xb6nTMELGU/` and `scratchpad/d2-recheck/`.
+  - Next: the APK from ae25f9c's build (the seam run's `assembleDebug`), apksigner, then one batched phone pass (`scratchpad/phone-pass.md`).
