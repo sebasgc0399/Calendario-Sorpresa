@@ -543,8 +543,8 @@ brackets. She can change any of them later.
 
 | ID | S# | Unit | Route | Status | Commit |
 |---|---|---|---|---|---|
-| T1 | S1 | U1 data: U1.1–U1.5 and L115's addition 1 (the shared read: the sheet hands over its read; the read starts at the touch-down, including the deferred tap; the cache for revisits; BuilderDay's parallel reads; the conversation doesn't wait on markSeen except the send gate) | writer A (feat/ux-open) | in progress | — |
-| T2 | S1 | U1 motion: U1.6–U1.12 per abrir-dia §4 W0–W6 (skeleton, breath, the 8 s timeout and «Reintentar», CONFIRM and `opened` at "content in", the sheet path max(R+462, t_ready+200), TalkBack, «Quitar animaciones») | writer A after T1 (feat/ux-open) | in progress | — |
+| T1 | S1 | U1 data: U1.1–U1.5 and L115's addition 1 (the shared read: the sheet hands over its read; the read starts at the touch-down, including the deferred tap; the cache for revisits; BuilderDay's parallel reads; the conversation doesn't wait on markSeen except the send gate) | writer A (feat/ux-open) | written, verifying | fc1809c |
+| T2 | S1 | U1 motion: U1.6–U1.12 per abrir-dia §4 W0–W6 (skeleton, breath, the 8 s timeout and «Reintentar», CONFIRM and `opened` at "content in", the sheet path max(R+462, t_ready+200), TalkBack, «Quitar animaciones») | writer A after T1 (feat/ux-open) | written, verifying | 7dfb9cf |
 | T3 | S2, S3, S5 | U2 data: birthdays per member, U2.6 anniversaries, the month rule (one calendar per builder per month, deterministic id, existence by get, eager creation 12 months ahead), specialDayOn and the countdown read the stored dates, 29 Feb on 28 Feb | writer B | done (L12) | 273fecb, ca97928 (feat/ux-data), merged 0cc10a4 |
 | T4 | S2, S3 | U2 picker: selector-cumple SPEC; the «Tu cumpleaños» and anniversary rows in «Tu cuenta» | writer C | done (L9) | 208469f..d02b392 (feat/ux-picker), merged 31483cb |
 | T4b | S2, S3 | U2.5/U2.6 in «Tu cuenta»: the date rows before «Avisos» (A19, the T40 icon), the «Tu cumpleaños» and «Aniversario» pages with the picker, «Agregar aniversario», «Quitar» | writer E (feat/ux-account) | in progress | — |
@@ -763,3 +763,36 @@ brackets. She can change any of them later.
   - **Writer E, T4b:** `feat/ux-account` from 0cc10a4, worktree `D:/Project/calendario-sorpresas-ux-account`, brief `scratchpad/ux-e-brief.md`. It was told the T40 geometry.
   - **Writer F, T6 and T7:** `feat/ux-pair` from 0cc10a4, worktree `D:/Project/calendario-sorpresas-ux-pair`, brief `scratchpad/ux-f-brief.md`. The link host is `calendario-sorpresa.web.app` (contract L3). ZXing core is item 5.
   - **Route:** three writers (A, E, F) run in parallel on disjoint surfaces: surprises/calendar, account, and couple/auth/manifest. That is the Writer trigger's parallelism reason, plus the parent's context backstop.
+- **L13** (2026-12-12) Writer A's T1 and T2 are written, on `feat/ux-open`.
+  - **Commits:**
+    - fc1809c `feat(day): share one read per day from the touch-down` covers U1.1–U1.5 and L115 addition 1.
+      - RED: 92 unresolved references.
+      - GREEN: DayReadTest 18, DayReadStatesTest 4, AlbumDayReadTest 2, DayOpenTest 11.
+    - 7dfb9cf `feat(day): wait for the day's read in a content slot with a skeleton` covers U1.6–U1.12.
+      - RED: 57 unresolved references.
+      - GREEN: DaySkeletonTimingTest 20, DayArrivalTest 5.
+    - Full run: 687 tests, 0 failures. Logs are in `scratchpad/ux-a/`.
+  - **CONFIRM and `opened`** now fire at "content in": the later of the landing and the content being in. That moment is one named point, `dayContentIn` in CalendarScreen.kt, where T9 adds the reveal sound. A back before then writes nothing.
+  - **Departures:**
+    1. CalendarScreen.kt has about 25 more lines than planned: the landing tracker and the new DayScreen arguments.
+    2. Builder and album errors now offer «Reintentar», with their existing text.
+    3. The challenge proof upload no longer waits for the seen mark.
+    4. The read costs one extra document, read in parallel.
+    5. The send gate is a wait inside the send.
+    6. R is the slot's first composition.
+    7. A kept result never expires.
+    8. After «Reintentar», a fast failure shows no earlier than the tap + 200 ms.
+    9. The skeleton's shapes:
+       - CassettePlaceholder with empty text;
+       - cards at a fixed 168 dp;
+       - photo sizes copied from MediaViews;
+       - the album uses message lines.
+    10. `StateTile.OPENING` is removed and `StateLine` is now internal.
+  - **Finding:** on a first open from the grid, the type isn't known before the read. The type label arrives with the content and moves the slot down, against U1.8 ("nothing shifts"). Proposed fix: reserve the label's line while the type is unknown. It waits for the verifier.
+  - **Risk:** items 4, 3 and 6. The independent verifier runs with brief `scratchpad/ux-a-verify-brief.md`.
+  - **Front D on main** (front D L121): the phone confirmed that grid taps are dropped during the back's tail. Writer G is fixing it on `fix/back-tail-taps` from a415bea. Its verifier and a phone probe run before the parent merges it. The rest of front D's checks move into this block's post-deploy pass.
+  - **Planning the post-deploy pass** (the parent):
+    - `npm run seed` writes fresh `2026-12-<uid>` calendars;
+    - the rules give no surprise to a day whose midnight has passed, so only the days still ahead get surprises, and one more filled day unlocks per midnight;
+    - to have several unopened filled days, seed just before a midnight and run the pass after it, or spread the checks over several days;
+    - the phone must be truly idle, with no active call.
