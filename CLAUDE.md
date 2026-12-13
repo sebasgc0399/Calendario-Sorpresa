@@ -266,6 +266,17 @@ brackets. She can change any of them later.
   aniversario», like the «Aniversario» label the app already uses.
 - **86** [the button that deletes an anniversary, on the picker's result
   sheet]: A: «Quitar», short, next to «Cambiar».
+- **87** [P2's line when the code no longer works: expired, revoked or used]:
+  «Esta invitación ya no sirve.»; the «Crear otra invitación» button below says
+  what to do, and it keeps 79 A's «no sirve».
+- **88** [already in a couple: P3, P4, or a link opened by someone who is]:
+  «Ya tienes pareja en la app.», closed with «Listo»; it matches «No se pudo
+  comprobar si ya tienes pareja.».
+- **89** [P3 cannot check the code, offline, with «Reintentar»]: «No se pudo
+  comprobar el código. Revisa tu conexión e inténtalo de nuevo.», like the
+  app's other connection errors.
+- **90** [the login screen's line when a link brought a code]: «Entra para
+  aceptar la invitación.», the same verb as «Entrar con Google» below it.
 
 ## Stack
 
