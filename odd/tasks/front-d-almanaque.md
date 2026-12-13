@@ -701,3 +701,11 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - 82 A: no sound on the circle.
     - 83 A: 29 Feb is celebrated on 28 Feb.
     - 84 B.
+- **L110** (2026-12-12) Video Studio updated the motion specs for the UX block's U1 (S17).
+  - abrir-dia/SPEC.md:
+    - the new "## 4. Waiting for the content" (W0–W6);
+    - edits to O1, O5, O6, "Finger and time", «Quitar animaciones», Haptics and the Compose mapping (`ContentSlot`, `ConfirmOnContentIn`);
+    - "Author's decisions (2026-12-12)".
+  - sorpresa/SPEC.md: a note in §2, "The day reuses the sheet's read", and a pointer on H6.
+  - The read starts at O1, or at E0 for the sheet: one shared read per day. Only the content slot waits; the skeleton follows W2–W5. `CONFIRM` and the `opened` flag move to "content in", max(R+400, t_ready+200); on the sheet path, max(R+462, t_ready+200).
+  - All of it is U1's, after front D. D2's writer was told to build H1–H6 as before and leave the shared read, the skeleton and the moved `CONFIRM` to U1.
