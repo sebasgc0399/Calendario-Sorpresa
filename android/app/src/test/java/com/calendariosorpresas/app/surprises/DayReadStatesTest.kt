@@ -90,4 +90,21 @@ class DayReadStatesTest {
             builderState(DayContent(SurpriseResult.Empty, EmptyMark(grace = true), unseen), unlockAt, beforeMidnight),
         )
     }
+
+    @Test
+    fun `a day whose needed empty mark couldn't be read shows its error row on either side`() {
+        assertEquals(
+            RecipientState.Error,
+            recipientState(DayContent(SurpriseResult.Ready(drawn), null, unseen, markUnread = true)),
+        )
+        assertEquals(RecipientState.Error, recipientState(DayContent(SurpriseResult.Locked, null, unseen, markUnread = true)))
+        assertEquals(
+            BuilderState.Error,
+            builderState(DayContent(SurpriseResult.Ready(drawn), null, unseen, markUnread = true), unlockAt, beforeMidnight),
+        )
+        assertEquals(
+            BuilderState.Error,
+            builderState(DayContent(SurpriseResult.Empty, null, unseen, markUnread = true), unlockAt, afterMidnight),
+        )
+    }
 }

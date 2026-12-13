@@ -87,9 +87,11 @@ internal sealed interface BuilderState {
  * an unfilled day empty for good once closed ([isClosedForFilling], the
  * server's mark winning over a phone clock running late), else the roulette
  * (no type) or the editor. The rules always let the builder read, so a denial
- * is a failure.
+ * is a failure, as is a day missing the empty mark it needs
+ * ([DayContent.markUnread]).
  */
 internal fun builderState(content: DayContent, unlockAt: Instant, now: Instant): BuilderState {
+    if (content.markUnread) return BuilderState.Error
     val mark = content.mark
     val closed = isClosedForFilling(unlockAt, now, mark != null)
     return when (val result = content.surprise) {

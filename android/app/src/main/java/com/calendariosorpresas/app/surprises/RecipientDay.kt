@@ -68,14 +68,18 @@ internal sealed interface RecipientState {
  * surprise; else, drawn but never filled, the server's empty mark once it set
  * one, or the wait. The rules deny a day with nothing stored, so it reads as
  * locked; a day the server judged at its midnight has emptyAt, and grace in a
- * grace month.
+ * grace month. Without the mark it needed ([DayContent.markUnread]) the day
+ * can't say which, so it could not be opened.
  */
-internal fun recipientState(content: DayContent): RecipientState = when (val result = content.surprise) {
-    is SurpriseResult.Ready -> when {
-        result.surprise.isFilled -> RecipientState.Ready(result.surprise)
-        else -> content.mark?.let { RecipientState.Locked(it) } ?: RecipientState.Waiting
+internal fun recipientState(content: DayContent): RecipientState {
+    if (content.markUnread) return RecipientState.Error
+    return when (val result = content.surprise) {
+        is SurpriseResult.Ready -> when {
+            result.surprise.isFilled -> RecipientState.Ready(result.surprise)
+            else -> content.mark?.let { RecipientState.Locked(it) } ?: RecipientState.Waiting
+        }
+        SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked(content.mark)
     }
-    SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked(content.mark)
 }
 
 /** The recipient's state while its day's [read] waits, failed, or holds content. */
@@ -91,10 +95,11 @@ private fun recipientStateOf(read: DayReadState<DayContent>): RecipientState = w
  * touch-down, or handed over by the waiting sheet). Opening a filled surprise
  * writes the "seen" mark; the day's conversation shows at once, and only a
  * message waits for the mark ([SeenGate]), which the rules need to take it.
- * [onType] hears the opened surprise's type, for the day's header. With
- * nothing to show, the day reads as one of board Abrir-Estados' states. The
- * read's wait is the [contentSlot]'s ([DayContentSlot]): its skeleton, and
- * its error row with «Reintentar».
+ * [onType] hears, once the day is read, the opened surprise's type, or null
+ * with none to show, for the day's header. With nothing to show, the day
+ * reads as one of board Abrir-Estados' states. The read's wait is the
+ * [contentSlot]'s ([DayContentSlot]): its skeleton, and its error row with
+ * «Reintentar».
  */
 @Composable
 internal fun RecipientDay(
@@ -103,7 +108,7 @@ internal fun RecipientDay(
     unlockAt: Instant,
     isSpecialDay: Boolean = false,
     contentSlot: DaySlot = DaySlot(),
-    onType: (SurpriseType) -> Unit = {},
+    onType: (SurpriseType?) -> Unit = {},
 ) {
     val key = DayReadKey(calendarId, dayId, isBuilder = false)
     val read = remember(key) { DayReadCache.reads.open(key) }
@@ -120,12 +125,20 @@ internal fun RecipientDay(
             Log.w("RecipientDay", "Could not mark $dayId as seen", e)
         }
     }
+    val phase = when (state) {
+        RecipientState.Loading -> SlotPhase.WAITING
+        // A failed read, or one missing the empty mark the day needs.
+        RecipientState.Error -> SlotPhase.FAILED
+        else -> SlotPhase.READY
+    }
     val openedType = (state as? RecipientState.Ready)?.surprise?.type
     val currentOnType by rememberUpdatedState(onType)
-    LaunchedEffect(openedType) { openedType?.let(currentOnType) }
+    LaunchedEffect(phase == SlotPhase.READY, openedType) {
+        if (phase == SlotPhase.READY) currentOnType(openedType)
+    }
 
     DayContentSlot(
-        phase = slotPhaseOf(readState),
+        phase = phase,
         slot = contentSlot,
         error = "No se pudo abrir la sorpresa. Inténtalo de nuevo.",
         onRetry = read::restart,

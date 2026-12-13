@@ -49,6 +49,11 @@ class DayReadTest {
 
     private fun CoroutineScope.reads(loader: HeldLoader) = DayReads<DayReadKey, String>(this, loader::load)
 
+    /** The phone's clock, in ms, for the reads that keep a cancelled tap's result. */
+    private var clock = 0L
+
+    private fun CoroutineScope.timedReads(loader: HeldLoader) = DayReads<DayReadKey, String>(this, loader::load, now = { clock })
+
     /** Lets every launched read run up to its next suspension. */
     private suspend fun settle() = repeat(3) { yield() }
 
@@ -98,6 +103,110 @@ class DayReadTest {
         assertEquals(DayReadState.Ready("surprise"), read.state)
         settle()
         assertEquals(1, loader.count(tenth))
+    }
+
+    @Test
+    fun `a cancelled tap's result is kept for 30 s from the end of its read`() {
+        assertTrue(keepsUnclaimed(readAt = 5_000, now = 5_000))
+        assertTrue(keepsUnclaimed(readAt = 5_000, now = 34_999))
+        assertFalse(keepsUnclaimed(readAt = 5_000, now = 35_000))
+        assertEquals(30_000L, UNCLAIMED_KEEP_MS)
+    }
+
+    @Test
+    fun `within 30 s the next open takes a cancelled tap's result with no read`() = runBlocking {
+        val loader = HeldLoader()
+        val reads = timedReads(loader)
+        clock = 1_000
+        reads.prefetch(tenth)
+        settle()
+        clock = 1_400
+        loader.answer(tenth, "read at the touch-down")
+        settle()
+        clock = 31_399
+        reads.prefetch(tenth)
+        val read = reads.open(tenth)
+        settle()
+        assertEquals(DayReadState.Ready("read at the touch-down"), read.state)
+        assertEquals(1, loader.count(tenth))
+    }
+
+    @Test
+    fun `past 30 s a cancelled tap's result is dropped and the touch-down reads fresh behind the skeleton`() = runBlocking {
+        val loader = HeldLoader()
+        val reads = timedReads(loader)
+        // 08:00, a scroll that starts on the cell: drawn, not filled yet.
+        clock = 0
+        reads.prefetch(tenth)
+        settle()
+        loader.answer(tenth, "08:00 drawn, not filled")
+        settle()
+        // 13:00: the builder filled it. The touch-down reads it again, with no old value to show.
+        clock = 5 * 60 * 60 * 1_000L
+        reads.prefetch(tenth)
+        val read = reads.open(tenth)
+        assertEquals(DayReadState.Waiting, read.state)
+        settle()
+        assertEquals(2, loader.count(tenth))
+        loader.answer(tenth, "13:00 filled")
+        settle()
+        assertEquals(DayReadState.Ready("13:00 filled"), read.state)
+    }
+
+    @Test
+    fun `past 30 s an open with no touch-down reads fresh too, never showing the old result`() = runBlocking {
+        val loader = HeldLoader()
+        val reads = timedReads(loader)
+        reads.prefetch(tenth)
+        settle()
+        loader.answer(tenth, "unseen")
+        settle()
+        clock = 30_000
+        val read = reads.open(tenth)
+        assertEquals(DayReadState.Waiting, read.state)
+        settle()
+        assertEquals(2, loader.count(tenth))
+        loader.answer(tenth, "seen")
+        settle()
+        assertEquals(DayReadState.Ready("seen"), read.state)
+    }
+
+    @Test
+    fun `an answer missing a part the day needs shows only when nothing whole was read, and never replaces one`() = runBlocking {
+        val loader = HeldLoader()
+        // "?" marks an answer whose empty mark couldn't be read.
+        val reads = DayReads<DayReadKey, String>(this, loader::load, complete = { !it.endsWith("?") })
+        val read = reads.open(tenth)
+        settle()
+        loader.answer(tenth, "first?")
+        settle()
+        assertEquals(DayReadState.Ready("first?"), read.state)
+        reads.open(tenth)
+        settle()
+        loader.answer(tenth, "whole")
+        settle()
+        assertEquals(DayReadState.Ready("whole"), read.state)
+        reads.open(tenth)
+        settle()
+        loader.answer(tenth, "later?")
+        settle()
+        assertEquals(DayReadState.Ready("whole"), read.state)
+    }
+
+    @Test
+    fun `«Reintentar» reads from nothing, so the day waits on its skeleton`() = runBlocking {
+        val loader = HeldLoader()
+        val reads = reads(loader)
+        val read = reads.open(tenth)
+        settle()
+        loader.answer(tenth, "a day the screen showed as failed")
+        settle()
+        read.restart()
+        assertEquals(DayReadState.Waiting, read.state)
+        settle()
+        loader.answer(tenth, "read again")
+        settle()
+        assertEquals(DayReadState.Ready("read again"), read.state)
     }
 
     @Test
@@ -318,8 +427,15 @@ class DayReadTest {
             DayContent(filled, mark = null, seen = SeenState.Loaded(null)),
             dayContentOf(isBuilder = false, filled, failed, unseen),
         )
-        assertNull(dayContentOf(isBuilder = false, drawn, failed, unseen))
-        assertNull(dayContentOf(isBuilder = false, SurpriseResult.Locked, failed, unseen))
+        // The surprise was read: the day keeps it, with the mark it needs unread.
+        assertEquals(
+            DayContent(drawn, mark = null, seen = SeenState.Loaded(null), markUnread = true),
+            dayContentOf(isBuilder = false, drawn, failed, unseen),
+        )
+        assertEquals(
+            DayContent(SurpriseResult.Locked, mark = null, seen = SeenState.Loaded(null), markUnread = true),
+            dayContentOf(isBuilder = false, SurpriseResult.Locked, failed, unseen),
+        )
         assertEquals(
             DayContent(SurpriseResult.Locked, EmptyMark(grace = true), SeenState.Loaded(null)),
             dayContentOf(isBuilder = false, SurpriseResult.Locked, Result.success(EmptyMark(grace = true)), unseen),
@@ -336,13 +452,22 @@ class DayReadTest {
             dayContentOf(isBuilder = true, filled, failedMark, Result.success(seenAt)),
         )
         // Not seen, or the seen mark unread: whether its midnight closed it needs the empty mark.
-        assertNull(dayContentOf(isBuilder = true, filled, failedMark, Result.success(null)))
-        assertNull(dayContentOf(isBuilder = true, filled, failedMark, Result.failure(IllegalStateException("offline"))))
+        assertEquals(
+            DayContent(filled, mark = null, seen = SeenState.Loaded(null), markUnread = true),
+            dayContentOf(isBuilder = true, filled, failedMark, Result.success(null)),
+        )
+        assertEquals(
+            DayContent(filled, mark = null, seen = SeenState.Error, markUnread = true),
+            dayContentOf(isBuilder = true, filled, failedMark, Result.failure(IllegalStateException("offline"))),
+        )
         assertEquals(
             DayContent(filled, mark = null, seen = SeenState.Error),
             dayContentOf(isBuilder = true, filled, Result.success(null), Result.failure(IllegalStateException("offline"))),
         )
-        assertNull(dayContentOf(isBuilder = true, SurpriseResult.Empty, failedMark, Result.success(null)))
+        assertEquals(
+            DayContent(SurpriseResult.Empty, mark = null, seen = SeenState.Loaded(null), markUnread = true),
+            dayContentOf(isBuilder = true, SurpriseResult.Empty, failedMark, Result.success(null)),
+        )
         // The rules always let the builder read: a denial is a failure.
         assertNull(dayContentOf(isBuilder = true, SurpriseResult.Locked, Result.success(null), Result.success(null)))
     }

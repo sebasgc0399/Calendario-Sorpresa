@@ -111,7 +111,8 @@ internal fun DayScreen(
     val contentSlot = DaySlot(opening, daySkeletonShape(knownType), onContentIn, onContentOut)
     var builderRead by remember(calendarId, dayId) { mutableStateOf<BuilderHeader?>(null) }
     var openedType by remember(calendarId, dayId) { mutableStateOf<SurpriseType?>(null) }
-    val line = dayTypeLine(isBuilder, knownType, builderRead, openedType)
+    var recipientRead by remember(calendarId, dayId) { mutableStateOf(false) }
+    val line = dayTypeLine(isBuilder, knownType, builderRead, openedType, recipientRead)
     val pane = daySpoken(dayNumber, date)
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -153,7 +154,10 @@ internal fun DayScreen(
                                 builderRead = it
                             }
                         } else {
-                            RecipientDay(calendarId, dayId, unlockAt, isSpecialDay, contentSlot = contentSlot) { openedType = it }
+                            RecipientDay(calendarId, dayId, unlockAt, isSpecialDay, contentSlot = contentSlot) {
+                                openedType = it
+                                recipientRead = true
+                            }
                         }
                     }
                 }

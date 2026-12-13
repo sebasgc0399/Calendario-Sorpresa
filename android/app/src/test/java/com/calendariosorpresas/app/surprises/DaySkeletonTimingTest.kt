@@ -218,6 +218,36 @@ class DayArrivalTest {
     }
 
     @Test
+    fun `content in during a back gesture is held, and the cancel's landing confirms`() {
+        val arrival = DayArrival<String>()
+        assertFalse(arrival.landed("A"))
+        assertFalse(arrival.contentIn("A", held = true))
+        // The cancel brings the day back to rest, where it lands again.
+        assertTrue(arrival.landed("A"))
+    }
+
+    @Test
+    fun `a landing during a back gesture is held too`() {
+        val arrival = DayArrival<String>()
+        assertFalse(arrival.contentIn("A"))
+        assertFalse(arrival.landed("A", held = true))
+        assertTrue(arrival.landed("A"))
+    }
+
+    @Test
+    fun `a gesture that commits confirms nothing, and the next open confirms at its own content in`() {
+        val arrival = DayArrival<String>()
+        assertFalse(arrival.landed("A"))
+        assertFalse(arrival.contentIn("A", held = true))
+        // The commit closes the day and its page goes.
+        arrival.left()
+        arrival.contentOut("A")
+        // The next open of A lands on a skeleton, then its content comes in.
+        assertFalse(arrival.landed("A"))
+        assertTrue(arrival.contentIn("A"))
+    }
+
+    @Test
     fun `a page that leaves takes its content out, while another page of the same day keeps it in`() {
         val arrival = DayArrival<String>()
         arrival.contentIn("A")

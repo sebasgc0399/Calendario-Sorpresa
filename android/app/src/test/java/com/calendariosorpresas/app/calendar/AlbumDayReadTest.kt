@@ -26,6 +26,18 @@ class AlbumDayReadTest {
     }
 
     @Test
+    fun `an empty mark that can't be read leaves the album's day as it was read, offline included`() {
+        assertEquals(
+            AlbumDayState.Loaded(SurpriseResult.Locked, null),
+            albumDayState(DayContent(SurpriseResult.Locked, mark = null, seen = SeenState.Loaded(null), markUnread = true)),
+        )
+        assertEquals(
+            AlbumDayState.Loaded(SurpriseResult.Empty, null),
+            albumDayState(DayContent(SurpriseResult.Empty, mark = null, seen = SeenState.Loaded(null), markUnread = true)),
+        )
+    }
+
+    @Test
     fun `a seen mark that can't be read reads as none, and the day still shows`() {
         assertEquals(
             AlbumDayState.Loaded(SurpriseResult.Locked, null),

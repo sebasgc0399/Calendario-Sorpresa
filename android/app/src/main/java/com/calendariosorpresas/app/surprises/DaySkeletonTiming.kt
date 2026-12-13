@@ -155,21 +155,26 @@ internal val MESSAGE_LINE_WIDTHS = listOf(1f, 1f, 0.62f)
  * the landing at a back: content that comes in while the day leaves confirms
  * nothing, and the next open confirms. Content is counted per page, so a page
  * of the same day that is still leaving does not take a new page's out.
+ *
+ * While a back gesture holds the day under the finger ([landed]'s and
+ * [contentIn]'s `held`), both are recorded but nothing is content in: a
+ * cancel brings the day back to rest, where it lands again and confirms if
+ * its content is in; a commit is a back, and confirms nothing.
  */
 internal class DayArrival<K> {
     private var landed: K? = null
     private val pages = mutableMapOf<K, Int>()
 
-    /** [key] has landed: true when its content is already in, so content in is now. */
-    fun landed(key: K): Boolean {
+    /** [key] has landed: true when its content is already in and no gesture [held] it, so content in is now. */
+    fun landed(key: K, held: Boolean = false): Boolean {
         landed = key
-        return (pages[key] ?: 0) > 0
+        return !held && (pages[key] ?: 0) > 0
     }
 
-    /** [key]'s content is fully in on one page: true when it has already landed, so content in is now. */
-    fun contentIn(key: K): Boolean {
+    /** [key]'s content is fully in on one page: true when it has already landed and no gesture [held] it, so content in is now. */
+    fun contentIn(key: K, held: Boolean = false): Boolean {
         pages[key] = (pages[key] ?: 0) + 1
-        return landed == key
+        return !held && landed == key
     }
 
     /** [key]'s content left one page: a retry brought the skeleton back, or the page is gone. */

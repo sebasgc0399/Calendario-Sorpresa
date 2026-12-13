@@ -832,7 +832,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 headerModifier = flights.rises(),
                 contentModifier = flights.rises(),
                 opening = if (handsOff(stage)) DayOpening.SHEET else DayOpening.GRID,
-                onContentIn = { if (dayArrival.contentIn(key)) dayContentIn(stage) },
+                // Held while a back gesture has the day under the finger: a cancel lands it again.
+                onContentIn = { if (dayArrival.contentIn(key, held = dayHost.gesture)) dayContentIn(stage) },
                 onContentOut = { dayArrival.contentOut(key) },
             )
         }
@@ -841,7 +842,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // once the day's content is in too.
     val dayLanded: (DayStage.Day) -> Unit = { stage ->
         switchRoleAfterCover()
-        if (dayArrival.landed(stage.key)) dayContentIn(stage)
+        if (dayArrival.landed(stage.key, held = dayHost.gesture)) dayContentIn(stage)
     }
 
     // «¡Tienes una sorpresa!» in this window, over the page (sheetShows). Handed off, it
@@ -1961,7 +1962,7 @@ private fun CalendarGrid(
                                     onClick = { onDayClick(day, locked) },
                                     onPressCancel = onDayPressCancel,
                                     onPress = { onDayPress(day) },
-                                    ink =look.overlay?.let { inkFor(day, it) },
+                                    ink = look.overlay?.let { inkFor(day, it) },
                                     unlock = unlock?.let { it to lookBeforeOpening(day, isBuilder, special != null, fills) },
                                     opens = opens(day, locked),
                                     // An outlined number fades into the header's solid ink (judge Q1).
