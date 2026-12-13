@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -595,6 +596,11 @@ private fun PhotoAlbumEditor(
     var work by remember(calendarId, dayId) { mutableStateOf<MediaWork>(MediaWork.Idle) }
     // Which photo of a batch is going up: (number, total).
     var batch by remember(calendarId, dayId) { mutableStateOf<Pair<Int, Int>?>(null) }
+    // The list a change starts from, read when it is saved: the one the last save returned until the
+    // next draw brings it. A ✕ lifted in the frame between a save and that draw would otherwise start
+    // from the list before the save and write back a photo just taken out.
+    val latest = remember(calendarId, dayId) { mutableStateOf(photos) }
+    SideEffect { latest.value = photos }
     val room = MediaLimits.PHOTOS_MAX - photos.size
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -629,7 +635,7 @@ private fun PhotoAlbumEditor(
             removeEnabled = !work.isBusy,
             max = MediaLimits.PHOTOS_MAX,
         ) { path ->
-            // One change to the list at a time: removeSurprisePhoto writes the whole list from `photos`,
+            // One change to the list at a time: removeSurprisePhoto writes the whole list from `latest`,
             // so the other ✕ and the upload buttons wait until it is back. Read here as well, for a
             // second tap that lands before the buttons are drawn disabled.
             if (work.isBusy) return@PhotoThumbnails
@@ -637,7 +643,8 @@ private fun PhotoAlbumEditor(
             scope.launch {
                 work = try {
                     // The new list is set before the builder is idle again, so the next change starts from it.
-                    onChanged(removeSurprisePhoto(calendarId, dayId, photos, path))
+                    latest.value = removeSurprisePhoto(calendarId, dayId, latest.value, path)
+                    onChanged(latest.value)
                     MediaWork.Idle
                 } catch (e: FirebaseFirestoreException) {
                     Log.w("PhotoAlbumEditor", "Could not take a photo out of $dayId", e)
@@ -660,8 +667,10 @@ private fun PhotoAlbumEditor(
                 maxPhotos = room,
                 style = SourceStyle.Inline,
             ) { uris ->
+                // A pick that comes back while a photo is being taken out would save a list still naming
+                // it, and the removal's end would land in the middle of the upload: it is dropped.
+                if (work.isBusy) return@MediaSources
                 scope.launch {
-                    var current = photos
                     val picked = uris.take(room)
                     for ((index, uri) in picked.withIndex()) {
                         batch = index + 1 to picked.size
@@ -672,8 +681,8 @@ private fun PhotoAlbumEditor(
                             report = { work = it },
                             prepare = { onProgress -> prepareSurpriseMedia(context, MediaKind.PHOTO, uri, onProgress) },
                             upload = { file, onProgress ->
-                                current = uploadSurprisePhoto(calendarId, dayId, file, current, onProgress)
-                                onChanged(current)
+                                latest.value = uploadSurprisePhoto(calendarId, dayId, file, latest.value, onProgress)
+                                onChanged(latest.value)
                             },
                         )
                         if (work is MediaWork.Failed) break
