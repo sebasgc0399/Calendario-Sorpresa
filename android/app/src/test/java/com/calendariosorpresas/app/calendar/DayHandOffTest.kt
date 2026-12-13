@@ -57,6 +57,53 @@ class DayHandOffTest {
     }
 
     @Test
+    fun `a grid open keeps one calendar's colors for the page, the day and the bars' strips`() {
+        val opened = tenth.calendarId
+        assertEquals(opened, stagePalette(DayStage.Main, shown = opened))
+        assertEquals(opened, stagePalette(gridDay, shown = opened))
+        assertEquals(opened, framePalette(open = opened, shown = opened, current = DayStage.Main, to = gridDay))
+        assertEquals(opened, framePalette(open = opened, shown = opened, current = gridDay, to = gridDay))
+    }
+
+    @Test
+    fun `the other calendar's sheet keeps the page's colors under its cover, and its day comes in its own`() {
+        // The sheet is the recipient's, over the builder's tab: until the landing, the shown tab is the builder's.
+        val built = "built-2026"
+        val opened = tenth.calendarId
+        // The page and its sheet stay in the shown tab's colors; the day that covers them has its own.
+        assertEquals(built, stagePalette(DayStage.Main, shown = built))
+        assertEquals(opened, stagePalette(sheetDay, shown = built))
+        // The bars' strips stay with the page while the day covers it...
+        assertEquals(built, framePalette(open = opened, shown = built, current = DayStage.Main, to = sheetDay))
+        // ...and take the day's at the landing, where the role switches to «El que abro», and after.
+        assertEquals(opened, framePalette(open = opened, shown = opened, current = DayStage.Main, to = sheetDay))
+        assertEquals(opened, framePalette(open = opened, shown = opened, current = sheetDay, to = sheetDay))
+        // With «Quitar animaciones» the day is there at once, as before.
+        assertEquals(opened, framePalette(open = opened, shown = built, current = sheetDay, to = sheetDay))
+    }
+
+    @Test
+    fun `the back from the sheet's day shows the recipient's grid in that calendar's colors, as before`() {
+        val opened = tenth.calendarId
+        // The role switched at the landing (or at the close, for a back before it), and no day is open.
+        assertEquals(opened, stagePalette(DayStage.Main, shown = opened))
+        assertEquals(opened, stagePalette(sheetDay, shown = opened))
+        assertEquals(opened, framePalette(open = null, shown = opened, current = sheetDay, to = DayStage.Main))
+        assertEquals(opened, framePalette(open = null, shown = opened, current = DayStage.Main, to = DayStage.Main))
+    }
+
+    @Test
+    fun `a restored day snaps in with its own calendar's colors, the bars' strips with it, as before`() {
+        val restored = DayStage.Day(tenth, DaySource.RESTORED)
+        val opened = tenth.calendarId
+        assertEquals(opened, stagePalette(restored, shown = "built-2026"))
+        assertEquals(opened, framePalette(open = opened, shown = "built-2026", current = DayStage.Main, to = restored))
+        // With no tab shown (an error passing, the day shown before it kept), the open day's colors, as before.
+        assertEquals(opened, framePalette(open = opened, shown = null, current = DayStage.Main, to = restored))
+        assertNull(framePalette(open = null, shown = null, current = DayStage.Main, to = DayStage.Main))
+    }
+
+    @Test
     fun `the sheet stays drawn under the day while the host hands off to it, and never on the way home`() {
         assertTrue(sheetHandingOff(to = sheetDay, gestureDay = null))
         // A back gesture taking the sheet's day home: the page comes back without the sheet.

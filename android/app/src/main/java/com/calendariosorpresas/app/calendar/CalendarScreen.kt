@@ -43,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
@@ -144,6 +145,7 @@ import com.calendariosorpresas.app.ui.rememberPaletteChoice
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.calendariosorpresas.app.ui.theme.LocalPalette
+import com.calendariosorpresas.app.ui.theme.paletteById
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.delay
@@ -309,8 +311,11 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // Opening is the daily ritual, so it comes first when the user has both.
     val role = chosenRole?.takeIf { it in shown } ?: listOf(Role.RECIPIENT, Role.BUILDER).firstOrNull { it in shown }
     val current = role?.let { shown[it] }
-    // The open day's calendar's colors while it is open (the sheet's day may be the other role's).
-    val paletteId = (openCalendar ?: current?.calendar)?.let { chosenPalettes[it.id] ?: it.palette }
+    // A calendar's colors, by its id, as its builder chose them (shown before any reload). The
+    // page keeps the shown tab's and a day has its own (stagePalette): the sheet's day may be
+    // the other role's.
+    fun paletteOf(calendarId: String?): String? =
+        dayCalendars?.firstOrNull { it.calendar.id == calendarId }?.calendar?.let { chosenPalettes[it.id] ?: it.palette }
 
     // The third X (answers 27-28 and 45): a member who owes cannot open a day
     // they have not seen yet, nor build. firestore.rules enforce it; this only
@@ -785,48 +790,53 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         }
     }
 
+    // «¡Tienes una sorpresa!» in this window, over the page (sheetShows). Handed off, it
+    // stays as it is under the day that covers it until the page is gone (sorpresa H3).
+    val waitingSheet: @Composable (DayFlights, Boolean) -> Unit = { flights, handingOff ->
+        val shown = sheetShows ?: handedOff.takeIf { handingOff }
+        if (opening != null && shown != null) {
+            val calendarId = opening.calendar.id
+            val date = shown.day.date
+            WaitingSurpriseSheet(
+                waiting = shown,
+                calendarTitle = opening.calendar.title,
+                special = specialDayOn(date) != null,
+                // The short variant (sorpresa §3): this device has seen the sheet's entry that day.
+                avisoSeen = openedDays.isAvisoSeen(user.uid, calendarId, date),
+                onAvisoSeen = { openedDays.markAvisoSeen(user.uid, calendarId, date) },
+                onLater = { waiting?.dismissed = true },
+                onOpen = { day ->
+                    handedOff = shown
+                    waiting?.dismissed = true
+                    roleAfterCover = Role.RECIPIENT
+                    openSource = DaySource.SHEET
+                    openDayKey = encodeOpenDay(OpenDayKey(calendarId, day.id, isBuilder = false))
+                },
+                // H4: the pad's number and glyph fly into the day's header.
+                numberModifier = flights.pad(DayFlightKey.number(calendarId, date)),
+                glyphModifier = flights.pad(DayFlightKey.glyph(calendarId, date)),
+            )
+        }
+    }
+
     // The shown calendar's colors, chosen by its builder, for both members
-    // (requirement 8), or the open day's calendar's; each Surface paints its
-    // background and text color.
-    CalendarioTheme(paletteId = paletteId) {
+    // (requirement 8); each Surface paints its background and text color. The
+    // page and its sheet keep them under any day, which has its own calendar's
+    // (stagePalette), and the bars' strips follow the open day ([framePalette]).
+    val dayTo = dayStageFor(openKey?.takeIf { openDay != null }, openSource)
+    val pageColors = paletteOf(stagePalette(DayStage.Main, calendarId))
+    CalendarioTheme(paletteId = paletteOf(framePalette(openCalendar?.id, calendarId, dayHost.currentState, dayTo))) {
         DayDestination(
             host = dayHost,
-            to = dayStageFor(openKey?.takeIf { openDay != null }, openSource),
+            to = dayTo,
             onLanded = dayLanded,
             onBack = closeDay,
             modifier = modifier.fillMaxSize(),
             // While the sheet is up, its day's cell holds no flight keys (sorpresa SPEC.md:179-182).
             sheetDay = opening?.let { o -> sheetShows?.let { OpenDayKey(o.calendar.id, it.day.id, isBuilder = false) } },
-            sheet = { flights, handingOff ->
-                // «¡Tienes una sorpresa!» in this window, over the page (sheetShows). Handed off, it
-                // stays as it is under the day that covers it until the page is gone (sorpresa H3).
-                val shown = sheetShows ?: handedOff.takeIf { handingOff }
-                if (opening != null && shown != null) {
-                    val calendarId = opening.calendar.id
-                    val date = shown.day.date
-                    WaitingSurpriseSheet(
-                        waiting = shown,
-                        calendarTitle = opening.calendar.title,
-                        special = specialDayOn(date) != null,
-                        // The short variant (sorpresa §3): this device has seen the sheet's entry that day.
-                        avisoSeen = openedDays.isAvisoSeen(user.uid, calendarId, date),
-                        onAvisoSeen = { openedDays.markAvisoSeen(user.uid, calendarId, date) },
-                        onLater = { waiting?.dismissed = true },
-                        onOpen = { day ->
-                            handedOff = shown
-                            waiting?.dismissed = true
-                            roleAfterCover = Role.RECIPIENT
-                            openSource = DaySource.SHEET
-                            openDayKey = encodeOpenDay(OpenDayKey(calendarId, day.id, isBuilder = false))
-                        },
-                        // H4: the pad's number and glyph fly into the day's header.
-                        numberModifier = flights.pad(DayFlightKey.number(calendarId, date)),
-                        glyphModifier = flights.pad(DayFlightKey.glyph(calendarId, date)),
-                    )
-                }
-            },
-            main = mainPage,
-            day = dayPage,
+            sheet = { flights, handingOff -> StagePalette(pageColors) { waitingSheet(flights, handingOff) } },
+            main = { flights -> StagePalette(pageColors) { mainPage(flights) } },
+            day = { stage, flights -> StagePalette(paletteOf(stagePalette(stage, calendarId))) { dayPage(stage, flights) } },
         )
     }
 }
@@ -839,6 +849,41 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
  */
 internal fun pageCovered(album: Boolean, day: Boolean, sheet: Boolean, windowFocused: Boolean): Boolean =
     album || day || sheet || !windowFocused
+
+/**
+ * The calendar whose colors paint [stage] (requirement 8): the page and its
+ * waiting sheet keep the [shown] tab's, whatever day is open over them; a day
+ * has its own calendar's. So the sheet's day, which may be the other role's,
+ * covers the page in its colors without recolouring the page, its scrim and
+ * its sheet under it (sorpresa H3).
+ */
+internal fun stagePalette(stage: DayStage, shown: String?): String? = when (stage) {
+    DayStage.Main -> shown
+    is DayStage.Day -> stage.key.calendarId
+}
+
+/**
+ * The calendar whose colors the strips behind the system bars take
+ * (`AppFrameTheme`): the [open] day's, or the [shown] tab's with no day open.
+ * While the host, [current]ly on the page, hands off to the sheet's day [to],
+ * they stay with the page under the cover, and take the day's at the landing,
+ * where the role switches (the shown tab becomes the day's), or once it is there.
+ */
+internal fun framePalette(open: String?, shown: String?, current: DayStage, to: DayStage): String? =
+    if (current == DayStage.Main && handsOff(to)) shown else open ?: shown
+
+/**
+ * [paletteId]'s colors for one stage of the day's host, as `CalendarioTheme`
+ * gives them, but leaving the strips behind the system bars to the theme
+ * around the host ([framePalette]).
+ */
+@Composable
+private fun StagePalette(paletteId: String?, content: @Composable () -> Unit) {
+    val palette = paletteById(paletteId)
+    CompositionLocalProvider(LocalPalette provides palette) {
+        MaterialTheme(colorScheme = palette.colorScheme, typography = MaterialTheme.typography, content = content)
+    }
+}
 
 /**
  * Whether the [open] day is the waiting sheet's [found] day, the recipient's
