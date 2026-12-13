@@ -49,17 +49,22 @@ import java.time.YearMonth
 
 /**
  * The sheet's list (board Cuenta-Hoja): its title and the way to close it, who
- * is signed in and with whom, the [entries], and signing out apart, under a
- * dashed rule. [colors] is the built calendar's palette when [entries] has the
- * colors, with [colorsProblem] under it when its last save failed after the
- * colors page closed; [ledger] is what the ledger's entry says, when it shows;
- * [onAlbum] is null while no month is kept, and the album's entry then only
- * says which month goes there.
+ * is signed in and with whom, the [dates] rows first (A19: no heading of their
+ * own; [onDate] opens a row's page, with [datesProblem] under the rows when a
+ * date's save failed after its page closed), then the [entries], and signing
+ * out apart, under a dashed rule. [colors] is the built calendar's palette
+ * when [entries] has the colors, with [colorsProblem] under it when its last
+ * save failed after the colors page closed; [ledger] is what the ledger's
+ * entry says, when it shows; [onAlbum] is null while no month is kept, and
+ * the album's entry then only says which month goes there.
  */
 @Composable
 internal fun AccountHome(
     email: String?,
     partnerEmail: String?,
+    dates: List<DateRow>,
+    datesProblem: String?,
+    onDate: (DateRow) -> Unit,
     entries: List<AccountEntry>,
     soundOn: Boolean,
     colors: Palette?,
@@ -94,39 +99,45 @@ internal fun AccountHome(
         }
         email?.let { ProfileCard(it, partnerEmail, Modifier.padding(start = 20.dp, top = 10.dp, end = 20.dp)) }
         Column(Modifier.padding(top = 12.dp)) {
-            entries.forEachIndexed { index, entry ->
+            homeRows(dates, entries).forEachIndexed { index, row ->
                 if (index > 0) EntryRule()
-                when (entry) {
-                    AccountEntry.NOTICES -> AccountRow(
-                        icon = R.drawable.account_bell,
-                        title = NOTICES_ENTRY,
-                        summary = noticeSoundLabel(soundOn),
-                        onClick = onNotices,
-                    )
-                    AccountEntry.COLORS -> colors?.let { palette ->
-                        AccountRow(
-                            icon = R.drawable.account_palette,
-                            title = COLORS_ENTRY,
-                            summary = colorsSummary(palette),
-                            onClick = onColors,
-                        ) { PaletteSwatch(palette) }
-                        colorsProblem?.let { SaveFailed(it) }
+                when (row) {
+                    is HomeRow.Date -> {
+                        DateRowEntry(row.row, onClick = { onDate(row.row) })
+                        if (index == dates.lastIndex) datesProblem?.let { SaveFailed(it) }
                     }
-                    AccountEntry.LEDGER -> ledger?.let { summary ->
-                        AccountRow(
-                            icon = R.drawable.account_money,
-                            title = LEDGER_ENTRY,
-                            summary = summary,
-                            onClick = onLedger,
+                    is HomeRow.Entry -> when (row.entry) {
+                        AccountEntry.NOTICES -> AccountRow(
+                            icon = R.drawable.account_bell,
+                            title = NOTICES_ENTRY,
+                            summary = noticeSoundLabel(soundOn),
+                            onClick = onNotices,
+                        )
+                        AccountEntry.COLORS -> colors?.let { palette ->
+                            AccountRow(
+                                icon = R.drawable.account_palette,
+                                title = COLORS_ENTRY,
+                                summary = colorsSummary(palette),
+                                onClick = onColors,
+                            ) { PaletteSwatch(palette) }
+                            colorsProblem?.let { SaveFailed(it) }
+                        }
+                        AccountEntry.LEDGER -> ledger?.let { summary ->
+                            AccountRow(
+                                icon = R.drawable.account_money,
+                                title = LEDGER_ENTRY,
+                                summary = summary,
+                                onClick = onLedger,
+                            )
+                        }
+                        AccountEntry.ALBUM -> AccountRow(
+                            icon = R.drawable.account_album,
+                            title = ALBUM_ENTRY,
+                            summary = albumSummary(albumMonth),
+                            onClick = { onAlbum?.invoke() },
+                            enabled = onAlbum != null,
                         )
                     }
-                    AccountEntry.ALBUM -> AccountRow(
-                        icon = R.drawable.account_album,
-                        title = ALBUM_ENTRY,
-                        summary = albumSummary(albumMonth),
-                        onClick = { onAlbum?.invoke() },
-                        enabled = onAlbum != null,
-                    )
                 }
             }
         }
