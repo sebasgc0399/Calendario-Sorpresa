@@ -681,3 +681,11 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - The rules get their own work-unit commit (risk items 2 and 5), with an independent verifier before the hand-over. They are tested on the local emulators, as front A did, with scratch outside the worktree.
     - `assetlinks.json` needs the SHA-256 of every signing cert that installs the app. The phone's debug key is 227d27e0…36ae; take the full value from the keystore. Hosting defaults to `calendario-sorpresa.web.app`.
     - The parent deploys (the rules, storage if touched, Hosting), runs the seed and `check:lock` against the cloud, and merges into main. No pairing backfill.
+  - The approved spec arrived from «Asistente UX y UI» (the user: «Sí, apruebo las propuestas con tus dos ajustes»):
+    - U1, opening a day faster with a skeleton (Risk: none);
+    - U2, birthdays picked by each person on an almanac picker (item 2);
+    - U3, pairing by link, QR and code (items 2 and 5).
+    - Order: U1 on its own; U2 before U3.
+    - Kept verbatim in Engram, topic `odd/ux-block/spec`, for the block's own feature doc, which opens when the block starts after front D.
+    - Motion owner: Video Studio (it is updating the abrir-dia SPEC).
+    - Texts: placeholders naming questions 75–84.
