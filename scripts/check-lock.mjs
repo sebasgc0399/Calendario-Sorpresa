@@ -420,6 +420,8 @@ if (typedDay) {
       () => updateDoc(surpriseRef(typedDay), { photos: [`${calendarPath}/surprises/${typedDay.id}/check-lock-0.jpg`] }),
       'denied',
     )
+  } else {
+    skipped.push(`photos on a surprise of another type: the day these checks use (${typedDay.data().number}) is a photo`)
   }
 }
 
@@ -450,10 +452,13 @@ if (unseenVoucher) await checkDeadline(unseenVoucher, 'expiresAt')
 else skipped.push('the expiry of a voucher: no test voucher still ahead without a seen mark')
 if (unseenChallenge) await checkDeadline(unseenChallenge, 'dueAt')
 else skipped.push('the deadline of a challenge: no test challenge still ahead without a seen mark')
-if (typedDay && (await getDoc(surpriseRef(typedDay))).data()?.type === 'message') {
+const typedDayType = typedDay && (await getDoc(surpriseRef(typedDay))).data()?.type
+if (typedDayType === 'message') {
   const later = Timestamp.fromMillis(typedDay.data().unlockAt.toMillis() + 30 * DAY_MS)
   await expectWrite(`the builder cannot give message day ${typedDay.data().number} an expiry`, () => updateDoc(surpriseRef(typedDay), { expiresAt: later }), 'denied')
   await expectWrite(`the builder cannot give message day ${typedDay.data().number} a deadline`, () => updateDoc(surpriseRef(typedDay), { dueAt: later }), 'denied')
+} else if (typedDay) {
+  skipped.push(`a deadline on a message: the day these checks use (${typedDay.data().number}) is a ${typedDayType}`)
 }
 
 // Redeeming: never after the voucher expired. Both kinds need the seen mark,
