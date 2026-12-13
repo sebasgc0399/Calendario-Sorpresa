@@ -262,6 +262,10 @@ brackets. She can change any of them later.
 - **84** [the link's page when the phone does not open the app]: B: «Abrir
   invitación» and «Si no se abre, escribe este código en la app.», because the
   page shows exactly when the app did not open.
+- **85** [the row that adds an anniversary in «Tu cuenta»]: A: «Agregar
+  aniversario», like the «Aniversario» label the app already uses.
+- **86** [the button that deletes an anniversary, on the picker's result
+  sheet]: A: «Quitar», short, next to «Cambiar».
 
 ## Stack
 
