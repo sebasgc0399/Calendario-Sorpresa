@@ -545,3 +545,22 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - The seed code is on `test/seed-media` in the main repo, not committed yet. `check:lock` lists the message-only probes as SKIP while days 13–16 are the next to open.
   - Still not reachable: a debt and an ended month.
   - New for this front: the UX block will reach this front as designs from the «Asistente UX y UI» session (pairing by link or QR, a free birthday picker, sounds, the opening day's skeleton); the parent won't build it. It waits for those designs; T5 stays first.
+- **L101** (2026-12-12) C2, the predictive back (worktree e, `feat/almanaque-t5c2`): 2a4a718 `feat(app): follow the back gesture with the day` (4 files, +584/−20, inside its surfaces).
+  - `PredictiveBackHandler` replaces the day's `BackHandler` (`DayDestination.kt:535`).
+    - Each swipe step seeks toward the page (`followBack` :253).
+    - At the lift, `closeDay` runs once, only if the same day is still open, and `driveStage` finishes.
+    - A cancel never closes: the day goes back (`comeBack` :285, FastOutSlowIn over p × 750), then snaps.
+  - The 3-button back, the keyboard back and Android 16's long press keep `ArrowBack` (`followsFinger` :237).
+  - The receding day (`Receding` :615): scale toward 0.7 on STD, 28 dp corners drawn before the scale, a grey edge in over the first 5 %, and a `dropShadow` (from the spec's preview).
+  - The number flies home on unit A's LAND. The day fades 90 ms ACC from τ 450, with no haptics. «Quitar animaciones» cuts with no seek.
+  - `backHeading` (:303) gives the cell its keys from the drag's first frame.
+  - RED: 31 compile errors. GREEN: `DayGestureTest` 10/10 and `DayFlightTest` 20/20; C1's tests unchanged. Full run: 592 tests, 0 failures; `assembleDebug` OK.
+  - Departures:
+    1. A cancelled swipe during the open's flight lands, so it confirms then. Taken to the judge against spec :351.
+    2. The corners show as about 19.6 dp after the scale, as in the spec's sketch.
+    3. A swipe during the open's flight makes the page fade in over 210 ms instead of B4's "no enter animation" (Compose keeps a content's first enter spec). Taken to the judge.
+    4. The arrow tapped during a cancel's 225 ms return plays the rest with the gesture's look.
+  - A1 unchanged: after the lift, the page takes touches for (1 − p) × 750 ms.
+  - Phone checks listed by the writer; the swipe's progress needs no manifest flag on targetSdk 36 (the album depends on the same).
+  - `gentle-ai review assess` (base 4b98900, committed only, escalated with item 4): `high`, `review_due` true. RDD is off globally, so no native review starts. The independent verifier runs on the whole feature (`scratchpad/c2-verify-brief.md`).
+  - Risk: item 4 (the seek, the cancel's return and the host's moves share one transition lock); item 6 (motion untested).
