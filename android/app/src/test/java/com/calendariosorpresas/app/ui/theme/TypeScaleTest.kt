@@ -80,6 +80,12 @@ class TypeScaleTest {
     }
 
     @Test
+    fun `the display shrinks to 24, its line shrinking with it`() {
+        assertEquals(24.sp, DisplayMinSize)
+        assertEquals((40f / 36f).em, AppType.display.lineInEm().lineHeight)
+    }
+
+    @Test
     fun `the notebook's lines carry body on a 24 line`() {
         val line = AlmanacType.notebookLine
         assertSame(Roboto, line.fontFamily)

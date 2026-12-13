@@ -80,9 +80,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
-import com.calendariosorpresas.app.account.PlainButtonLook
-import com.calendariosorpresas.app.account.plainButtonBorder
-import com.calendariosorpresas.app.account.plainButtonTextStyle
 import com.calendariosorpresas.app.calendar.cellPressEnd
 import com.calendariosorpresas.app.calendar.dayNumberSp
 import com.calendariosorpresas.app.calendar.followsFinger
@@ -93,6 +90,8 @@ import com.calendariosorpresas.app.ui.almanac.PressVeilMotion
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
 import com.calendariosorpresas.app.ui.almanac.rememberHaptics
 import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
+import com.calendariosorpresas.app.ui.buttonLine
+import com.calendariosorpresas.app.ui.outlinedButtonTextStyle
 import com.calendariosorpresas.app.ui.theme.AlfaSlabOne
 import com.calendariosorpresas.app.ui.theme.AlmanacTones
 import com.calendariosorpresas.app.ui.theme.AlmanacType
@@ -442,8 +441,9 @@ private fun ResultButtons(state: PickerState, alpha: Float, g: PickerGeometry) {
 }
 
 /**
- * One of the result's buttons in account's PlainButton look
- * ([PlainButtonLook]). «Cambiar»: its words in ink on the muted line, so it
+ * One of the result's buttons, drawn with the button set's Secondary and
+ * Destructive tokens (the theme's small shape, [buttonLine],
+ * [outlinedButtonTextStyle]). «Cambiar»: its words in ink on the muted line, so it
  * doesn't compete with a filled primary button. «Quitar», destructive: its
  * line, its leading cross and its words in primary, no fill. Both lines at
  * full strength, for a 3:1 edge. Pressed, the button's own bounded ripple
@@ -456,14 +456,15 @@ private fun ResultButtonView(state: PickerState, button: ResultButton, modifier:
     val primary = MaterialTheme.colorScheme.primary
     val words = if (cambiar) MaterialTheme.colorScheme.onBackground else primary
     val line = if (cambiar) LocalPalette.current.muted else primary
+    val shape = MaterialTheme.shapes.small
     Pressable(
         target = if (cambiar) PressTarget.CAMBIAR else PressTarget.QUITAR,
         enabled = state.takes(if (cambiar) PickerPart.CAMBIAR else PickerPart.QUITAR),
         veil = ripple(color = words),
         onClick = if (cambiar) state::change else state::remove,
         modifier = modifier
-            .border(plainButtonBorder(line), PlainButtonLook.shape)
-            .clip(PlainButtonLook.shape),
+            .border(buttonLine(line), shape)
+            .clip(shape),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -478,7 +479,7 @@ private fun ResultButtonView(state: PickerState, button: ResultButton, modifier:
                 )
                 Spacer(Modifier.width(PickerSize.QUITAR_ICON_GAP.dp))
             }
-            Text(text = buttonLabel(button), style = plainButtonTextStyle(), color = words, maxLines = 1)
+            Text(text = buttonLabel(button), style = outlinedButtonTextStyle(), color = words, maxLines = 1)
         }
     }
 }

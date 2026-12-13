@@ -2,6 +2,7 @@ package com.calendariosorpresas.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import com.calendariosorpresas.app.ui.busyPrimary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,7 +55,8 @@ class PaletteContrastTest {
     fun `every palette's busy primary at 85 percent keeps its words at 4,5 to 1`() {
         Palettes.forEach { palette ->
             val scheme = palette.colorScheme
-            val busy = scheme.primary.copy(alpha = 0.85f).compositeOver(scheme.background)
+            val busy = busyPrimary(scheme)
+            assertEquals(palette.id, scheme.primary.copy(alpha = 0.85f).compositeOver(scheme.background), busy)
             assertAtLeast(palette, "onPrimary on the busy primary", 4.5, scheme.onPrimary, busy)
         }
     }
