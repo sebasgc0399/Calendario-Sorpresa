@@ -51,10 +51,11 @@ private val PillShape = RoundedCornerShape(percent = 50)
 /**
  * Sign-in (board Entrar-Login): a torn-off almanac page, the app's name, and
  * Google's button; while it works the button reads «Entrando…», and a failure
- * shows under it.
+ * shows under it. [invitationLine] ([loginInvitationLine]) says, under the
+ * app's name, that a link brought an invitation, which opens after sign-in.
  */
 @Composable
-fun LoginScreen(modifier: Modifier = Modifier) {
+fun LoginScreen(modifier: Modifier = Modifier, invitationLine: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -78,6 +79,17 @@ fun LoginScreen(modifier: Modifier = Modifier) {
                 .padding(top = 44.dp, start = 8.dp, end = 8.dp)
                 .semantics { heading() },
         )
+        invitationLine?.let { line ->
+            Text(
+                text = line,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .padding(top = 12.dp, start = 8.dp, end = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
         GoogleButton(
             busy = busy,
             onClick = {

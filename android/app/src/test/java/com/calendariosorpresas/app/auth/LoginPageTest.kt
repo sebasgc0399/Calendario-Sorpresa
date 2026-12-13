@@ -2,6 +2,7 @@ package com.calendariosorpresas.app.auth
 
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The login screen's tear-off page prints today's date (the user, front D L12: «la fecha de hoy»). */
@@ -15,5 +16,16 @@ class LoginPageTest {
     fun thePageKeepsTheAccentsOfItsMonthAndWeekday() {
         assertEquals(PageDate("DICIEMBRE", "9", "MIÉRCOLES"), pageDate(LocalDate.of(2026, 12, 9)))
         assertEquals(PageDate("FEBRERO", "6", "SÁBADO"), pageDate(LocalDate.of(2027, 2, 6)))
+    }
+
+    @Test
+    fun aLinkBroughtCodeShowsOneLineAboutTheInvitation() {
+        // U3.5 and answer 79 A: the login screen says an invitation is waiting.
+        assertEquals("Tengo una invitación", loginInvitationLine("K7P4QX2M"))
+    }
+
+    @Test
+    fun withoutALinkTheLoginScreenShowsNoInvitationLine() {
+        assertNull(loginInvitationLine(null))
     }
 }

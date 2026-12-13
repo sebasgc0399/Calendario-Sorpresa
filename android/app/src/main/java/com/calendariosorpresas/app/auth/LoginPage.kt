@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.couple.HAVE_INVITATION
 import com.calendariosorpresas.app.ui.almanac.AlmanacSheet
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -38,6 +39,12 @@ internal fun pageDate(date: LocalDate): PageDate = PageDate(
     number = date.dayOfMonth.toString(),
     weekday = weekdayFormat.format(date).uppercase(spanish),
 )
+
+/**
+ * The login screen's one line about an invitation (U3.5, 79 A): shown while
+ * a link's [pendingCode] waits for the user to sign in; none without one.
+ */
+internal fun loginInvitationLine(pendingCode: String?): String? = pendingCode?.let { HAVE_INVITATION }
 
 /**
  * [this] style at [size], whatever the phone's font size: the pages are
