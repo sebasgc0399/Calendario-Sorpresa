@@ -530,3 +530,11 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - The seven boards with a local copy in Video Studio's `storyboards/almanaque/_ref/` (taken 2026-12-09), hashed against the live canvas 1796932357-fc85: Abrir-Aviso, Album-Lista, Album-Mes, Cal-Deuda, Cuenta-Monto and Main are byte-identical. Abrir-Mensaje differs in one value: today's number, `font: 400 96px` → `80px`. That is what the app already draws and what L63 Q3 chose (the abrir-dia spec lands on "the board Abrir-Mensaje at rest, the number at 80 dp"), so the board moved toward the build. The 34 boards with no local copy can't be compared.
   - D1 uses Abrir-Aviso (unchanged): go. C2 uses Abrir-Mensaje only as the day at rest, already at 80: go.
   - Worktree e fast-forwarded from d575ef7 to 4b98900 (no C2 commits yet; nothing since touched `DayDestination.kt` or `DayFlight.kt`). D1's writer resumed in c, C2's in e, both on their briefs (`scratchpad/d1-brief.md`, `scratchpad/c2-brief.md`).
+- **L99** (2026-12-12, 19:00) From the parent: the cloud is deployed from main 22487cf, whose rules and functions equal this branch's (L97).
+  - Deployed: the Firestore and Storage rules, and the functions. Created quickReplies, prepareIdeas, otherIdeas and judgeEmptyDays; updated noticeSeen and noticeMessage. The AI secret is wired.
+  - `npm run seed`: the test couple is paired. `christmas-2026-test` has 26 surprises (TEST_BUILDER builds). `christmas-2026-test-swapped` has 5 (days 1, 4, 8, 15, 24), roles swapped.
+  - `check:lock`: 117 PASS, 0 FAIL, 6 expected SKIP.
+  - Reachable for the phone checks:
+    - The AI is live, within the daily caps: the editor's ideas list and the conversation's quick replies make real calls.
+    - judgeEmptyDays runs at midnight. It should mark the swapped calendar's empty past days (2, 3, 5–7, 9–12). After that, the torn sheet, «Te costó una X.» and the grace line (if December is a grace month for these calendars) can be reached.
+  - Not reachable yet through the rules: a debt, an ended month, and audio, video or multi-photo days. The parent is asking the user how to make them.
