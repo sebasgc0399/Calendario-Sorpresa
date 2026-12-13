@@ -24,7 +24,7 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
 | T2 | S1, S2, S8 (63) | inline, writer D | done | L8 |
 | T3 | S7 | split (L4): the `LedgerPanel` texts go in T4 (writer D); `StoredDay`'s `grace` and the album's text go in T9 (the parent) | the T9 part done (ed97b0b, L11); the `LedgerPanel` texts with T4 | |
 | T4 | S1, S2, S7 | writer D (context backstop): T4a static look and tabs; T4b motion, the grace wiring and the type glyph | T4a done, verified; T4b1 done, B1 and B2 rechecked (L44); T4b2 done, verified with 2 blockers (L44); correction batch done (L52); second correction (L53, L55), recheck L60: R1 and A1 accepted by the judge, R2 and N1 in the extra correction (writer in c, L64); header fix (L64) | d1bf253, 0437c6d, e832d2e, 61267b5, 95ad39e; 3f6e6ea..7b2350b, 8692ed1, 5b5e507; d5cf502, 6a52ae6, 11ae15d; 2a9312b; c577e0e, e14be7c, 1c2be99, ef1ed06; L18, L24, L32, L35, L40, L52 |
-| T5 | S1, S2, S8 (63) | writer D per unit (L46): A, B1, B2, B3, B3b, B4, C1, C2, D1, D2; on `feat/almanaque-t5a`, worktree e (parallel units) | A, B1 done (L51, L54), verified, no blockers (L57); B2 and B3 done (L61, L62), integrated in worktree e with the inline wiring and the judge's Q1/Q2 (L63), verifier on be7e9fa..7959bd5 running; B3b, B4, C1, C2, D1, D2 open | 2fa5101, 48cccd7, 1ff5505; 29d3165, 255782a, be7e9fa; df6c249..603586a; 358ab1a..054447c (16e7e53); 77fe57e, 7959bd5 |
+| T5 | S1, S2, S8 (63) | writer D per unit (L46): A, B1, B2, B3, B3b, B4, C1, C2, D1, D2; on `feat/almanaque-t5a`, worktree e (parallel units) | A, B1 done (L51, L54), verified, no blockers (L57); B2 and B3 done (L61, L62), integrated in worktree e with the inline wiring and the judge's Q1/Q2 (L63), verifier on be7e9fa..7959bd5 running; B3b, B4, C1 done and verified (to L95); C2 and D1 done, verified, corrected and merged (L101–L107); D2 written (L113), verifier running | 2fa5101, 48cccd7, 1ff5505; 29d3165, 255782a, be7e9fa; df6c249..603586a; 358ab1a..054447c (16e7e53); 77fe57e, 7959bd5; C2 2a4a718, ddf04d1 (merge 84f794f); D1 6c68dfc, 3ddeb11, 6514398, 848c199, 786ab0c, bc68fef, 6c6e89b; D2 d462c6c, 2e0769b, dad7432 |
 | T6 | S1, S2, S8 (62) | the parent's writers, after T2: T6a (roulette) in worktree b, branch `feat/almanaque-armar` from f09817c, then T6b (editors, deadlines) | T6a done, verified; T6b done, verifier pending; merge tip: the T6a follow-up | 67897c1, 9bcc082, 3ad3e6b; L10, L16, L22, L23 |
 | T7 | S1, S2 | the parent's writer, worktree `calendario-sorpresas-b`, branch `feat/almanaque-entrar` from e7c627f | done, verified; merge tip da03821 (merged after T4a) | f903160, da03821; L10, L15 |
 | T8 | S1, S2 | the parent, on `feat/almanaque-cuenta` from this tip, worktree a (L48); its CalendarScreen wiring by writer D in c (L64) | part 2 verified, merged (0898fa2); wiring with the judge's #2 and #3 running | 554c566; L48, L58, L64 |
@@ -720,3 +720,21 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - Not reachable with test data: «Te costó una X.» and «A tu pareja le costó una X.». Both test calendars were created in December, so December is their grace month, and grace hangs on the calendar's createTime. Those two texts rest on the unit tests until a real month after a calendar's first one.
   - Day 11 was not marked, correctly: its surprise holds an uploaded video. Day 10 fell outside the job's 48 h window, forgiven by design.
   - Someone spun the roulette on swapped days 10-14, 17 and 18, all type-only except day 11's video. Not this session: it does not spin on the device, and the APK went to the user and their partner.
+- **L113** (2026-12-12) D2 is written: three commits on `feat/almanaque` over ff03541.
+  - The commits:
+    - d462c6c: `waitingSheetDue` skips a found day already opened (D1's advisory gap).
+    - 2e0769b: the E2 peel, the E3 circle with `CONFIRM` at 0.9144, the short variant, and a tap during the entry snaps to rest.
+    - dad7432: H1–H6 (press, cover, number and glyph flight, content rise, landing at R+462 with `CONFIRM` on a first open only), plus the §4 cuts and the §5 haptics.
+  - Tests: RED observed per commit. Full run: 625 tests, 0 failures, `assembleDebug` OK (`scratchpad/d2/full.log`); the parent re-counted the XML: 625/0/0.
+  - The writer's departures:
+    1. H5 rises only under the header; the top bar, caps line, type label and ★ come with the cover, because `DayScreen` was outside the surfaces.
+    2. The flap uses palette tones, and the shadow is ink at 28 % (black on dark).
+    3. The blur is a 2 dp `BlurMaskFilter`, not calibrated against the board.
+    4. The circle uses `circle11` on the top sheet, under the flap.
+    5. The click is the commit.
+    6. `handedOff` is never reset; it is read only during a hand-off.
+    7. "Counts as seen" means the device flag only.
+    8. Commit 1's imports were written by a Python script, not Edit.
+  - Assess: `--base-ref ff03541 --committed-only --escalate-item 4` → high, review_due. RDD is off globally, so the independent verifier stands in (brief `scratchpad/d2-verify-brief.md`).
+  - Risk: items 3, 4 and 6.
+  - The writer's phone checklist (13 items) joins the owed phone checks.
