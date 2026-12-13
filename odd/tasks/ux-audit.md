@@ -160,6 +160,8 @@ Other:
 - «Quitar esta foto» (MediaViews.kt:1082-1094; BuilderDay.kt:676): text 97. Each ✕ also gets its own TalkBack label.
 ```
 
+(scope cut, L4) The ✕'s own TalkBack label is dropped. The «¿Quitar esta foto?» dialog stays.
+
 ### S6. Type (K8), sizes and semantics (K7, K11, K12)
 
 ```
@@ -187,6 +189,8 @@ Sizes and semantics:
 - Grid day semantics: give Role.Button to every day that opens on tap, in both grids. If the comment at CalendarScreen.kt:2126 gives a TalkBack reason for having no role, tell me before changing it.
 ```
 
+(scope cut, L4) The grid-day Role.Button item is dropped, and so is the check of CalendarScreen.kt:2126. Touch targets (K7), contrast and the 1.3× font scale (K11) stay as specified.
+
 ### S7. Texts 91–100, as confirmed by the parent (main 7f51377, CLAUDE.md)
 
 ```
@@ -210,6 +214,16 @@ Sizes and semantics:
 - **100** [«¡Girar!» while it works, if the code has no such label yet]:
   «Girando…».
 ```
+
+(scope cut, L4) Two texts are dropped, because they were TalkBack-only:
+- 99 «Usar esta idea»;
+- 97's «Quitar la foto N de M».
+
+These stay:
+- 91 «Código», which is visible on screen;
+- 94 «Código copiado»;
+- 97's dialog;
+- the idea row's trailing «+».
 
 (assembler's note) Answer to UX's question in 99: the tap writes the idea into the field. `EditorIdeas.kt:258` calls `insertIdea`, which puts it at the cursor and never replaces what is written (`surprises/ideas/IdeaInsert.kt`).
 
@@ -240,3 +254,4 @@ So "ready for the phone pass" means:
 - **L1** (2026-12-13) The user's words, relayed by the parent and UX: «no me gusta esos botones asi de simples que ni parecen botones sino texto con hipervinculo, y ademas hay demasiado espacio en la pantalla … deberia quedar impecable toda la app». UX sent the K1–K12 batch for after the phone pass.
 - **L2** (2026-12-13) The parent reversed the order, verbatim: "Change of plan: build the K1–K12 batch BEFORE the phone pass, not after it." "Split the batch into parallel writers by area if that's faster: buttons and theme first, since the others depend on them, then pairing/login/account and calendar/days/album. That's your call." Decision: foundations first (A1), then three area writers in parallel (A2–A4), each in its own worktree so their builds never see each other's half-written files.
 - **L3** (2026-12-13) Forecast: well over 400 authored changed lines (four units of roughly 300–700 each). Delivery strategy: work-unit commits per unit on its branch, merged into `feat/ux-app`; the parent merges `feat/ux-app` into main whole, as for the UX block.
+- **L4** (2026-12-13) A scope cut from the user, relayed by the parent: «TalkBack eso no lo necesitamos ningun tienen ninguna dificultad». K12 is dropped: no TalkBack-specific work and no tests for it, and nothing in the phone pass. Semantics that standard components already give stay. UX confirmed which items drop: 99, 97's ✕ labels and the grid-day Role.Button. It also confirmed what stays: 91, 94, the «+», the photo dialog, K7 and K11. The notes under S5–S7 mark the cut.
