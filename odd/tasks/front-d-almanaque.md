@@ -715,3 +715,8 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - Planning by month replaces the fixed list: one calendar per builder per month. The id includes the month, and the existence check becomes builder + month.
   - `specialDayOn` reads the couple's dates.
   - This couple's year is pinned by tests.
+- **L112** (2026-12-12) The parent reported the cloud's midnight run at 20:01: it marked day 12 of `christmas-2026-test-swapped` with `emptyAt` and `grace: true`, and sent the empty-day notice to both phones.
+  - Phone check, now reachable on swapped day 12: «Este día quedó vacío. Era el mes de gracia: no costó X.». TEST_RECIPIENT sees it as the builder, TEST_BUILDER as the recipient.
+  - Not reachable with test data: «Te costó una X.» and «A tu pareja le costó una X.». Both test calendars were created in December, so December is their grace month, and grace hangs on the calendar's createTime. Those two texts rest on the unit tests until a real month after a calendar's first one.
+  - Day 11 was not marked, correctly: its surprise holds an uploaded video. Day 10 fell outside the job's 48 h window, forgiven by design.
+  - Someone spun the roulette on swapped days 10-14, 17 and 18, all type-only except day 11's video. Not this session: it does not spin on the device, and the APK went to the user and their partner.
