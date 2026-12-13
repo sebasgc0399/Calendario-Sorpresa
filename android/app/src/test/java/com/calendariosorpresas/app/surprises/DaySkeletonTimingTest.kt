@@ -175,7 +175,8 @@ class DaySkeletonTimingTest {
     @Test
     fun `the skeleton's message lines are 100, 100 and 62 percent wide on the message's own line height`() {
         assertEquals(listOf(1f, 1f, 0.62f), MESSAGE_LINE_WIDTHS)
-        assertEquals(27.2f, MessageBodyLineHeight.value)
+        // The message's body is the body style since the audit's type scale (S6): 15/22.
+        assertEquals(22f, MessageBodyLineHeight.value)
     }
 }
 

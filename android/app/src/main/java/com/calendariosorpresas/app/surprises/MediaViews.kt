@@ -20,7 +20,6 @@ import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVis
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.annotation.DrawableRes
 import androidx.annotation.OptIn
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -63,6 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -117,6 +117,9 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.ui.PlayerView
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.sound.MediaPlaying
+import com.calendariosorpresas.app.ui.SecondaryButton
+import com.calendariosorpresas.app.ui.outlinedButtonTextStyle
+import com.calendariosorpresas.app.ui.secondaryLook
 import com.calendariosorpresas.app.ui.theme.Ink
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.calendariosorpresas.app.ui.theme.Paper
@@ -212,7 +215,7 @@ internal fun MediaWorkStatus(work: MediaWork, doneText: String) {
             Text("No cierres esta ventana hasta que termine.", style = MaterialTheme.typography.bodySmall)
         }
         MediaWork.Done -> Text(doneText, modifier = announce)
-        is MediaWork.Failed -> Text(work.message, color = MaterialTheme.colorScheme.error, modifier = announce)
+        is MediaWork.Failed -> EditorStatus(work.message, failed = true)
     }
 }
 
@@ -367,17 +370,17 @@ internal fun MediaSources(
             // Only the builder's audio day asks for audio (board Armar-Especial).
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AudioRecorderPanel(enabled = enabled, onRecorded = { onPicked(listOf(it)) })
-                AudioSourceButton("Elegir un archivo de audio", enabled = enabled, onClick = { pickAudio.launch("audio/*") }) {
-                    Icon(painterResource(R.drawable.armar_audio_file), contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                SecondaryButton(
+                    text = "Elegir un archivo de audio",
+                    onClick = { pickAudio.launch("audio/*") },
+                    enabled = enabled,
+                    icon = R.drawable.armar_audio_file,
+                )
             }
         }
-        problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        problem?.let { EditorStatus(it, failed = true) }
     }
 }
-
-/** The labels' size on both boards. */
-private val SourceLabelSize = 13.sp
 
 /**
  * The photo and video buttons, side by side or one under the other as
@@ -394,7 +397,8 @@ private fun SourceButtons(
     onClick: (VisualSource) -> Unit,
 ) {
     // The labels' own scale: with Android 14's nonlinear font scaling, small text grows less than the setting.
-    val fontScale = with(LocalDensity.current) { SourceLabelSize.toDp().value } / SourceLabelSize.value
+    val labelSize = outlinedButtonTextStyle().fontSize
+    val fontScale = with(LocalDensity.current) { labelSize.toDp().value } / labelSize.value
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val layout = sourceLayout(style, sources.size, maxWidth.value, fontScale)
         if (layout.columns > 1) {
@@ -431,10 +435,11 @@ private fun SourceButtons(
 }
 
 /**
- * One photo or video button on the notebook's paper inside a muted border: a
- * [tile] 84 high with the icon over the label (board Abrir-Reto), or 48 high
- * with the icon beside it (board Armar-Fotos). Either grows when its label
- * wraps at a large font; TalkBack reads the label as a button.
+ * One photo or video button, a Secondary with its icon: a [tile] 84 high with
+ * the icon over the label (board Abrir-Reto), drawn with the Secondary's line,
+ * shape and words, or the set's full-width Secondary with the icon beside the
+ * label (board Armar-Fotos). Either grows when its label wraps at a large
+ * font; TalkBack reads the label as a button.
  */
 @Composable
 private fun SourceButton(
@@ -445,35 +450,31 @@ private fun SourceButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val palette = LocalPalette.current
-    val paper = palette.almanac.notebook
-    val labelStyle = MaterialTheme.typography.labelLarge.copy(fontSize = SourceLabelSize, lineHeight = 16.sp)
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RecorderShape,
-        border = BorderStroke(1.dp, palette.muted.copy(alpha = if (enabled) 0.55f else 0.25f)),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = paper,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            disabledContainerColor = paper,
-        ),
-        contentPadding = if (tile) PaddingValues(horizontal = 6.dp, vertical = 10.dp) else PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        modifier = modifier.heightIn(min = if (tile) 84.dp else 48.dp),
-    ) {
-        if (tile) {
+    if (!tile) {
+        SecondaryButton(text = label, onClick = onClick, modifier = modifier, enabled = enabled, icon = source.icon)
+    } else {
+        val look = secondaryLook(MaterialTheme.colorScheme, enabled)
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            shape = MaterialTheme.shapes.small,
+            border = look.line,
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = Color.Transparent,
+                contentColor = look.content,
+                disabledContainerColor = Color.Transparent,
+                disabledContentColor = look.content,
+            ),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+            modifier = modifier.heightIn(min = 84.dp),
+        ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(painterResource(source.icon), contentDescription = null, modifier = Modifier.size(26.dp))
-                Text(label, style = labelStyle, textAlign = TextAlign.Center)
+                Text(label, style = outlinedButtonTextStyle(), textAlign = TextAlign.Center)
             }
-        } else {
-            Icon(painterResource(source.icon), contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            // Takes only the room it needs, so the pair stays centered; wraps when the room runs out.
-            Text(label, style = labelStyle, modifier = Modifier.weight(1f, fill = false))
         }
     }
 }
@@ -538,18 +539,15 @@ private fun AudioRecorderPanel(enabled: Boolean, onRecorded: (Uri) -> Unit) {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (startedAt == null) {
-            AudioSourceButton(
-                "Grabar audio",
+            SecondaryButton(
+                text = "Grabar audio",
                 enabled = enabled,
                 onClick = {
                     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                         PackageManager.PERMISSION_GRANTED
                     if (granted) begin() else askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
                 },
-            ) {
-                // The recording light, as on the panel it opens.
-                Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-            }
+            )
         } else {
             RecordingPanel(elapsed, onStop = { finish() })
         }
@@ -577,12 +575,7 @@ private fun RecordingPanel(elapsed: Duration, onStop: () -> Unit) {
             }
             Text(
                 recordingLabel(elapsed, MediaLimits.AUDIO_MAX),
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = "tnum",
-                ),
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = scheme.onSurface,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
@@ -596,24 +589,12 @@ private fun RecordingPanel(elapsed: Duration, onStop: () -> Unit) {
         recordingMinimumHint(elapsed, MediaLimits.AUDIO_MIN)?.let { hint ->
             Text(
                 hint,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                style = MaterialTheme.typography.bodySmall,
                 color = palette.muted,
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
-        OutlinedButton(
-            onClick = onStop,
-            shape = RecorderShape,
-            border = BorderStroke(1.dp, palette.muted.copy(alpha = 0.55f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurface),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            modifier = Modifier.padding(top = 10.dp).heightIn(min = 40.dp),
-        ) {
-            // The stop square.
-            Box(Modifier.size(10.dp).background(scheme.onSurface, RoundedCornerShape(1.dp)))
-            Spacer(Modifier.width(8.dp))
-            Text("Detener", style = MaterialTheme.typography.labelLarge)
-        }
+        SecondaryButton(text = "Detener", onClick = onStop, compact = true, modifier = Modifier.padding(top = 10.dp))
     }
 }
 
@@ -634,25 +615,6 @@ private fun RecordingBar(fraction: Float, minimum: Float, modifier: Modifier = M
         if (fraction > 0f) drawRoundRect(primary, Offset(0f, top), Size(size.width * fraction, bar), corner)
         val mark = 2.dp.toPx()
         drawRect(ink, Offset((size.width * minimum - mark / 2).coerceIn(0f, size.width - mark), 0f), Size(mark, size.height))
-    }
-}
-
-/** The audio day's full-width outlined buttons (board Armar-Especial): [icon] before [text], 44 high. */
-@Composable
-private fun AudioSourceButton(text: String, enabled: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
-    val muted = LocalPalette.current.muted
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RecorderShape,
-        border = BorderStroke(1.dp, muted.copy(alpha = if (enabled) 0.55f else 0.25f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
-    ) {
-        Box(Modifier.alpha(if (enabled) 1f else 0.38f)) { icon() }
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -737,7 +699,7 @@ internal fun PhotoAlbum(
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     note,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                    style = MaterialTheme.typography.bodyLarge,
                     // The first line sits level with the middle of the 44 dp button.
                     modifier = Modifier.weight(1f).padding(top = 11.dp),
                 )
@@ -1263,7 +1225,10 @@ private fun decodeForDisplay(bytes: ByteArray, maxSide: Int = DISPLAY_MAX_SIDE):
 private fun RemoteStream(path: String, isVideo: Boolean, description: String, title: String, special: Boolean) {
     var url by remember { mutableStateOf<Uri?>(null) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(path) {
+    // «Reintentar» asks for the URL again.
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(path, attempt) {
+        failed = false
         try {
             url = streamUrl(path)
         } catch (e: StorageException) {
@@ -1274,11 +1239,12 @@ private fun RemoteStream(path: String, isVideo: Boolean, description: String, ti
     val current = url
     when {
         current != null -> StreamPlayer(current, isVideo, description, title, special)
-        isVideo -> MediaStatusLine(
-            if (failed) StatusMark.Problem else StatusMark.Working,
-            if (failed) "No se pudo cargar el vídeo." else "Cargando el vídeo…",
+        failed -> RetryStatus(
+            if (isVideo) "No se pudo cargar el vídeo." else "No se pudo cargar el audio.",
+            onRetry = { attempt++ },
         )
-        else -> CassettePlaceholder(if (failed) "No se pudo cargar el audio." else "Cargando el audio…", failed)
+        isVideo -> MediaStatusLine(StatusMark.Working, "Cargando el vídeo…")
+        else -> CassettePlaceholder("Cargando el audio…", failed = false)
     }
 }
 
@@ -1465,12 +1431,9 @@ private fun FilmPlayer(player: Player, playback: Playback, aspectRatio: Float, d
                 }
             }
         }
+        // 8 dp under the frame, from the column's spacing (F5).
         if (playback.failed) {
-            MediaStatusLine(
-                StatusMark.Problem,
-                "No se pudo cargar el vídeo.",
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
+            RetryStatus("No se pudo cargar el vídeo.", onRetry = playback::retry)
         }
     }
 }

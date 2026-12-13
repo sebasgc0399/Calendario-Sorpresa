@@ -48,10 +48,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,6 +171,11 @@ internal class Playback(private val player: Player) {
         if (isPlaying) started = true
     }
 
+    /** After an error: prepares the file again, as «Reintentar» asks. */
+    fun retry() {
+        player.prepare()
+    }
+
     /** Read every frame while it plays, for the reels and the slider. */
     fun refreshPosition() {
         positionMs = player.currentPosition
@@ -252,33 +255,32 @@ internal fun CassettePlayer(playback: Playback, title: String, special: Boolean,
             pose = { reelPose(shownPosition(), playback.durationMs, spin) },
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            PlayPauseButton(
-                showsPlay = playback.showsPlay,
-                playLabel = "Reproducir el audio",
-                pauseLabel = "Pausar el audio",
-                size = 56.dp,
-                iconSize = 22.dp,
-                onClick = playback::playOrPause,
-            )
-            CassetteSeekBar(
-                playback = playback,
-                dragging = dragging,
-                shownPosition = ::shownPosition,
-                onDrag = { dragging = it },
-                onDragEnd = {
-                    dragging?.let(playback::seekTo)
-                    dragging = null
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (playback.failed) {
-            Text(
-                "No se pudo cargar el audio.",
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
+        // The controls and, under them 8 dp apart, the line when it fails (F5); play prepares it again.
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                PlayPauseButton(
+                    showsPlay = playback.showsPlay,
+                    playLabel = "Reproducir el audio",
+                    pauseLabel = "Pausar el audio",
+                    size = 56.dp,
+                    iconSize = 22.dp,
+                    onClick = playback::playOrPause,
+                )
+                CassetteSeekBar(
+                    playback = playback,
+                    dragging = dragging,
+                    shownPosition = ::shownPosition,
+                    onDrag = { dragging = it },
+                    onDragEnd = {
+                        dragging?.let(playback::seekTo)
+                        dragging = null
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (playback.failed) {
+                EditorStatus("No se pudo cargar el audio.", failed = true, placement = StatusPlacement.UNDER_CONTROL)
+            }
         }
     }
 }
