@@ -1002,3 +1002,7 @@ brackets. She can change any of them later.
     7. A rotation during P5 cuts it.
     8. No unit test covers the tear's timing.
   - **The verifier's 13 phone checks** join the batched pass. Its report is the source for the pass brief.
+- **L26** (2026-12-13) The scoped recheck of 7027e0b found B1 and B2 FIXED, the header under the hold and the comments FIXED, and nothing changed when P5 holds nothing. It caused no new blocker. Its narrow run gives 48 tests and 0 failures.
+  - **New advisory, accepted:** the cut tear and the animated ritual check animations at different moments (ritual build vs t = 0). Switching «Quitar animaciones» in that gap of up to about 1.5 s can give two tears or none. It is rare and only cosmetic, so it stays as it is.
+  - **Phone checks added to the pass:** with «Quitar animaciones» on, a first open of the day sounds one tear at the cut; after P5 on a resume or cold start, today's ritual tears on the calendar.
+  - **Plan change from the parent, verbatim:** "Change of plan: build the K1–K12 batch BEFORE the phone pass, not after it." … "So "ready for the phone pass" means: the recheck is clean; T10 is merged; the K1–K12 batch with texts 91–100 is merged; one scoped verifier has run over the batch." The batch is tracked in `odd/tasks/ux-audit.md`.
