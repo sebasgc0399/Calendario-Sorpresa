@@ -590,7 +590,7 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - «Abrir la sorpresa» still slides the sheet away before the day opens (D2 replaces this).
   - `gentle-ai review assess` (base 4b98900, committed only, escalated with item 4): `high`. RDD is off, so the independent verifier runs (`scratchpad/d1-verify-brief.md`).
   - Risk: item 3 (`pageCovered` is shared with the pencil queue; `WaitingSurpriseWindow` was replaced); item 4 (the drag's position updates against the release's settle); item 6.
-  - From the parent: the media seed is committed as 7237c44 on `test/seed-media` (main repo, not pushed).
+  - From the parent: the media seed is committed as 7237c44 on `test/seed-media` (main repo, not pushed). `check:lock` 114 PASS / 0 FAIL / 8 SKIP; the probes that fit only a message or a non-photo day are SKIP while day 13 is next.
 - **L103** (2026-12-12) The judge on C2's two departures (L49's rule, verdicts the user confirmed in L97):
   - **Q1 (a), medium-high confidence, flag for the user:** a swipe cancelled during the open's flight ends on the day, which is O6 ("the transition ends on the day", spec :109). So the first open confirms there.
     - :351-352 is about a back that closes the day before it lands.
@@ -601,4 +601,29 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - **Q2 accept, medium confidence:** in the race of a swipe during the open's flight, the page fades in over the arrow's 210 ms instead of B4's "no enter animation".
     - The spec doesn't show this race (:657). During the drag the fade follows the finger (p 0.12–0.40, DEC), while the day still covers about 90 % of the page.
     - A fix would move the page's fade out of `AnimatedContent` on the path the arrow and the open share (items 3 and 6) for a window of about 400 ms.
-    - Condition: logged here as a known departure from B4, limited to that race, and added to the phone check. `check:lock` 114 PASS / 0 FAIL / 8 SKIP; the probes that fit only a message or a non-photo day are SKIP while day 13 is next.
+    - Condition: logged here as a known departure from B4, limited to that race, and added to the phone check.
+- **L104** (2026-12-12) The two verifiers, and the corrections.
+  - **C2 (2a4a718): no blockers.** Every "Must hold" item holds from rest, and every race holds.
+    - The differential against 4b98900: unchanged away from the gesture. `stageMotion` is equal field by field; `DayFlight.kt` only adds.
+    - The spec values match B0–B5x. Departure 2 matches the preview (`anim.js:400-403`).
+    - Rerun: 592 tests, 0 failures.
+    - Advisories:
+      - (A1) a back with no edge progress during a cancel's return leaves the day half-receded until the next back. Fixed now, with the verifier's probe as its test.
+      - (A2) the first seek during the open's flight waits for the open's remaining time, so the finger lags up to about 400 ms.
+      - (A3) departure 4 also occurs for a 3-button or keyboard back during a return.
+      - (A4) a one-frame double close needs two fingers.
+      - (A5) a second swipe during a return jumps to the new p.
+      - (A6) the ordering through the real `SeekableTransitionState` needs a composition, so it stays for the phone.
+      - A2–A5 accepted.
+  - **D1 (6c68dfc..6514398): two blockers.**
+    - Holds: the seen logic, the per-calendar dismissal, no `markSeen`, C1's guarantees, TalkBack, every dismissal route, the texts, item 3 (`pageCovered` has one reader, the pencil queue's gate, and is the old expression with no sheet) and item 4's races.
+    - The sheet's back handler against C2's `PredictiveBackHandler`: never both enabled, and the trial merge of 6514398 with 2a4a718 is clean.
+    - Rerun: 587 tests, 0 failures.
+    - (B1) The sheet rises for a day just opened from the grid. A covering day hides the sheet without dismissing it, and `opens/` doesn't refresh `found`. Against sorpresa SPEC.md:196.
+    - (B2) On the dark palettes the scrim (`onSurface` at 0.52) lightens the page. Spot-checked: `WaitingSurprise.kt:449`, against `accountScrim()`'s black-on-dark rule (`AccountParts.kt:283-287`).
+    - Advisories fixed in the same batch:
+      - (A1) back during the sheet's 155 ms exit reaches the activity;
+      - (A2) `sheetDayType` also applies to a grid open.
+    - Left: (A3) the sheet uses the shown tab's palette, as at baseline; (A4) TalkBack has nothing for 350 ms during E0.
+  - Corrections running: D1's writer in c (B1, B2, A1, A2, one batch), C2's writer in e (A1). Then a recheck limited to D1's blockers, the merge of C2 into this branch, and one full run as the seam check.
+  - From the parent: origin/main is at 2ac19d8 (the media seed, PR #1). The parent has the user's git autonomy and merges a front into main when this front says it is ready.
