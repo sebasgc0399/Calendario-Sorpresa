@@ -298,6 +298,9 @@ brackets. She can change any of them later.
   left TalkBack out on 2026-12-13.
 - **100** [«¡Girar!» while it works, if the code has no such label yet]:
   «Girando…».
+- **101** [the day editor's placeholder while no idea line shows, as on a day
+  that already holds its surprise]: «Escribe aquí.». The approved «Escribe
+  aquí, o toca una idea.» comes back as soon as one idea line shows.
 
 ## Stack
 
