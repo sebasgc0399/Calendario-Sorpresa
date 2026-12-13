@@ -12,4 +12,11 @@ class AuditDayIdeasTest {
         assertEquals(48.dp, IdeaRowHeight)
         assertEquals(IdeaRowHeight + 1.dp, IdeaRulePitch)
     }
+
+    @Test
+    fun `with no idea line on the paper nothing sits under the heading row`() {
+        assertEquals(0.dp, ideasRowsGap(slots = 0))
+        assertEquals(6.dp, ideasRowsGap(slots = 1))
+        assertEquals(6.dp, ideasRowsGap(slots = IDEAS_PER_LIST))
+    }
 }

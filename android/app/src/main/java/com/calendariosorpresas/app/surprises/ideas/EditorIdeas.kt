@@ -61,8 +61,11 @@ import java.time.LocalDate
  * and the person writes their own (L20).
  */
 
-/** The field's placeholder while the ideas show (board Armar-Ideas). */
+/** The field's placeholder while an idea line is on the paper or being written (board Armar-Ideas). */
 const val IDEAS_PLACEHOLDER = "Escribe aquí, o toca una idea."
+
+/** The field's placeholder while the list shows no idea line: there is none to tap (answer 101). */
+const val IDEAS_PLACEHOLDER_NONE = "Escribe aquí."
 
 /** How long a preparation's ideas may take to show in the document after the call returned. */
 private const val PREPARED_GRACE_MS = 3_000L
@@ -112,8 +115,17 @@ class EditorIdeasState internal constructor(
     /** Whether the list shows: the day's ideas can be read and the AI answers. */
     val visible: Boolean get() = available && ideas != null
 
-    /** The field's placeholder: [IDEAS_PLACEHOLDER] while the list shows, none while an idea flies. */
-    val placeholder: String? get() = if (visible && !flying) IDEAS_PLACEHOLDER else null
+    /**
+     * The field's placeholder while the list shows: [IDEAS_PLACEHOLDER] once an
+     * idea line is on the paper or being written, [IDEAS_PLACEHOLDER_NONE] before
+     * (answer 101); none while an idea flies.
+     */
+    val placeholder: String?
+        get() = when {
+            !visible || flying -> null
+            lines.isNotEmpty() || writing -> IDEAS_PLACEHOLDER
+            else -> IDEAS_PLACEHOLDER_NONE
+        }
 
     /** The person's next action (a tap, an edit, «Guardar») takes the line away (answer 6). */
     fun clearLine() {

@@ -126,4 +126,32 @@ class EditorIdeasStateTest {
         assertEquals(listOf("18"), asked)
         assertFalse(state.writing)
     }
+
+    @Test
+    fun theFieldOffersAnIdeaOnlyOnceOneIsOnThePaperOrBeingWritten() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + Job())
+        try {
+            val editor = Editor()
+            // Answer 101: no idea line, no idea offered.
+            editor.state.onIdeas(DayIdeas(emptyMap()))
+            assertEquals("Escribe aquí.", editor.state.placeholder)
+            // «Otras ideas» is writing: the lines are on their way.
+            editor.state.startOtherIdeas(scope)
+            yield()
+            assertTrue(editor.state.writing)
+            assertEquals("Escribe aquí, o toca una idea.", editor.state.placeholder)
+            editor.calls[0].complete(0)
+            yield()
+            assertFalse(editor.state.writing)
+            assertEquals("Escribe aquí.", editor.state.placeholder)
+            // Lines on the paper.
+            editor.state.onIdeas(DayIdeas(mapOf(SurpriseType.MESSAGE to old)))
+            assertEquals("Escribe aquí, o toca una idea.", editor.state.placeholder)
+            // A flying idea still takes the placeholder away.
+            editor.state.flying = true
+            assertNull(editor.state.placeholder)
+        } finally {
+            scope.cancel()
+        }
+    }
 }
