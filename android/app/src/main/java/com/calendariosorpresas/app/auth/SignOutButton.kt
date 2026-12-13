@@ -1,7 +1,5 @@
 package com.calendariosorpresas.app.auth
 
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -9,11 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import com.calendariosorpresas.app.calendar.FillCache
 import kotlinx.coroutines.launch
 
@@ -63,18 +57,5 @@ fun rememberSignOut(): SignOut {
                 }
             }
         }
-    }
-}
-
-/** "Salir" for the signed-in screens; the account sheet asks first (board Cuenta-Salir). */
-@Composable
-fun SignOutButton(modifier: Modifier = Modifier) {
-    val signOut = rememberSignOut()
-    TextButton(
-        enabled = !signOut.signingOut,
-        onClick = signOut::start,
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    ) {
-        Text(signOutLabel(signOut.signingOut))
     }
 }

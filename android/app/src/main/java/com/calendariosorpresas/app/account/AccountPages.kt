@@ -261,10 +261,8 @@ internal fun SignOutDialog(signOut: SignOut, onCancel: () -> Unit) {
             text = signOutLabel(busy),
             onClick = signOut::start,
             enabled = !busy,
-            modifier = Modifier
-                .padding(top = 20.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        PlainButton("Cancelar", onClick = onCancel, enabled = !busy, modifier = Modifier.padding(top = 10.dp))
+        PlainButton("Cancelar", onClick = onCancel, enabled = !busy)
     }
 }

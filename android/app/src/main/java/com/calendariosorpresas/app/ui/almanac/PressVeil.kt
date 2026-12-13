@@ -31,8 +31,10 @@ import kotlinx.coroutines.launch
 
 /**
  * The batch's press veil (abrir-dia, "Conventions", O1 and A0-A0v; album O0
- * and L0; otras-ideas 2a, 2v and 9a): one object for every pressed target in
- * Almanaque, in place of the ripple. Ink at [ALPHA] in over [rise] from the
+ * and L0; otras-ideas 2a, 2v and 9a), for the drawn almanac objects only:
+ * the picker's sheets and days, the idea rows and the like. Buttons, and the
+ * Material rows and cards, keep the theme's ripple bounded to their shape
+ * (UX batch F3). Ink at [ALPHA] in over [rise] from the
  * touch-down, held while the finger stays, out over [fall] from the release
  * or a cancel, from wherever it was. It answers the finger with no haptic.
  */

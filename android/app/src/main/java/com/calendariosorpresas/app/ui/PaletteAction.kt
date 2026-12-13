@@ -1,14 +1,6 @@
 package com.calendariosorpresas.app.ui
 
 import android.util.Log
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -18,11 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.ui.theme.Palette
 import com.calendariosorpresas.app.ui.theme.paletteById
 import com.calendariosorpresas.app.ui.theme.savePalette
@@ -99,56 +86,4 @@ fun rememberPaletteChoice(calendarId: String, paletteId: String?, onPaletteChang
     val shown = rememberUpdatedState(paletteById(paletteId).id)
     val change = rememberUpdatedState(onPaletteChange)
     return remember(calendarId) { PaletteChoice(calendarId, paletteById(paletteId).id, shown, change, scope) }
-}
-
-/**
- * The builder's "Colores" entry: a button that opens [ColorPicker] in a dialog,
- * choosing through [rememberPaletteChoice]. The account sheet offers the same
- * choice on its own page (board Cuenta-Colores).
- *
- * [paletteId] is the palette shown now for the builder's calendar [calendarId].
- */
-@Composable
-fun PaletteAction(
-    calendarId: String,
-    paletteId: String?,
-    onPaletteChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val choice = rememberPaletteChoice(calendarId, paletteId, onPaletteChange)
-    var dialogOpen by remember { mutableStateOf(false) }
-
-    Column(modifier) {
-        TextButton(onClick = { dialogOpen = true }) { Text("Colores") }
-        choice.message?.let {
-            Text(
-                text = it,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-    }
-
-    if (dialogOpen) {
-        AlertDialog(
-            onDismissRequest = { dialogOpen = false },
-            confirmButton = {
-                TextButton(onClick = { dialogOpen = false }) { Text("Listo") }
-            },
-            title = { Text(COLORS_TITLE) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(COLORS_HINT)
-                    ColorPicker(
-                        selectedId = paletteId,
-                        onSelect = choice::choose,
-                        // One card a row: the dialog is narrower than a page.
-                        columns = 1,
-                        modifier = Modifier.padding(top = 18.dp),
-                    )
-                }
-            },
-        )
-    }
 }

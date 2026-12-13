@@ -335,9 +335,8 @@ fun CreditCard(
             AlmanacButton(
                 text = "Sí, ya me pagó",
                 onClick = { paid.confirm(scope) { clearDebtOf(ledger.coupleId, partnerUid) } },
-                modifier = Modifier.padding(top = 20.dp),
             )
-            PlainButton("Cancelar", onClick = paid::cancel, modifier = Modifier.padding(top = 10.dp))
+            PlainButton("Cancelar", onClick = paid::cancel)
         }
     }
 }

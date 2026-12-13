@@ -66,7 +66,10 @@ val DefaultPalette: Palette = palette(
  * and `primary`, `secondary` and `error` as text on `paper` and on the dialogs'
  * container all reach at least 4.5:1; the special-day accent (`tertiary`) and
  * the outline at least 3:1 on `locked` and on `paper`. The dark palettes reach
- * 5.2:1 or more on every one of these pairs.
+ * 5.2:1 or more on every one of these pairs. `PaletteContrastTest` holds every
+ * palette to the button set's checks (UX batch F1): the outline at 3:1 on the
+ * paper, `onPrimary` at 4.5:1 on a busy Primary (85 % over the paper) and
+ * `onSurfaceVariant` at 4.5:1 on `surfaceVariant`, a disabled Primary.
  */
 val Palettes: List<Palette> = listOf(
     DefaultPalette,
@@ -88,7 +91,8 @@ val Palettes: List<Palette> = listOf(
         id = "sky",
         label = "Celeste",
         isDark = false,
-        primary = Color(0xFF0A6C94),
+        // 0xFF0A6C94 until F1: white on its busy Primary (85 % over the paper) was 4.39:1; 3 % darker reaches 4.5.
+        primary = Color(0xFF0A6990),
         onPrimary = Color.White,
         secondary = Color(0xFF07475F),
         accent = Amber,
