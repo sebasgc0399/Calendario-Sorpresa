@@ -116,6 +116,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.ExportException
 import androidx.media3.ui.PlayerView
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.sound.MediaPlaying
 import com.calendariosorpresas.app.ui.theme.Ink
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.calendariosorpresas.app.ui.theme.Paper
@@ -1310,11 +1311,17 @@ private fun StreamPlayer(url: Uri, isVideo: Boolean, description: String, title:
             override fun onEvents(player: Player, events: Player.Events) {
                 playback.refresh()
             }
+
+            // While it plays, the app's sounds stay silent (U4.2).
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                MediaPlaying.app.changed(player, isPlaying)
+            }
         }
         player.addListener(listener)
         playback.refresh()
         onDispose {
             player.removeListener(listener)
+            MediaPlaying.app.disposed(player)
             player.release()
         }
     }

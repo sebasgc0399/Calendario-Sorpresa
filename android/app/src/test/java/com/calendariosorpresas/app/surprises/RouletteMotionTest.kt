@@ -155,6 +155,21 @@ class RouletteMotionTest {
     }
 
     @Test
+    fun `a crossing names the peg on the boundary it crossed, either way`() {
+        // Clockwise from pitch 2 into 3 crosses the boundary at 180 deg; back from 3 into 2, the same one.
+        assertEquals(3, crossedPeg(from = 2, to = 3))
+        assertEquals(3, crossedPeg(from = 3, to = 2))
+        assertEquals(0, crossedPeg(from = -1, to = 0))
+        assertEquals(0, crossedPeg(from = 0, to = -1))
+    }
+
+    @Test
+    fun `a dropped frame that skips two pegs names the last one crossed`() {
+        assertEquals(4, crossedPeg(from = 2, to = 4))
+        assertEquals(3, crossedPeg(from = 4, to = 2))
+    }
+
+    @Test
     fun `the pointer is pushed over the last 15 percent of each pitch`() {
         assertEquals(0f, flapperRotation(phi = 30f, dir = 1f, release = 0f), 1e-4f)
         assertEquals(0f, flapperRotation(phi = 51f, dir = 1f, release = 0f), 1e-4f)

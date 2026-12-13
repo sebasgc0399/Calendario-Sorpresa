@@ -7,6 +7,7 @@ import androidx.core.content.edit
 /** Kept apart from the notice plan, which sign-out clears: these belong to the phone. */
 private const val SETTINGS = "notice_settings"
 private const val KEY_MIDNIGHT_SOUND = "midnightSound"
+private const val KEY_APP_SOUNDS = "appSounds"
 
 /**
  * Whether the midnight notice of a surprise waiting sounds on this phone
@@ -26,6 +27,25 @@ fun setMidnightSound(context: Context, on: Boolean) {
 /** [setMidnightSound], written to the phone's settings file [preferences]. */
 internal fun setMidnightSound(preferences: SharedPreferences, on: Boolean) {
     preferences.edit { putBoolean(KEY_MIDNIGHT_SOUND, on) }
+}
+
+/**
+ * Whether the app's own sounds play on this phone: the roulette's tick, the
+ * tear and the result (U4.3, answer 77 A: on by default, with a switch).
+ */
+fun appSoundsOn(context: Context): Boolean = appSoundsOn(settings(context))
+
+/** [appSoundsOn], read from the phone's settings file [preferences]. */
+internal fun appSoundsOn(preferences: SharedPreferences): Boolean = preferences.getBoolean(KEY_APP_SOUNDS, true)
+
+/** Saves on this phone whether the app's sounds play; it applies from the next sound. */
+fun setAppSounds(context: Context, on: Boolean) {
+    setAppSounds(settings(context), on)
+}
+
+/** [setAppSounds], written to the phone's settings file [preferences]. */
+internal fun setAppSounds(preferences: SharedPreferences, on: Boolean) {
+    preferences.edit { putBoolean(KEY_APP_SOUNDS, on) }
 }
 
 private fun settings(context: Context): SharedPreferences =
