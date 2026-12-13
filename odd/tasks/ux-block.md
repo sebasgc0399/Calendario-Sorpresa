@@ -585,3 +585,15 @@ brackets. She can change any of them later.
       - writer D: T8 (sounds).
     - T6, T7 and T9 follow on the merged result.
     - Each unit gets an independent verifier when its Risk line names an item: T3 and T5 item 1 (stored format), T6 item 5 (ZXing), T7 item 5 (manifest), and T1/T2 item 4.
+- **L4** (2026-12-12) Three writers launched together while front D's phone pass runs.
+  - Each has its own worktree and branch from e67fca2, with google-services.json copied in.
+  - The common rules are in `scratchpad/ux-common.md`. Each writer also has its own brief.
+  - Writer A (T1, T2) waits for the phone pass, because it shares the day files with front D.
+
+  | Writer | Tasks | Worktree | Branch | Brief | Surfaces |
+  |---|---|---|---|---|---|
+  | B | T3, then T5 | `D:/Project/calendario-sorpresas-ux-data` | `feat/ux-data` | `scratchpad/ux-b-brief.md` | Occasions, CalendarCreation, CalendarScreen (special-day, countdown and planning reads only), AlbumGrid, AlbumScreen, `couple/*`, Partner, and their tests |
+  | C | T4 | `D:/Project/calendario-sorpresas-ux-picker` | `feat/ux-picker` | `scratchpad/ux-c-brief.md` | the new `ui/picker/*` and its tests, as a self-contained component |
+  | D | T8 | `D:/Project/calendario-sorpresas-ux-sounds` | `feat/ux-sounds` | `scratchpad/ux-d-brief.md` | the new `sound/*`, five res/raw OGGs, NoticeSettings, NoticeSoundAction, AccountAction, AccountText, Roulette, RouletteMotion, MediaViews, Ritual, RitualMotion, MainActivity, and their tests |
+
+  - **New task T4b:** wire the picker into «Tu cuenta» («Tu cumpleaños» row, plus the anniversary rows using B's settings functions). It runs on the merged result, with T6.
