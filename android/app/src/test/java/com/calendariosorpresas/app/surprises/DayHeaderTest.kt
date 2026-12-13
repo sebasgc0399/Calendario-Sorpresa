@@ -58,8 +58,21 @@ class DayHeaderTest {
         assertEquals(TypeLine.None, dayTypeLine(isBuilder = false, knownType = null, recipientRead = true))
         // The builder's day never waits held: before its read, no line.
         assertEquals(TypeLine.None, dayTypeLine(isBuilder = true, knownType = null, recipientRead = false))
+        // A day the grid already shows as left empty has no type to wait for: no line from the start.
+        assertEquals(TypeLine.None, dayTypeLine(isBuilder = false, knownType = null, recipientRead = false, knownEmpty = true))
         // TalkBack says no type for a held line.
         assertEquals("Lunes 7 de diciembre", dayHeaderDescription(7, december(7), TypeLine.Pending, isSpecial = false))
+    }
+
+    @Test
+    fun aHeldRowStaysWhenTheReadFindsNoTypeSoNothingMoves() {
+        // Held from the start, the row keeps its place whatever the read finds (U1.8).
+        assertTrue(keepsHeldRow(TypeLine.Pending, held = true))
+        assertTrue(keepsHeldRow(TypeLine.None, held = true))
+        // A type that comes in takes the row itself.
+        assertFalse(keepsHeldRow(TypeLine.Known(SurpriseType.PHOTO), held = true))
+        // A header that never held its row shows no line, as before.
+        assertFalse(keepsHeldRow(TypeLine.None, held = false))
     }
 
     @Test

@@ -112,7 +112,7 @@ internal fun DayScreen(
     var builderRead by remember(calendarId, dayId) { mutableStateOf<BuilderHeader?>(null) }
     var openedType by remember(calendarId, dayId) { mutableStateOf<SurpriseType?>(null) }
     var recipientRead by remember(calendarId, dayId) { mutableStateOf(false) }
-    val line = dayTypeLine(isBuilder, knownType, builderRead, openedType, recipientRead)
+    val line = dayTypeLine(isBuilder, knownType, builderRead, openedType, recipientRead, knownEmpty = isEmptyDay)
     val pane = daySpoken(dayNumber, date)
     val colors = MaterialTheme.colorScheme
     Surface(

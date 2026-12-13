@@ -109,13 +109,15 @@ internal data class BuilderHeader(val type: SurpriseType?, val fillable: Boolean
 /**
  * The header's type line for the role ([isBuilder]) and the day's state.
  * [knownType] is the type known before the day is read (the grid's fill, or
- * the sheet's surprise). A day the server left empty needs no flag of its own:
- * a day not yet read shows no «Por llenar» anyway, and a read one says itself
- * whether it can still be filled.
+ * the sheet's surprise). The builder's day needs no flag for a day the server
+ * left empty: a day not yet read shows no «Por llenar» anyway, and a read one
+ * says itself whether it can still be filled.
  *
  * The recipient sees the [openedType] (the surprise just read) or else the
  * [knownType]; without one, the line is held for the type until the day is
- * read ([recipientRead]), and then there is none. The builder sees the type its day
+ * read ([recipientRead]), and then there is none. A day the grid already shows
+ * as left empty ([knownEmpty]) has no type to wait for: no line from the start.
+ * The builder sees the type its day
  * read and saved ([builderRead]), which only a confirmed save fills (L22);
  * with no type, «Por llenar», unless the day can no longer be filled. Before
  * the read (loading, a failed read, or a configuration change that reopened
@@ -128,9 +130,11 @@ internal fun dayTypeLine(
     builderRead: BuilderHeader? = null,
     openedType: SurpriseType? = null,
     recipientRead: Boolean = true,
+    knownEmpty: Boolean = false,
 ): TypeLine {
     if (!isBuilder) {
-        return (openedType ?: knownType)?.let { TypeLine.Known(it) } ?: if (recipientRead) TypeLine.None else TypeLine.Pending
+        val waits = !recipientRead && !knownEmpty
+        return (openedType ?: knownType)?.let { TypeLine.Known(it) } ?: if (waits) TypeLine.Pending else TypeLine.None
     }
     if (builderRead == null) return knownType?.let { TypeLine.Known(it) } ?: TypeLine.None
     return when {
@@ -139,6 +143,14 @@ internal fun dayTypeLine(
         else -> TypeLine.None
     }
 }
+
+/**
+ * Whether the header draws the type line's row held, unseen: while the [line]
+ * waits for its type, and, once a header [held] it, also when the read finds
+ * no type, so the caps line and the slot never move during the open (U1.8).
+ */
+internal fun keepsHeldRow(line: TypeLine, held: Boolean): Boolean =
+    line == TypeLine.Pending || (held && line == TypeLine.None)
 
 /** The header number's colour. */
 internal enum class HeaderTone { PRIMARY, INK, MUTED }
@@ -318,8 +330,9 @@ internal fun DayHeader(
                 },
                 modifier = numberModifier,
             )
-            // Board Abrir-Estados lifts a lone caps line a little higher.
-            val metaBottom = if (line == TypeLine.None) 4.dp else 2.dp
+            // Board Abrir-Estados lifts a lone caps line a little higher; a held row isn't lone.
+            val reserved = keepsHeldRow(line, held)
+            val metaBottom = if (line == TypeLine.None && !reserved) 4.dp else 2.dp
             HeaderMeta(
                 tag = specialTag(isSpecial),
                 metaBottom = metaBottom,
@@ -337,12 +350,12 @@ internal fun DayHeader(
                             color = muted,
                         )
                     }
-                    when (line) {
-                        TypeLine.None -> Unit
-                        // Held at the longest type name's size, unseen.
-                        TypeLine.Pending -> Box(Modifier.graphicsLayer { alpha = 0f }) {
+                    when {
+                        // Held at the longest type name's size, unseen, and kept if the read finds no type.
+                        reserved -> Box(Modifier.graphicsLayer { alpha = 0f }) {
                             TypeLineRow(TypeLine.Known(SurpriseType.MESSAGE), DayHeaderSlot(), Modifier)
                         }
+                        line == TypeLine.None -> Unit
                         else -> if (held) {
                             Box(Modifier.graphicsLayer { alpha = lineAlpha.value }) { TypeLineRow(line, slot, glyphModifier) }
                         } else {
