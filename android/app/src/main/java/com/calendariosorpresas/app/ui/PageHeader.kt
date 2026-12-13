@@ -25,7 +25,8 @@ import com.calendariosorpresas.app.ui.theme.LocalPalette
  * A page's header (UX batch F6): the back arrow, which TalkBack reads as
  * [backDescription], with the muted [context] line centred beside it, then
  * the [title] at 24 (`headlineSmall`) on the page's 20 dp margin. The page's
- * text follows 8 dp under it ([Spacing.TitleToText]).
+ * text follows 8 dp under it ([Spacing.TitleToText]). [backEnabled] false
+ * draws the arrow disabled, while the page can't be left (a save running).
  */
 @Composable
 internal fun PageHeader(
@@ -34,6 +35,7 @@ internal fun PageHeader(
     backDescription: String,
     modifier: Modifier = Modifier,
     context: String? = null,
+    backEnabled: Boolean = true,
 ) {
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -42,7 +44,7 @@ internal fun PageHeader(
                 .fillMaxWidth()
                 .padding(start = 8.dp, top = 12.dp, end = 8.dp),
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, enabled = backEnabled) {
                 Icon(painterResource(R.drawable.account_back), contentDescription = backDescription, modifier = Modifier.size(24.dp))
             }
             Text(

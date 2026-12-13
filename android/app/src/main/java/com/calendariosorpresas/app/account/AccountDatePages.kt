@@ -180,11 +180,12 @@ internal fun AnniversaryPage(opened: MonthDay?, ledger: Ledger, saves: DateSaves
         onDispose { if (question.pageLeft()) saves.removeAnniversary(latest, parsePickerDate(latestShown)) }
     }
     if (question.asking) {
+        val asked = question.round
         RemoveAnniversaryDialog(question, onGone = {
             // The dialog's own exit fade plays over the page, which stays still; only then does the date go.
             scope.launch {
                 delay(removalDelayMs(animate))
-                question.dialogGone()
+                question.dialogGone(asked)
             }
         })
     }
@@ -235,8 +236,17 @@ internal class RemoveQuestion {
     private var pending: (() -> Unit)? = null
     private var confirmed = false
 
+    /**
+     * Which [ask] the question is on. Its dialog hands it back to
+     * [dialogGone], so a cancelled dialog whose fade ends late can't end a
+     * question asked again meanwhile.
+     */
+    var round: Int = 0
+        private set
+
     fun ask(remove: () -> Unit) {
         if (confirmed) return
+        round++
         pending = remove
         confirmed = false
         asking = true
@@ -253,7 +263,9 @@ internal class RemoveQuestion {
         asking = false
     }
 
-    fun dialogGone() {
+    /** The dialog shown for [asked] has faded out; a later question's dialog is not this one's to end. */
+    fun dialogGone(asked: Int) {
+        if (asked != round) return
         val remove = pending.takeIf { confirmed }
         pending = null
         confirmed = false

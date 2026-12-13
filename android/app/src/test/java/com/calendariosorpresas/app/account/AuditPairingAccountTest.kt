@@ -41,9 +41,41 @@ class AuditPairingAccountTest {
         question.confirm()
         assertFalse(question.asking)
         assertEquals(0, removed)
-        question.dialogGone()
+        question.dialogGone(question.round)
         assertEquals(1, removed)
-        question.dialogGone()
+        question.dialogGone(question.round)
+        assertEquals(1, removed)
+    }
+
+    @Test
+    fun `a «Quitar» asked again inside the cancelled dialog's fade still removes once when confirmed`() {
+        val question = RemoveQuestion()
+        var removed = 0
+        question.ask { removed++ }
+        val first = question.round
+        question.cancel()
+        // «Quitar» again before the first dialog's 150 ms fade ends.
+        question.ask { removed++ }
+        val second = question.round
+        // The first dialog's late onGone lands while the second question shows.
+        question.dialogGone(first)
+        question.confirm()
+        question.dialogGone(second)
+        assertEquals(1, removed)
+    }
+
+    @Test
+    fun `a «Quitar» asked and confirmed inside the cancelled dialog's fade removes once, never twice`() {
+        val question = RemoveQuestion()
+        var removed = 0
+        question.ask { removed++ }
+        val first = question.round
+        question.cancel()
+        question.ask { removed++ }
+        val second = question.round
+        question.confirm()
+        question.dialogGone(first)
+        question.dialogGone(second)
         assertEquals(1, removed)
     }
 
@@ -54,7 +86,7 @@ class AuditPairingAccountTest {
         question.ask { removed++ }
         question.cancel()
         assertFalse(question.asking)
-        question.dialogGone()
+        question.dialogGone(question.round)
         assertEquals(0, removed)
     }
 
@@ -72,7 +104,7 @@ class AuditPairingAccountTest {
         question.confirm()
         question.ask { removed += 10 }
         assertFalse(question.asking)
-        question.dialogGone()
+        question.dialogGone(question.round)
         assertEquals(1, removed)
     }
 
@@ -81,10 +113,10 @@ class AuditPairingAccountTest {
         val question = RemoveQuestion()
         var removed = 0
         question.ask { removed++ }
-        question.dialogGone()
+        question.dialogGone(question.round)
         assertEquals(0, removed)
         question.confirm()
-        question.dialogGone()
+        question.dialogGone(question.round)
         assertEquals(0, removed)
     }
 
@@ -96,7 +128,7 @@ class AuditPairingAccountTest {
         question.confirm()
         // The page leaves inside the dialog's fade: the date must still go, but the page is already closing.
         assertTrue(question.pageLeft())
-        question.dialogGone()
+        question.dialogGone(question.round)
         assertEquals(0, closed)
         assertFalse(question.pageLeft())
     }

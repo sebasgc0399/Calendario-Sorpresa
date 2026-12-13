@@ -138,7 +138,14 @@ internal fun LedgerPage(uid: String, ledger: Ledger, onBack: () -> Unit) {
                         .weight(1f)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    PageHeader(title = LEDGER_ENTRY, onBack = leave, backDescription = BACK_TO_ACCOUNT, context = ACCOUNT_TITLE)
+                    // While it saves the page can't be left, so the arrow shows as disabled, as it did before F6.
+                    PageHeader(
+                        title = LEDGER_ENTRY,
+                        onBack = leave,
+                        backDescription = BACK_TO_ACCOUNT,
+                        context = ACCOUNT_TITLE,
+                        backEnabled = !saving,
+                    )
                     RulesCard(Modifier.padding(start = Spacing.Side, top = Spacing.TextToControl, end = Spacing.Side))
                     XBoxesSection(uid, partnerUid, ledger, Modifier.padding(start = Spacing.Side, top = Spacing.Section, end = Spacing.Side))
                     AmountLine(ledger.debtAmount, Modifier.padding(start = Spacing.Side, top = Spacing.Section, end = Spacing.Side))
