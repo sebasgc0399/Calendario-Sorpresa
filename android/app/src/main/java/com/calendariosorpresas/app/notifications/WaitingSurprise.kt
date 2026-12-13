@@ -644,7 +644,7 @@ fun WaitingSurpriseSheet(
                 )
                 Text(
                     text = SHEET_TITLE,
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 30.sp, lineHeight = 33.sp),
+                    style = MaterialTheme.typography.headlineSmall,
                     color = colors.primary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier

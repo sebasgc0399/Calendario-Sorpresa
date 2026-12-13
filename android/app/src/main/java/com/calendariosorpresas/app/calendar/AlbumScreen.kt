@@ -459,7 +459,7 @@ private fun AlbumMonth(
                 ) {
                     Text(
                         text = calendar.title,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 33.sp),
+                        style = MaterialTheme.typography.headlineSmall,
                         color = colors.primary,
                         modifier = Modifier
                             .padding(top = 4.dp)
