@@ -1,33 +1,46 @@
 package com.calendariosorpresas.app.calendar
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -37,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.ui.almanac.ArrowBack
 import com.calendariosorpresas.app.ui.almanac.DayFlightKey
 import com.calendariosorpresas.app.ui.almanac.DayPath
+import com.calendariosorpresas.app.ui.almanac.GestureBack
 import com.calendariosorpresas.app.ui.almanac.GridOpen
 import com.calendariosorpresas.app.ui.almanac.Haptic
 import com.calendariosorpresas.app.ui.almanac.OpenedDays
@@ -44,6 +58,12 @@ import com.calendariosorpresas.app.ui.almanac.SheetHandOff
 import com.calendariosorpresas.app.ui.almanac.SpringMotion
 import com.calendariosorpresas.app.ui.almanac.Timing
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /*
@@ -150,14 +170,39 @@ internal suspend fun driveStage(mover: StageMover, to: DayStage, animate: Boolea
     if (to is DayStage.Day) landed(to)
 }
 
+/**
+ * A [StageMover] the back gesture also seeks (abrir-dia B0): the finger sets
+ * its [fraction] toward a stage, as [SeekableTransitionState.seekTo] does.
+ */
+internal interface StageSeeker : StageMover {
+    /** How far the transition has gone from [currentState] to [targetState]. */
+    val fraction: Float
+
+    /**
+     * The day a back gesture is taking home: set at the gesture's first edge
+     * progress, kept through the commit's move until the page lands, cleared
+     * once a cancel has brought the day back to rest; null for the arrow's back.
+     */
+    var gestureDay: OpenDayKey?
+
+    suspend fun seekTo(fraction: Float, stage: DayStage)
+}
+
 /** The host's transition, kept by the calendar page: it starts on the page; a restored day snaps in. */
 @Stable
-internal class DayHost : StageMover {
+internal class DayHost : StageSeeker {
     val state = SeekableTransitionState<DayStage>(DayStage.Main)
 
     override val currentState: DayStage get() = state.currentState
 
     override val targetState: DayStage get() = state.targetState
+
+    override val fraction: Float get() = state.fraction
+
+    override var gestureDay: OpenDayKey? by mutableStateOf(null)
+
+    /** Whether the back under way is the gesture's ([gestureDay]): it picks the gesture's transform and arc. */
+    val gesture: Boolean get() = gestureDay != null
 
     /** [dayCoversPage] for the transition as it is. */
     val coversPage: Boolean get() = dayCoversPage(state.currentState, state.targetState)
@@ -165,7 +210,110 @@ internal class DayHost : StageMover {
     override suspend fun snapTo(stage: DayStage) = state.snapTo(stage)
 
     override suspend fun animateTo(stage: DayStage) = state.animateTo(stage)
+
+    override suspend fun seekTo(fraction: Float, stage: DayStage) = state.seekTo(fraction, stage)
+
+    /** A cancelled gesture's way back to the day ([comeBack]), while it runs. */
+    private var returning: Job? = null
+
+    /** Brings [day] back from [from] in [scope] ([comeBack]); it stops at the next back or a newer target. */
+    fun returnToDay(scope: CoroutineScope, day: DayStage.Day, from: Float, landed: (DayStage.Day) -> Unit) {
+        stopReturning()
+        returning = scope.launch { comeBack(this@DayHost, day, from, landed) }
+    }
+
+    /** Stops a cancelled gesture's way back: a new back or a newer target takes the transition over. */
+    fun stopReturning() {
+        returning?.cancel()
+        returning = null
+    }
 }
+
+/**
+ * Whether a back's [event] comes from a finger swiping in from a screen edge:
+ * a long press on the 3-button back (`EDGE_NONE`, Android 16) does not, so
+ * it keeps the arrow's path (abrir-dia §3), as the album's month does.
+ */
+internal fun followsFinger(event: BackEventCompat): Boolean = event.swipeEdge != BackEventCompat.EDGE_NONE
+
+/**
+ * One back while [day] is open (abrir-dia §2 and §3). Each progress of an
+ * edge swipe marks the back as the gesture's ([StageSeeker.gestureDay]) and
+ * seeks [seeker] toward the page to the event's progress, the finger being
+ * the curve (B0); a 3-button or keyboard back brings no progress, an
+ * `EDGE_NONE` long press none that counts. At the lift the system commits
+ * ([progress] completes): [onCommit] closes the day once, and the host's own
+ * move to the page continues the gesture linearly (B5); or it cancels
+ * ([progress] is cancelled): the day is never closed, and [onCancel] brings it
+ * back from the fraction the finger left (B5x) in a scope that outlives this
+ * one. A back that starts during a cancel's way back finds the day partway
+ * home ([partwayHome]): it stays the gesture's day, and a cancel brings it
+ * back even with no edge progress of its own. With «Quitar animaciones»
+ * ([follow] false) nothing seeks: the day stays still under the finger, the
+ * commit cuts and a cancel moves nothing. Once [stillOpen] is false another
+ * back has closed the day: nothing more here.
+ */
+internal suspend fun followBack(
+    seeker: StageSeeker,
+    day: DayStage.Day,
+    progress: Flow<BackEventCompat>,
+    follow: Boolean,
+    stillOpen: () -> Boolean,
+    onCommit: () -> Unit,
+    onCancel: (from: Float) -> Unit,
+) {
+    if (!partwayHome(seeker)) seeker.gestureDay = null
+    try {
+        progress.collect { event ->
+            if (!follow || !followsFinger(event) || !stillOpen()) return@collect
+            seeker.gestureDay = day.key
+            seeker.seekTo(event.progress.coerceIn(0f, 1f), DayStage.Main)
+        }
+    } catch (cancelled: CancellationException) {
+        // Partway home, by this back's finger or by a way back it stopped: never leave the day half-receded.
+        if (partwayHome(seeker) && stillOpen()) onCancel(seeker.fraction)
+        throw cancelled
+    }
+    if (stillOpen()) onCommit()
+}
+
+/**
+ * Whether a back left the day partway home: [seeker] stands between the day
+ * and the page, heading for the page. An open in flight heads for the day
+ * instead, and a day at rest stands on it: neither has anything to bring back.
+ */
+internal fun partwayHome(seeker: StageMover): Boolean =
+    seeker.currentState is DayStage.Day && seeker.targetState == DayStage.Main
+
+/**
+ * A cancelled gesture's way back to [day] (abrir-dia B5x, as navigation-
+ * compose does it): the fraction from [from] to 0 on [GestureBack.cancel]
+ * (FastOutSlowIn in `from × 750` ms), seeking as it goes, so the number climbs
+ * its arc on the landing's own spec and the day grows back over the page; then
+ * the day at rest, where it lands ([driveStage]) as any day at rest does: a
+ * first open interrupted by the gesture gets its `CONFIRM` here, a reopen
+ * none.
+ */
+internal suspend fun comeBack(seeker: StageSeeker, day: DayStage.Day, from: Float, landed: (DayStage.Day) -> Unit) {
+    coroutineScope {
+        // Each frame's seek takes the transition over from the one before it.
+        animate(from, 0f, animationSpec = GestureBack.cancel(from)) { fraction, _ ->
+            launch { seeker.seekTo(fraction, DayStage.Main) }
+        }
+    }
+    seeker.snapTo(day)
+    seeker.gestureDay = null
+    driveStage(seeker, day, animate = true, landed)
+}
+
+/**
+ * The stage the page heads for, for its cells' flight keys ([cellFlightDay]):
+ * the page while a back gesture takes [to]'s day home ([gestureDay]), though
+ * the day stays open until the lift, so its cell holds the keys from the
+ * drag's first frame wherever the day was opened from; else [to].
+ */
+internal fun backHeading(to: DayStage, gestureDay: OpenDayKey?): DayStage =
+    if (to is DayStage.Day && to.key == gestureDay) DayStage.Main else to
 
 /** What a tap on a day of the grid does. */
 internal enum class DayTap {
@@ -249,10 +397,18 @@ internal fun dayOnScreen(current: DayStage, target: DayStage): DayStage = if (cu
 
 /**
  * The numbers of a move to a stage: the arriving stage's [enter] (a fade, and
- * a rise of [riseDp] when not 0), the leaving stage's [exit] (a fade), and the
- * number's and glyph's [path]; null: a cut, or no flight.
+ * a rise of [riseDp] when not 0), the leaving stage's [exit] (a fade) and, on
+ * a back gesture, its [recede] to [recedeScale], and the number's and glyph's
+ * [path]; null: a cut, no recession, or no flight.
  */
-internal data class StageMotion(val enter: Timing?, val exit: Timing?, val riseDp: Float, val path: DayPath?)
+internal data class StageMotion(
+    val enter: Timing?,
+    val exit: Timing?,
+    val riseDp: Float,
+    val path: DayPath?,
+    val recede: Timing? = null,
+    val recedeScale: Float = 1f,
+)
 
 /**
  * How the host moves to [to]. An open (abrir-dia §1): Main fades out in 90 ms
@@ -261,16 +417,30 @@ internal data class StageMotion(val enter: Timing?, val exit: Timing?, val riseD
  * (sorpresa H4). The back, by the arrow or a 3-button or keyboard back
  * (abrir-dia §3), is a fade-through: the day fades out in 90 ms (A2), Main
  * fades in from 90 ms over 210 (A4), and the number goes home on the same arc
- * in 300 ms, decelerating (A3). The predictive back's seek is unit C2's.
+ * in 300 ms, decelerating (A3). The back [gesture] (§2), seeked by the finger:
+ * Main is behind from the first frame, still (B4), the day recedes to 0.7 on
+ * STD over 750 ms (B1) and fades from τ 450 in 90 (B3), and the number goes
+ * home on the landing's arc (B2).
  */
-internal fun stageMotion(to: DayStage): StageMotion = when (to) {
+internal fun stageMotion(to: DayStage, gesture: Boolean = false): StageMotion = when (to) {
     is DayStage.Day -> StageMotion(
         enter = GridOpen.dayEnter,
         exit = GridOpen.mainExit,
         riseDp = GridOpen.RISE_DP,
         path = if (to.source == DaySource.SHEET) DayPath.SHEET else DayPath.OPEN,
     )
-    DayStage.Main -> StageMotion(enter = ArrowBack.mainEnter, exit = ArrowBack.dayExit, riseDp = 0f, path = DayPath.ARROW)
+    DayStage.Main -> if (gesture) {
+        StageMotion(
+            enter = null,
+            exit = GestureBack.dayExit,
+            riseDp = 0f,
+            path = DayPath.GESTURE,
+            recede = GestureBack.recede,
+            recedeScale = GestureBack.DAY_SCALE,
+        )
+    } else {
+        StageMotion(enter = ArrowBack.mainEnter, exit = ArrowBack.dayExit, riseDp = 0f, path = DayPath.ARROW)
+    }
 }
 
 /**
@@ -331,8 +501,10 @@ private const val MAIN_PAGE = "main"
  * The calendar page ([main]) and, over it, the open day ([day]), in one
  * window, each given its [DayFlights]. [host] goes to [to]; [onLanded] runs
  * once it settles on a day, and [onBack] when the system back closes it (as
- * the day's arrow does). The page is disposed while a day covers it: its
- * saveable state is kept, and its scroll state is the caller's.
+ * the day's arrow does): a back gesture first seeks the day toward the page
+ * under the finger and calls [onBack] only at its commit ([followBack]); a
+ * cancelled one never calls it. The page is disposed while a day covers it:
+ * its saveable state is kept, and its scroll state is the caller's.
  *
  * Rule for [main]: a write the page awaits (a save whose failure the page
  * says, or takes back) must live above this host, its state and the scope it
@@ -358,20 +530,54 @@ internal fun DayDestination(
 ) {
     val animate = animatorsEnabled()
     val landed by rememberUpdatedState(onLanded)
-    LaunchedEffect(host, to) { driveStage(host, to, animate) { landed(it) } }
+    val close by rememberUpdatedState(onBack)
+    val openDay by rememberUpdatedState(to as? DayStage.Day)
+    val follow by rememberUpdatedState(animate)
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(host, to) {
+        // A newer target ends a cancelled gesture's way back; a day opening (a reopen in the back's tail) ends the gesture.
+        host.stopReturning()
+        if (to is DayStage.Day) host.gestureDay = null
+        driveStage(host, to, animate) { landed(it) }
+        // The page has landed: the gesture's back is over.
+        if (to == DayStage.Main) host.gestureDay = null
+    }
     // The day's own back, composed before its content: anything the day composes later gets the back first.
-    BackHandler(enabled = to is DayStage.Day, onBack = onBack)
+    // An edge swipe seeks the day toward the page (abrir-dia §2); a back with no edge progress closes as the arrow (§3).
+    PredictiveBackHandler(enabled = to is DayStage.Day) { progress ->
+        host.stopReturning()
+        val back = openDay
+        if (back == null) {
+            progress.collect {}
+            return@PredictiveBackHandler
+        }
+        followBack(
+            seeker = host,
+            day = back,
+            progress = progress,
+            follow = follow,
+            stillOpen = { openDay?.key == back.key },
+            onCommit = { close() },
+            onCancel = { from -> host.returnToDay(scope, back, from) { landed(it) } },
+        )
+    }
     val transition = rememberTransition(host.state, label = "day")
     val saved = rememberSaveableStateHolder()
     val density = LocalDensity.current
     // Chosen once, as the move's target is set: the number's and the glyph's arc on the host's path.
     val bounds = remember(host) {
-        BoundsTransform { initial, target -> (stageMotion(host.targetState).path ?: DayPath.OPEN).numberFlight.spec(initial, target) }
+        BoundsTransform { initial, target ->
+            (stageMotion(host.targetState, host.gesture).path ?: DayPath.OPEN).numberFlight.spec(initial, target)
+        }
     }
-    val cellDay = cellFlightDay(target = to, current = dayOnScreen(host.currentState, host.targetState), sheetDay = sheetDay)
+    val cellDay = cellFlightDay(
+        target = backHeading(to, host.gestureDay),
+        current = dayOnScreen(host.currentState, host.targetState),
+        sheetDay = sheetDay,
+    )
     SharedTransitionLayout(modifier) {
         transition.AnimatedContent(
-            transitionSpec = { stageTransform(targetState, animate, density) },
+            transitionSpec = { stageTransform(targetState, host.gesture, animate, density) },
             contentKey = ::stageKey,
         ) { stage ->
             val shared = this@SharedTransitionLayout
@@ -383,7 +589,7 @@ internal fun DayDestination(
             ) {
                 when (stage) {
                     DayStage.Main -> saved.SaveableStateProvider(MAIN_PAGE) { main(flights) }
-                    is DayStage.Day -> day(stage, flights)
+                    is DayStage.Day -> Receding(recedes = animate && host.gesture) { day(stage, flights) }
                 }
             }
         }
@@ -391,17 +597,69 @@ internal fun DayDestination(
     }
 }
 
-/** [stageMotion] as the AnimatedContent's transform: the day always over the page; cuts with «Quitar animaciones». */
-private fun stageTransform(to: DayStage, animate: Boolean, density: Density): ContentTransform {
-    val motion = stageMotion(to).takeIf { animate }
+/**
+ * [stageMotion] as the AnimatedContent's transform: the day always over the
+ * page; on a back [gesture] the day also shrinks, pivot at its centre (B1);
+ * cuts with «Quitar animaciones».
+ */
+private fun stageTransform(to: DayStage, gesture: Boolean, animate: Boolean, density: Density): ContentTransform {
+    val motion = stageMotion(to, gesture).takeIf { animate }
     val rise = with(density) { (motion?.riseDp ?: 0f).dp.roundToPx() }
     val enter = motion?.enter?.let { timing ->
         val fade = fadeIn(timing.tween())
         if (rise == 0) fade else fade + slideInVertically(timing.tween()) { rise }
     } ?: EnterTransition.None
-    val exit = motion?.exit?.let { fadeOut(it.tween()) } ?: ExitTransition.None
+    val fade = motion?.exit?.let { fadeOut(it.tween()) } ?: ExitTransition.None
+    val exit = motion?.let { m -> m.recede?.let { fade + scaleOut(it.tween(), targetScale = m.recedeScale) } } ?: fade
     return ContentTransform(enter, exit, if (to is DayStage.Main) -1f else 1f, null)
 }
+
+/**
+ * The open day while a back gesture takes it home ([recedes]; abrir-dia B1,
+ * the neutral stand-in for the platform's back preview): its corners round to
+ * 28 dp on the recession's curve and a grey edge and a soft shadow come in
+ * over the first 5 %, all seeked with the rest; its scale and fade are the
+ * exit's. Otherwise the same box with nothing on it. Off the gesture each
+ * animation snaps, so the open's 400 ms and the arrow's 300 ms keep their
+ * length: a 750 ms tween standing still would still stretch the transition.
+ */
+@Composable
+private fun AnimatedVisibilityScope.Receding(recedes: Boolean, content: @Composable () -> Unit) {
+    val corner by transition.animateFloat(
+        transitionSpec = { recessionSpec(recedes && targetState == EnterExitState.PostExit, GestureBack.recede) },
+        label = "corner",
+    ) { if (recedes && it == EnterExitState.PostExit) GestureBack.CORNER_DP else 0f }
+    val edge by transition.animateFloat(
+        transitionSpec = { recessionSpec(recedes && targetState == EnterExitState.PostExit, GestureBack.edgeIn) },
+        label = "edge",
+    ) { if (recedes && it == EnterExitState.PostExit) 1f else 0f }
+    val shape = RoundedCornerShape(corner.dp)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (edge > 0f) Modifier.recedingEdge(shape) { edge } else Modifier)
+            .then(if (corner > 0f) Modifier.clip(shape) else Modifier),
+    ) {
+        content()
+    }
+}
+
+/** [timing] while the day recedes under a gesture ([receding]), else a snap that adds no length to the move. */
+private fun recessionSpec(receding: Boolean, timing: Timing): FiniteAnimationSpec<Float> =
+    if (receding) timing.tween() else snap()
+
+/** B1's soft shadow and grey edge around [shape], at [edge] of their strength (the preview's, anim.js:403). */
+private fun Modifier.recedingEdge(shape: Shape, edge: () -> Float): Modifier =
+    dropShadow(shape) {
+        radius = GestureBack.SHADOW_BLUR_DP.dp.toPx()
+        offset = Offset(0f, GestureBack.SHADOW_OFFSET_DP.dp.toPx())
+        color = GestureBack.SHADOW_COLOR
+        alpha = GestureBack.SHADOW_ALPHA * edge()
+    }.dropShadow(shape) {
+        spread = GestureBack.EDGE_DP.dp.toPx()
+        color = GestureBack.EDGE_GREY
+        alpha = GestureBack.EDGE_ALPHA * edge()
+    }
 
 /** A stage on its way out: hidden from TalkBack, and every touch on it is spent before it reaches anything. */
 private fun Modifier.leaving(leaving: Boolean): Modifier = if (!leaving) {

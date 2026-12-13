@@ -5,11 +5,14 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.keyframes
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import java.time.LocalDate
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.spring as springOf
 import androidx.compose.animation.core.tween as tweenOf
 
@@ -214,6 +217,24 @@ object GestureBack {
     const val EDGE_DP = 1.5f
 
     const val EDGE_IN_FRACTION = 0.05f
+
+    /** B1: the edge and the shadow come in over the first 5 % of τ (37.5 ms, a tween's whole 38), with no curve. */
+    val edgeIn = Timing((EDGE_IN_FRACTION * TOTAL_MS).roundToInt(), 0, LinearEasing)
+
+    /** B1's edge: the preview's ring outside the day, `0 0 0 1.5px rgba(128, 128, 128, 0.9)` (abrir-dia/assets/anim.js:403). */
+    val EDGE_GREY = Color(0xFF808080)
+
+    const val EDGE_ALPHA = 0.9f
+
+    /** B1's soft shadow: the preview's `0 10px 28px rgba(0, 0, 0, 0.14)`, in and out with the edge. */
+    val SHADOW_COLOR = Color.Black
+
+    const val SHADOW_ALPHA = 0.14f
+
+    const val SHADOW_OFFSET_DP = 10f
+
+    /** The shadow's blur radius, as CSS's and `DropShadowScope.radius` both mean it. */
+    const val SHADOW_BLUR_DP = 28f
 
     /** B3: the day fades out at τ 450 (the grid is behind it from the first frame, B4). */
     val dayExit = Timing(90, 450, AccelerateEasing)
