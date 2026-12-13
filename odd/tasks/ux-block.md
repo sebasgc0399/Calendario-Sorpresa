@@ -610,3 +610,29 @@ brackets. She can change any of them later.
     3. "Peg index" is read as the boundary crossed (`crossedPeg`).
     4. The reveal and the pairing are loaded but don't play anywhere yet. They are T9.
   - **Risk:** item 6 (audio timing; the phone checks). No unit verifier: it joins the UX block's feature-end verifier.
+- **L6** (2026-12-12) Two spec updates for the picker and «Tu cuenta».
+  - **Video Studio's picker update S18 T38** (selector-cumple/SPEC.md; engram `odd/ux-block/picker-storyboard`). It supersedes L3's two open points.
+    1. «Quitar» (A17, decided):
+       - it deletes the anniversary and closes the anniversary screen back to «Tu cuenta» with abrir-dia's arrow-return fade-through (out 90 ms ACC; in 210 ms DEC from R+90);
+       - VIRTUAL_KEY only, no CONFIRM, and no undo or confirmation;
+       - the empty grid after «Quitar» is gone.
+    2. The step caption (80 A):
+       - «¿En qué mes?» on the grid, «¿Qué día?» on the month page, empty on the result (A20);
+       - Roboto 14 sp, #6A5B5E, under the question line;
+       - a 150 ms crossfade at each step's trigger;
+       - a polite live region;
+       - it holds during a predictive back (A21).
+    3. Re-measured: P1's region starts at 233.4 dp; «Invitar» sits at 724.2–776.2 and 385.4–437.4 dp.
+    4. A18: the anniversary screen is titled «Aniversario».
+    5. A19: the «Agregar aniversario» row in «Tu cuenta».
+
+    Writer C was told mid-build: the caption is the component's, and so is «Quitar» calling removed(). The question line, the title and the close belong to the screens (T4b and T6).
+  - **«Asistente UX y UI», on where the date rows sit (U2.5/U2.6), verbatim:**
+
+    > "Decided: the date rows go at the top of the home list, under the «Tu cuenta y ajustes» heading and before «Avisos». There is no section heading, so no new text. In order:
+    > 1. «Tu cumpleaños», with the saved date as secondary text («7 de abril»).
+    > 2. One «Aniversario» row per saved anniversary, sorted by month and day, each with its date as secondary text.
+    > 3. «Agregar aniversario» (85 A), only while there are fewer than two.
+    > Each row opens its page in place, like the other AccountEntry pages. «Quitar» deletes the anniversary and returns to this list (Video Studio's A17, in selector-cumple/SPEC.md)."
+
+    This goes into T4b. According to the assistant, the UX block has no other open points.
