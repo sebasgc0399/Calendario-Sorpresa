@@ -50,6 +50,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -268,6 +269,14 @@ internal fun padWeekday(date: LocalDate): String = weekdayFormat.format(date).up
 internal fun waitingSentence(dayNumber: Int, calendarTitle: String): String =
     "El día $dayNumber de «${calendarTitle.ifBlank { "tu calendario" }}» ya se abrió y te está esperando."
 
+/**
+ * The scrim at rest, at the board's 52 %: the palette's [ink] on a light
+ * palette, black on a dark one, whose near-white ink would lighten the page
+ * (the app's rule, as the account's scrim keeps it).
+ */
+internal fun sheetScrim(isDark: Boolean, ink: Color): Color =
+    (if (isDark) Color.Black else ink).copy(alpha = SheetMotion.SCRIM_ALPHA)
+
 /** The sheet's title, also its pane's name for TalkBack. */
 private const val SHEET_TITLE = "¡Tienes una sorpresa!"
 
@@ -434,6 +443,7 @@ fun WaitingSurpriseSheet(
     BackHandler(enabled = mover.risen && !mover.leaving) { mover.leave(then = later) }
 
     val colors = MaterialTheme.colorScheme
+    val scrim = sheetScrim(LocalPalette.current.isDark, colors.onBackground)
     val statusBar = WindowInsets.statusBars.getTop(density).toFloat()
     Box(modifier.fillMaxSize()) {
         // The scrim: ink over the page, and over the status bar the page's window leaves to its frame.
@@ -446,10 +456,11 @@ fun WaitingSurpriseSheet(
                 )
                 .drawBehind {
                     drawRect(
-                        color = colors.onSurface,
+                        color = scrim,
                         topLeft = Offset(0f, -statusBar),
                         size = Size(size.width, size.height + statusBar),
-                        alpha = SheetMotion.SCRIM_ALPHA * mover.scrim.value,
+                        // The color holds the 52 %; the drawing's alpha multiplies it.
+                        alpha = mover.scrim.value,
                     )
                 },
         )

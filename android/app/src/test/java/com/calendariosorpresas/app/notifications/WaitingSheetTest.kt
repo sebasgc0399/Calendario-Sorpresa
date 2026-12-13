@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.notifications
 
+import androidx.compose.ui.graphics.Color
 import com.calendariosorpresas.app.calendar.CalendarDay
 import com.calendariosorpresas.app.calendar.dayId
 import com.calendariosorpresas.app.calendar.opensAt
@@ -32,6 +33,14 @@ class WaitingSheetTest {
         assertNull(waitingSheetDue(waiting, dismissed = false, ritualEnded = false, dayCovers = false))
         // A day over the page (a restored one, or opening and leaving): the sheet would draw over it.
         assertNull(waitingSheetDue(waiting, dismissed = false, ritualEnded = true, dayCovers = true))
+    }
+
+    @Test
+    fun `the scrim is the palette's ink on a light palette and black on a dark one, at the board's alpha`() {
+        val ink = Color(0xFF1A1A1A)
+        assertEquals(ink.copy(alpha = 0.52f), sheetScrim(isDark = false, ink = ink))
+        // On Negro, Verde, Gris or Rojo the ink is near white: it would lighten the page.
+        assertEquals(Color.Black.copy(alpha = 0.52f), sheetScrim(isDark = true, ink = Color(0xFFF2F0EC)))
     }
 
     @Test
