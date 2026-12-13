@@ -73,11 +73,20 @@
   <script>
     // The code is the path's last segment: 8 characters of Crockford's base32.
     const CODE = /^[0-9A-HJKMNP-TV-Z]{8}$/
-    const segment = decodeURIComponent(location.pathname.replace(/\/+$/, '').split('/').pop() || '')
+    // The app's App Link filter declares only this host, so the firebaseapp.com
+    // alias must hand the app a web.app link too.
+    const APP_LINK_HOST = 'calendario-sorpresa.web.app'
+    const raw = location.pathname.replace(/\/+$/, '').split('/').pop() || ''
+    let segment = ''
+    try {
+      segment = decodeURIComponent(raw)
+    } catch {
+      // A malformed percent-escape is a broken link, not a code.
+    }
     const code = segment.toUpperCase()
     if (CODE.test(code)) {
       document.getElementById('code').textContent = `${code.slice(0, 4)}·${code.slice(4)}`
-      const link = `${location.host}/i/${code}`
+      const link = `${APP_LINK_HOST}/i/${code}`
       document.getElementById('open').href =
         `intent://${link}#Intent;scheme=https;package=com.calendariosorpresas.app;` +
         `S.browser_fallback_url=${encodeURIComponent(`https://${link}`)};end`

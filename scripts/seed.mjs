@@ -107,8 +107,11 @@ async function pairTestAccounts(builderUid, recipientUid) {
         inviteCode: code,
       })
     } else {
+      // The old code's invite goes only while it still names this couple: an
+      // expired code may since have been reissued to someone else's couple.
       const oldCode = couple.inviteCode
-      if (oldCode && (await getDoc(doc(db, 'invites', oldCode))).exists()) {
+      const oldInvite = oldCode ? await getDoc(doc(db, 'invites', oldCode)) : null
+      if (oldInvite?.exists() && oldInvite.data().coupleId === TEST_COUPLE_ID) {
         batch.delete(doc(db, 'invites', oldCode))
       }
       batch.update(coupleRef, { inviteCode: code })
