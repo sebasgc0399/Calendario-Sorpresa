@@ -522,6 +522,12 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // album, it searches again, and a sheet put away comes back.
     val opening = shown[Role.RECIPIENT]
     val waiting = if (albumShown) null else rememberWaitingSurprise(opening)
+    // The found day open, from wherever (the grid, the sheet, a restore), is done with its
+    // sheet, as «Más tarde» leaves it: the day reopened from the grid shows no sheet (sorpresa
+    // SPEC). The open day's key decides; no seen mark is written here.
+    if (waiting != null && opensFoundDay(openKey, opening?.calendar?.id, waiting.found)) {
+        SideEffect { waiting.dismissed = true }
+    }
     // Its sheet, in this window: once the ritual is over (decision 1, variant A; `ended` is
     // true from the first frame when the ritual does not play) and while no day covers the page.
     val dayCovers = openDay != null || dayHost.coversPage
@@ -815,6 +821,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
  */
 internal fun pageCovered(album: Boolean, day: Boolean, sheet: Boolean, windowFocused: Boolean): Boolean =
     album || day || sheet || !windowFocused
+
+/**
+ * Whether the [open] day is the waiting sheet's [found] day, the recipient's
+ * on its calendar ([sheetCalendarId]): open, it is done with the sheet.
+ */
+internal fun opensFoundDay(open: OpenDayKey?, sheetCalendarId: String?, found: WaitingSurprise?): Boolean =
+    open != null && found != null && sheetCalendarId != null &&
+        open == OpenDayKey(sheetCalendarId, found.day.id, isBuilder = false)
 
 /**
  * The type the waiting sheet's pad showed for the day it opens, for that

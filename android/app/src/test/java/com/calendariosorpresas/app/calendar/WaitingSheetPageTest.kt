@@ -31,6 +31,20 @@ class WaitingSheetPageTest {
     )
 
     @Test
+    fun `the found day open, from anywhere, puts the sheet away, and no other day does`() {
+        // The grid, the sheet or a restore: the open day's key is the source of truth.
+        val key = OpenDayKey("cal", dayId(9), isBuilder = false)
+        assertTrue(opensFoundDay(key, sheetCalendarId = "cal", found = waiting))
+        // No day open, another day, the builder's day, another calendar, or nothing found.
+        assertFalse(opensFoundDay(null, sheetCalendarId = "cal", found = waiting))
+        assertFalse(opensFoundDay(key.copy(dayId = dayId(8)), sheetCalendarId = "cal", found = waiting))
+        assertFalse(opensFoundDay(key.copy(isBuilder = true), sheetCalendarId = "cal", found = waiting))
+        assertFalse(opensFoundDay(key, sheetCalendarId = "other", found = waiting))
+        assertFalse(opensFoundDay(key, sheetCalendarId = null, found = waiting))
+        assertFalse(opensFoundDay(key, sheetCalendarId = "cal", found = null))
+    }
+
+    @Test
     fun `a day opened from the sheet knows its type from the sheet, before its own read`() {
         val key = OpenDayKey("cal", dayId(9), isBuilder = false)
         assertEquals(SurpriseType.AUDIO, sheetDayType(key, sheetCalendarId = "cal", found = waiting))
