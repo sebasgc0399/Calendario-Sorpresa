@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- «Grabar audio»'s leading mark: a filled dot. No palette color: the button tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="18"
+    android:viewportHeight="18">
+    <path
+        android:pathData="M9 3.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0 -11z"
+        android:fillColor="@android:color/black" />
+</vector>

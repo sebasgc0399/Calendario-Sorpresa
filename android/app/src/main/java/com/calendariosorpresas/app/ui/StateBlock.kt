@@ -94,7 +94,8 @@ private val SheetGlyph: ImageVector by lazy {
  * it is given (give it the free space, `Modifier.weight(1f)` in a column):
  * its 24 dp mark, the [message] in body, then [action] as a compact
  * Secondary when there is an [onAction]. While loading, a caller's
- * [skeleton] takes the whole place instead.
+ * [skeleton] takes the whole place instead. It adds no side margin of its
+ * own: every caller's page already keeps [Spacing.Side].
  */
 @Composable
 internal fun StateBlock(
@@ -112,9 +113,7 @@ internal fun StateBlock(
     Column(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = Spacing.Side),
+        modifier = modifier.fillMaxSize(),
     ) {
         StateMark(stateGlyph(kind))
         Text(

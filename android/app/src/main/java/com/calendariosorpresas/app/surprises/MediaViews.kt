@@ -542,6 +542,7 @@ private fun AudioRecorderPanel(enabled: Boolean, onRecorded: (Uri) -> Unit) {
             SecondaryButton(
                 text = "Grabar audio",
                 enabled = enabled,
+                icon = R.drawable.media_record,
                 onClick = {
                     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                         PackageManager.PERMISSION_GRANTED
@@ -594,7 +595,13 @@ private fun RecordingPanel(elapsed: Duration, onStop: () -> Unit) {
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
-        SecondaryButton(text = "Detener", onClick = onStop, compact = true, modifier = Modifier.padding(top = 10.dp))
+        SecondaryButton(
+            text = "Detener",
+            onClick = onStop,
+            compact = true,
+            icon = R.drawable.media_stop,
+            modifier = Modifier.padding(top = 10.dp),
+        )
     }
 }
 
