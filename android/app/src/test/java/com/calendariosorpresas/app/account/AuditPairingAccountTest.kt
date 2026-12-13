@@ -87,4 +87,28 @@ class AuditPairingAccountTest {
         question.dialogGone()
         assertEquals(0, removed)
     }
+
+    @Test
+    fun `a removal confirmed before the page leaves still goes, once, without the page's own close`() {
+        val question = RemoveQuestion()
+        var closed = 0
+        question.ask { closed++ }
+        question.confirm()
+        // The page leaves inside the dialog's fade: the date must still go, but the page is already closing.
+        assertTrue(question.pageLeft())
+        question.dialogGone()
+        assertEquals(0, closed)
+        assertFalse(question.pageLeft())
+    }
+
+    @Test
+    fun `a page that leaves with the question unanswered or cancelled removes nothing`() {
+        val asked = RemoveQuestion()
+        asked.ask {}
+        assertFalse(asked.pageLeft())
+        val cancelled = RemoveQuestion()
+        cancelled.ask {}
+        cancelled.cancel()
+        assertFalse(cancelled.pageLeft())
+    }
 }

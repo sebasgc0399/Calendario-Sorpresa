@@ -174,6 +174,11 @@ internal fun AnniversaryPage(opened: MonthDay?, ledger: Ledger, saves: DateSaves
     val question = remember { RemoveQuestion() }
     val scope = rememberCoroutineScope()
     val animate = remember { animatorsEnabled() }
+    // A «Quitar» already confirmed still removes the date when the page leaves inside the dialog's fade.
+    val latestShown by rememberUpdatedState(shown)
+    DisposableEffect(question) {
+        onDispose { if (question.pageLeft()) saves.removeAnniversary(latest, parsePickerDate(latestShown)) }
+    }
     if (question.asking) {
         RemoveAnniversaryDialog(question, onGone = {
             // The dialog's own exit fade plays over the page, which stays still; only then does the date go.
@@ -253,6 +258,18 @@ internal class RemoveQuestion {
         pending = null
         confirmed = false
         remove?.invoke()
+    }
+
+    /**
+     * The page left while a confirmed removal still waited out the dialog's
+     * fade: true when the date must still go (the caller removes it without
+     * closing the page, which is already leaving); nothing then runs again.
+     */
+    fun pageLeft(): Boolean {
+        val removes = confirmed && pending != null
+        pending = null
+        confirmed = false
+        return removes
     }
 }
 

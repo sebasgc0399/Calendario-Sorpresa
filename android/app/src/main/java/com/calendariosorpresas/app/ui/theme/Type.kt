@@ -97,8 +97,14 @@ object AppType {
  * countdown's 84 on the calendar's sheet, and every other drawing sizes it
  * itself (the login's and the pairing's numbers, the day's header, the
  * palette's mini pages).
+ *
+ * Built on first use, not with this file's other values: [AppType] reads the
+ * fonts above as it starts, so a file that built this while [AppType] was
+ * still starting (whichever is touched first) would get its styles as null.
  */
-val AlmanacTypography = Typography(
+val AlmanacTypography: Typography by lazy { almanacTypography() }
+
+private fun almanacTypography() = Typography(
     // The countdown's number; the other drawings set their own size on it.
     displayLarge = alfa(84, 84 * 0.92f),
     displayMedium = AppType.display,
