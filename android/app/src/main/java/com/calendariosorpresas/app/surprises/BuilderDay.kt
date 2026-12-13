@@ -135,7 +135,8 @@ private enum class SaveStatus { Idle, Saving, Saved, Failed }
  * touch-down; the surprise, the empty mark and the seen mark read together).
  * Once the builder changes the day here, the read no longer replaces what
  * they see, and a day that can still change is read afresh next time
- * ([builderKeepsRead]).
+ * ([builderKeepsRead]). The read's wait is the [contentSlot]'s
+ * ([DayContentSlot]): its skeleton, and its error row with «Reintentar».
  */
 @Composable
 internal fun BuilderDay(
@@ -145,6 +146,7 @@ internal fun BuilderDay(
     unlockAt: Instant,
     isSpecialDay: Boolean,
     header: DayHeaderSlot,
+    contentSlot: DaySlot = DaySlot(),
     onHeader: (BuilderHeader) -> Unit,
 ) {
     val key = DayReadKey(calendarId, dayId, isBuilder = true)
@@ -184,20 +186,33 @@ internal fun BuilderDay(
         onHeader(BuilderHeader(type, fillable = true))
     }
 
-    when (val current = state) {
-        BuilderState.Loading -> Text("Abriendo…")
-        BuilderState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
-        is BuilderState.EmptyForGood -> EmptyDay(
-            unlockAt = unlockAt,
-            mark = current.mark,
-            headline = "Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.",
-            isBuilder = true,
-        )
-        BuilderState.Empty, is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            when {
-                current is BuilderState.Typed -> TypedDay(calendarId, dayId, unlockAt, current) { changed = it }
-                isSpecialDay -> TypePicker(dayNumber, save, onTyped)
-                else -> Roulette(save, header, onFilled = onFilled, onLanded = onTyped)
+    val phase = when (state) {
+        BuilderState.Loading -> SlotPhase.WAITING
+        // A read the rules refused is a failure too, which «Reintentar» reads again.
+        BuilderState.Error -> SlotPhase.FAILED
+        else -> SlotPhase.READY
+    }
+    DayContentSlot(
+        phase = phase,
+        slot = contentSlot,
+        error = "No se pudo abrir el día. Inténtalo de nuevo.",
+        onRetry = read::restart,
+    ) {
+        when (val current = state) {
+            // The slot shows its skeleton or its error row.
+            BuilderState.Loading, BuilderState.Error -> Unit
+            is BuilderState.EmptyForGood -> EmptyDay(
+                unlockAt = unlockAt,
+                mark = current.mark,
+                headline = "Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.",
+                isBuilder = true,
+            )
+            BuilderState.Empty, is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                when {
+                    current is BuilderState.Typed -> TypedDay(calendarId, dayId, unlockAt, current) { changed = it }
+                    isSpecialDay -> TypePicker(dayNumber, save, onTyped)
+                    else -> Roulette(save, header, onFilled = onFilled, onLanded = onTyped)
+                }
             }
         }
     }

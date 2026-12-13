@@ -159,7 +159,7 @@ internal interface StageMover {
 
 /**
  * Moves [mover] to [to] ([dayMove]) and, once it is there, tells [landed]
- * when [to] is a day (abrir-dia O6, the first open's `CONFIRM`). The host
+ * when [to] is a day (abrir-dia O6; with its content in, W6's `CONFIRM`). The host
  * runs it in an effect keyed on [to], so a newer target cancels a move still
  * running: a back during the open's flight, or a reopen during the back's
  * tail. An overtaken move never lands (the album's overtaken leave, L31).
@@ -549,9 +549,10 @@ internal fun stageMotion(to: DayStage, gesture: Boolean = false): StageMotion = 
 }
 
 /**
- * Whether [day]'s landing gives `CONFIRM` (abrir-dia O6): only for «El que
- * abro», the first time [person] opens it ([OpenedDays.markOpened], written
- * here, at the landing). The builder's day keeps the roulette's haptics.
+ * Whether [day]'s content in gives `CONFIRM` (abrir-dia W6: landed, and its
+ * content fully in): only for «El que abro», the first time [person] opens it
+ * ([OpenedDays.markOpened], written here, then). The builder's day keeps the
+ * roulette's haptics.
  */
 internal fun landingConfirms(day: DayStage.Day, date: LocalDate, person: String, opened: OpenedDays): Boolean =
     !day.key.isBuilder && opened.markOpened(person, day.key.calendarId, date)

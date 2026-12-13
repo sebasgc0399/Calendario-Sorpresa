@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.surprises.DayContent
+import com.calendariosorpresas.app.surprises.DayContentSlot
 import com.calendariosorpresas.app.surprises.DayConversation
 import com.calendariosorpresas.app.surprises.DayOpen
 import com.calendariosorpresas.app.surprises.DayReadCache
@@ -19,6 +20,7 @@ import com.calendariosorpresas.app.surprises.Surprise
 import com.calendariosorpresas.app.surprises.SurpriseContent
 import com.calendariosorpresas.app.surprises.SurpriseResult
 import com.calendariosorpresas.app.surprises.SurpriseType
+import com.calendariosorpresas.app.surprises.slotPhaseOf
 
 internal sealed interface AlbumDayState {
     data object Loading : AlbumDayState
@@ -57,31 +59,38 @@ internal fun AlbumDay(calendarId: String, day: CalendarDay, isBuilder: Boolean, 
     }
     val key = DayReadKey(calendarId, day.id, isBuilder)
     val read = remember(key) { DayReadCache.reads.open(key) }
-    val state = when (val readState = read.state) {
+    val readState = read.state
+    val state = when (readState) {
         DayReadState.Waiting -> AlbumDayState.Loading
         DayReadState.Failed -> AlbumDayState.Error
         is DayReadState.Ready -> albumDayState(readState.value)
     }
-    when (val current = state) {
-        AlbumDayState.Loading -> Text("Abriendo…")
-        AlbumDayState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
-        is AlbumDayState.Loaded -> when (val result = current.surprise) {
-            is SurpriseResult.Ready -> if (result.surprise.isFilled) {
-                FilledDay(calendarId, day, result.surprise, isBuilder)
-            } else {
-                Text("Se sorteó, pero quedó sin llenar.")
-            }
-            // The builder reads every day; nothing stored means nothing was built. No X is
-            // named: without emptyAt the midnight job did not charge this day.
-            SurpriseResult.Empty -> Text("Este día quedó vacío.")
-            // The rules deny the recipient a day with nothing stored, and a debtor a day never opened.
-            SurpriseResult.Locked -> Text(
-                if (!isBuilder && owesDebt && current.open == null) {
-                    "Bloqueado por la deuda: se abre cuando tu pareja toque «Ya me pagó»."
+    // The day's skeleton and its error row (abrir-dia §4); the album's day has no open to confirm.
+    DayContentSlot(
+        phase = slotPhaseOf(readState),
+        error = "No se pudo abrir el día. Inténtalo de nuevo.",
+        onRetry = read::restart,
+    ) {
+        when (val current = state) {
+            AlbumDayState.Loading, AlbumDayState.Error -> Unit
+            is AlbumDayState.Loaded -> when (val result = current.surprise) {
+                is SurpriseResult.Ready -> if (result.surprise.isFilled) {
+                    FilledDay(calendarId, day, result.surprise, isBuilder)
                 } else {
-                    "Este día quedó vacío."
-                },
-            )
+                    Text("Se sorteó, pero quedó sin llenar.")
+                }
+                // The builder reads every day; nothing stored means nothing was built. No X is
+                // named: without emptyAt the midnight job did not charge this day.
+                SurpriseResult.Empty -> Text("Este día quedó vacío.")
+                // The rules deny the recipient a day with nothing stored, and a debtor a day never opened.
+                SurpriseResult.Locked -> Text(
+                    if (!isBuilder && owesDebt && current.open == null) {
+                        "Bloqueado por la deuda: se abre cuando tu pareja toque «Ya me pagó»."
+                    } else {
+                        "Este día quedó vacío."
+                    },
+                )
+            }
         }
     }
 }

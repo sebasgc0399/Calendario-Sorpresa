@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -94,8 +92,9 @@ private fun recipientStateOf(read: DayReadState<DayContent>): RecipientState = w
  * writes the "seen" mark; the day's conversation shows at once, and only a
  * message waits for the mark ([SeenGate]), which the rules need to take it.
  * [onType] hears the opened surprise's type, for the day's header. With
- * nothing to show, the day reads as one of board Abrir-Estados' states; a
- * failed read offers «Reintentar».
+ * nothing to show, the day reads as one of board Abrir-Estados' states. The
+ * read's wait is the [contentSlot]'s ([DayContentSlot]): its skeleton, and
+ * its error row with «Reintentar».
  */
 @Composable
 internal fun RecipientDay(
@@ -103,11 +102,13 @@ internal fun RecipientDay(
     dayId: String,
     unlockAt: Instant,
     isSpecialDay: Boolean = false,
+    contentSlot: DaySlot = DaySlot(),
     onType: (SurpriseType) -> Unit = {},
 ) {
     val key = DayReadKey(calendarId, dayId, isBuilder = false)
     val read = remember(key) { DayReadCache.reads.open(key) }
-    val state = recipientStateOf(read.state)
+    val readState = read.state
+    val state = recipientStateOf(readState)
     val seen = remember(key) { SeenGate { markSeen(calendarId, dayId) } }
     val ready = state is RecipientState.Ready
     LaunchedEffect(seen, ready) {
@@ -123,11 +124,28 @@ internal fun RecipientDay(
     val currentOnType by rememberUpdatedState(onType)
     LaunchedEffect(openedType) { openedType?.let(currentOnType) }
 
+    DayContentSlot(
+        phase = slotPhaseOf(readState),
+        slot = contentSlot,
+        error = "No se pudo abrir la sorpresa. Inténtalo de nuevo.",
+        onRetry = read::restart,
+    ) {
+        RecipientContent(calendarId, dayId, unlockAt, isSpecialDay, state, seen)
+    }
+}
+
+/** The recipient's day once read; while it waits or failed, the slot shows its skeleton or its error row. */
+@Composable
+private fun RecipientContent(
+    calendarId: String,
+    dayId: String,
+    unlockAt: Instant,
+    isSpecialDay: Boolean,
+    state: RecipientState,
+    seen: SeenGate,
+) {
     when (val current = state) {
-        RecipientState.Loading -> StateLine(StateTile.OPENING, "Abriendo…", muted = true)
-        RecipientState.Error -> StateLine(StateTile.FAILED, "No se pudo abrir la sorpresa. Inténtalo de nuevo.") {
-            TextButton(onClick = { read.restart() }) { Text("Reintentar", style = MaterialTheme.typography.labelLarge) }
-        }
+        RecipientState.Loading, RecipientState.Error -> Unit
         is RecipientState.Locked -> {
             val now = Instant.now()
             val mark = current.mark
@@ -173,9 +191,6 @@ internal fun closedDayText(unlockAt: Instant, now: Instant, isEmpty: Boolean): S
 
 /** The small tile beside each of the day's state lines (board Abrir-Estados). */
 internal enum class StateTile {
-    /** A sheet whose corner turns: «Abriendo…». */
-    OPENING,
-
     /** A dashed outline: the type is drawn, but the surprise is not filled yet. */
     PREPARING,
 
@@ -198,7 +213,7 @@ internal fun closedDayTile(unlockAt: Instant, now: Instant): StateTile =
 
 /** One state of the day (board Abrir-Estados): its [tile], its [text], and an [action] at the end. */
 @Composable
-private fun StateLine(tile: StateTile, text: String, muted: Boolean = false, action: @Composable () -> Unit = {}) {
+internal fun StateLine(tile: StateTile, text: String, muted: Boolean = false, action: @Composable () -> Unit = {}) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -215,16 +230,6 @@ private fun StateLine(tile: StateTile, text: String, muted: Boolean = false, act
     }
 }
 
-/** A sheet with its bottom-right corner turned up (board Abrir-Estados, «Abriendo…»). */
-private val TurnedCorner: Shape = GenericShape { size, _ ->
-    moveTo(0f, 0f)
-    lineTo(size.width, 0f)
-    lineTo(size.width, size.height * 0.62f)
-    lineTo(size.width * 0.62f, size.height)
-    lineTo(0f, size.height)
-    close()
-}
-
 /** The 38 × 44 dp tile of a state line, hidden from TalkBack: the line's text says it all. */
 @Composable
 private fun StateTileMark(tile: StateTile) {
@@ -237,16 +242,6 @@ private fun StateTileMark(tile: StateTile) {
     fun Modifier.sheet(shape: Shape) = shadow(2.dp, shape, clip = false, ambientColor = tones.shadow, spotColor = tones.shadow)
         .background(paper, shape)
     when (tile) {
-        StateTile.OPENING -> Canvas(tileModifier.sheet(TurnedCorner)) {
-            // The turned corner's back, a page's tone.
-            val fold = Path().apply {
-                moveTo(size.width, size.height - 17.dp.toPx())
-                lineTo(size.width - 15.dp.toPx(), size.height)
-                lineTo(size.width - 15.dp.toPx(), size.height - 17.dp.toPx())
-                close()
-            }
-            drawPath(fold, tones.pageNear)
-        }
         StateTile.PREPARING -> Canvas(tileModifier) {
             val width = 1.5.dp.toPx()
             drawRect(paper.copy(alpha = 0.6f))
@@ -465,6 +460,9 @@ internal fun SurpriseContent(
     }
 }
 
+/** A message's body line (board Abrir-Mensaje), which its skeleton's rule lines keep too. */
+internal val MessageBodyLineHeight = 27.2.sp
+
 /** A message (board Abrir-Mensaje): its title in Alfa Slab One, 24 sp, and its body in Roboto, 17 sp. */
 @Composable
 private fun MessageContent(surprise: Surprise) {
@@ -478,7 +476,7 @@ private fun MessageContent(surprise: Surprise) {
         if (surprise.body.isNotBlank()) {
             Text(
                 text = surprise.body,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.2.sp),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = MessageBodyLineHeight),
             )
         }
     }

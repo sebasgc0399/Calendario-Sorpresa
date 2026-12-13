@@ -77,6 +77,11 @@ import java.time.LocalDate
  * box, [topBarModifier] on the top bar, [headerModifier] on the whole header
  * and [contentModifier] on everything under the header: the slots for the
  * flights and for the entrance of the parts that do not fly (sorpresa H5).
+ *
+ * Only the block under the type label waits for the day's read
+ * ([DayContentSlot], abrir-dia §4), on the clock of the [opening] the day came
+ * by, with the skeleton of the [knownType]. [onContentIn] hears that block's
+ * content fully in (W6), and [onContentOut] that it left.
  */
 @Composable
 internal fun DayScreen(
@@ -98,8 +103,12 @@ internal fun DayScreen(
     topBarModifier: Modifier = Modifier,
     headerModifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
+    opening: DayOpening = DayOpening.GRID,
+    onContentIn: () -> Unit = {},
+    onContentOut: () -> Unit = {},
 ) {
     val slot = remember(calendarId, dayId) { DayHeaderSlot() }
+    val contentSlot = DaySlot(opening, daySkeletonShape(knownType), onContentIn, onContentOut)
     var builderRead by remember(calendarId, dayId) { mutableStateOf<BuilderHeader?>(null) }
     var openedType by remember(calendarId, dayId) { mutableStateOf<SurpriseType?>(null) }
     val line = dayTypeLine(isBuilder, knownType, builderRead, openedType)
@@ -140,9 +149,11 @@ internal fun DayScreen(
                     // Body text as the dialog had it, and as the boards' state lines are (14 sp).
                     ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
                         if (isBuilder) {
-                            BuilderDay(calendarId, dayId, dayNumber, unlockAt, isSpecialDay, header = slot) { builderRead = it }
+                            BuilderDay(calendarId, dayId, dayNumber, unlockAt, isSpecialDay, header = slot, contentSlot = contentSlot) {
+                                builderRead = it
+                            }
                         } else {
-                            RecipientDay(calendarId, dayId, unlockAt, isSpecialDay) { openedType = it }
+                            RecipientDay(calendarId, dayId, unlockAt, isSpecialDay, contentSlot = contentSlot) { openedType = it }
                         }
                     }
                 }
