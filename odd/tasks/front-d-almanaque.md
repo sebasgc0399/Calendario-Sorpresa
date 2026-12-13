@@ -738,3 +738,16 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - Assess: `--base-ref ff03541 --committed-only --escalate-item 4` → high, review_due. RDD is off globally, so the independent verifier stands in (brief `scratchpad/d2-verify-brief.md`).
   - Risk: items 3, 4 and 6.
   - The writer's phone checklist (13 items) joins the owed phone checks.
+- **L114** (2026-12-12) The judge on A1 (L85), a tap on another day's cell during the back (brief `scratchpad/a1-judge-brief.md`). **Ruling: (c), defer the open until the back lands.** Confidence medium-high.
+  - **The window:** from the back's move to the page until the page is at rest (`currentState == Main && targetState == Main`). For the arrow it starts at the lift; for a swipe, at the commit. With «Quitar animaciones» the back cuts, so there is no window.
+  - **A tap on another day B that opens:** the press runs as at rest (veil, 0.95, `VIRTUAL_KEY`, then `VIRTUAL_KEY_RELEASE` and the spring). `openDayKey` is not set at the lift. B is queued and opens from its cell (`DaySource.GRID`) when the back lands, with O3–O6 counted from that moment.
+  - **A tap on the day going home (A):** unchanged. It reopens at once (the verified "reopen in the back's tail", L81) and clears the queue.
+  - **The queue:** one slot, and the latest tap replaces it. Cleared by a cancelled tap (O1c), a locked or blocked tap (whose notice still shows at once), a role or calendar change, or any back.
+  - **The worst-case wait:** 300 ms after the arrow, and (1 − p) × 750 ms after a swipe.
+  - **Why not (b):** it breaks B2 and "The landing" (SPEC :192, :231-279), because the flying number's key moves to B (`DayDestination.kt:398-404`).
+  - **Why not (a):** it removes the verified reopen in the tail (`takesTouches` :141-147) and leaves the grid dead with no feedback.
+  - **The tests:** the pure rules `cellTap(current, target, tapped)` (`AFTER_LANDING` / `OPEN_NOW`) and `releasedOpen(queued, current, target)`, plus one `StageSeeker` test showing that B's move starts after `driveStage(…, Main)` returns.
+  - **For the user:**
+    - Phone check: another day just after the arrow, and after a short swipe. If the swipe's wait (up to about 700 ms) feels laggy, the fallback is to finish A's tail faster on a queued tap, which is new motion and the user's call.
+    - The rule is not in the abrir-dia SPEC. It is an app-side decision for the author (Video Studio).
+  - **Next:** build it inline after D2's verifier, together with the polish list (L84).
