@@ -289,9 +289,14 @@ class MonthRuleTest {
     }
 
     @Test
-    fun `a calendar under another id does not stand for its month`() {
+    fun `a builder's calendar under another id still stands for its month`() {
+        // S3: the existence check is builder + month. The rules deny a get on a
+        // calendar that does not exist yet, so the server's list decides alone.
         val oldScheme = built("christmas-2026-dev", Occasion.CHRISTMAS, LocalDate.of(2026, 12, 24))
-        assertEquals("2026-12-dev", plansToCreate("dev", couple, listOf(oldScheme), today).first().first)
+        assertEquals(
+            listOf("2027-02-dev", "2027-04-dev", "2027-07-dev"),
+            plansToCreate("dev", couple, listOf(oldScheme), today).map { it.first },
+        )
     }
 
     @Test

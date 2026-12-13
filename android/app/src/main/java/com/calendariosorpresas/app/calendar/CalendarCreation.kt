@@ -6,7 +6,6 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
-import com.google.firebase.firestore.Source
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -19,8 +18,9 @@ import java.time.ZoneId
 /**
  * The calendars [uid] builds for their partner in [couple] (see
  * [plannedCalendars]), each under its id ([calendarId]), from the couple's
- * stored birthdays and anniversaries, less those [building] already holds by
- * that id: one calendar per builder per month, whatever its occasion. Empty
+ * stored birthdays and anniversaries, less the months [building] already
+ * holds a calendar for, under any id: one calendar per builder per month,
+ * whatever its occasion (S3: the existence check is builder + month). Empty
  * while the couple has no partner.
  */
 internal fun plansToCreate(
@@ -36,16 +36,18 @@ internal fun plansToCreate(
         anniversaries = couple.dates.anniversaries,
         today = today,
     )
+        .filter { plan -> building.none { it.month() == YearMonth.from(plan.date) } }
         .map { plan -> calendarId(YearMonth.from(plan.date), uid) to plan }
-        .filter { (id, _) -> building.none { it.id == id } }
 }
 
 /**
  * Creates the calendars [uid] builds for their partner in [couple] that do not
  * exist yet ([plansToCreate]), each with all its day documents, and returns
- * them. A planned calendar not in [building] is read by its id from the server
- * first, and left alone when it exists: a calendar keeps its target date when a
- * birthday or an anniversary changes later (U2.5, U2.6).
+ * them. [building] must be the server's complete list of the calendars [uid]
+ * builds: it alone decides which months exist, because the rules deny a get on
+ * a calendar that does not exist yet (its read rule needs the stored
+ * memberUids). A calendar keeps its target date when a birthday or an
+ * anniversary changes later (U2.5, U2.6).
  *
  * A new calendar takes [zone], the builder's zone at creation; its target date
  * and each day's `unlockAt` are local midnights there. The rules accept it only
@@ -71,7 +73,7 @@ suspend fun createMissingCalendars(
     var failure: FirebaseFirestoreException? = null
     for ((id, plan) in plans) {
         try {
-            if (!calendarExists(id)) created += createCalendar(id, uid, partnerUid, couple.id, plan, zone)
+            created += createCalendar(id, uid, partnerUid, couple.id, plan, zone)
         } catch (e: FirebaseFirestoreException) {
             val first = failure
             if (first == null) failure = e else first.addSuppressed(e)
@@ -80,10 +82,6 @@ suspend fun createMissingCalendars(
     failure?.let { throw it }
     return created
 }
-
-/** Whether `calendars/[id]` exists, from the server: offline, it throws rather than guess. */
-private suspend fun calendarExists(id: String): Boolean =
-    FirebaseFirestore.getInstance().collection("calendars").document(id).get(Source.SERVER).await().exists()
 
 private suspend fun createCalendar(
     id: String,
