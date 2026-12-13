@@ -1,0 +1,587 @@
+# UX block: the app side (U1–U4)
+
+Objective: the app side of the approved UX block (U1–U4), built against the contract on `feat/ux-contract`.
+Branch: `feat/ux-app`, from front D's tip c09347c.
+Delivery: work-unit commits on the branch; the parent of front D's session merges; deploy is together with the contract. Test runner: JVM JUnit 4 through the Gradle lock wrapper `C:/Users/fuelc/AppData/Local/Temp/claude/s/414259280602/scratchpad/gw-locked.sh <worktree> <log> <args>`.
+
+## Specs
+
+Every fenced block is copied character for character from the source named above it. Text outside the fences is a pointer or an "(assembler's note)", never a requirement. Engram blocks stop before the observation's own trailer (`**Where**`, session and project lines).
+
+### Common to U1–U3
+
+Source: engram 7746 (topic `odd/ux-block/spec`), the text between "VERBATIM:" and the U1 section.
+
+```text
+Asistente UX y UI → approved UX spec for you to build after front D. A copy goes to «Quick-replies en pantalla de conversación».
+
+Approval: the user, 2026-12-12: «Sí, apruebo las propuestas con tus dos ajustes» (via the parent). The approved items are proposals 1, 2 and 4, with these adjustments:
+- No data backfill: the user wipes all Storage and DB data before real use.
+- No web install page: the app is sideloaded.
+Proposal 3 (sounds) is still waiting for the user. The source observations are in engram #7497, and the proposals in #7717.
+All code facts come from worktree D:/Project/calendario-sorpresas-c (feat/almanaque), mapped read-only. Paths below are relative to android/app/src/main/java/com/calendariosorpresas/app/.
+On-screen texts stay as placeholders until the partner answers questions 75–84. Each placeholder names its question.
+Motion is owned by «Video Studio» (session b8ad12f5). It is updating d:/Project/hyperframes-lab/video-studio/projects/calendario-sorpresas/storyboards/almanaque/abrir-dia/SPEC.md and may storyboard the picker.
+Measure and test on the user's SM-S918B over adb, never on the emulator. The 2.5 s figure is from the emulator.
+
+Suggested order: U1 depends on nothing. U2 comes before U3, because U3's screens P1 and P4 use U2's picker.
+```
+
+Source: engram 7746, its closing section.
+
+```text
+━━ PENDING ━━
+- Proposal 3 (sounds) waits for the user's OK. Its spec is in my second message to the parent and in engram #7717. If approved, the build adds one SoundPool, five OGG files from Video Studio and a switch in «Avisos en este celular» (question 77).
+- Questions 75–84 are with the user for the partner.
+```
+
+(assembler's note) Both PENDING items are resolved: the sounds were approved (S6, engram 7749) and questions 75–84 were answered (S7, engram 7754). The texts in S7 replace every placeholder that names a question.
+
+### S1. U1: opening a day
+
+Source: engram 7746, the U1 section.
+
+```text
+━━ U1. OPENING A DAY: faster, with a skeleton (Risk: none) ━━
+Today:
+- RecipientDay.kt:90-115 reads fetchSurprise, then readEmptyMark when needed, then markSeen, one after another, and the conversation waits for markSeen (:144-152).
+- BuilderDay.kt:110-131 makes 3 sequential reads.
+- The waiting sheet reads the whole surprise (notifications/WaitingSurprise.kt:131-143), but SurpriseDialog.kt:81-98 doesn't hand it to DayScreen, so the day reads it again.
+- A static «Abriendo…» shows at RecipientDay.kt:121, BuilderDay.kt:158 and calendar/AlbumDay.kt:62.
+
+Requirements:
+- U1.1 Hand the surprise the waiting sheet already read to DayScreen: no new read on that path.
+- U1.2 Start the day's read at touch-down on the day cell (O1), not when navigation starts. A cancelled press discards the result.
+- U1.3 Revisits show the cached surprise first, then refresh from the server.
+- U1.4 BuilderDay runs its three reads in parallel.
+- U1.5 The conversation stops waiting on markSeen, unless the message rules need the opens document. Check firestore.rules: if they do, keep the order (the content already shows first).
+- U1.6 The open motion never stretches:
+  - the number flight is 400 ms;
+  - the header, the 80 dp number, the date line and the type label enter at R+100 over 300 ms (R = the lift);
+  - only the content block waits.
+- U1.7 The skeleton rides the entrance:
+  - Data ready by R+100: no skeleton.
+  - Data ready between R+100 and R+400: the skeleton enters with the day, and the content crossfades over it in 200 ms, even mid-entrance. No minimum display time.
+  - Data later: the skeleton rests, and starts breathing (alpha 0.55↔0.85 over 1.2 s) at R+1400.
+- U1.8 The skeleton's shapes fill exactly the final content's box, so nothing shifts:
+  - message: rule lines at the text's line height (100/100/62 %), #6A5B5E at 28 %;
+  - photos: frames at the board's size;
+  - video and audio: the existing CassettePlaceholder (Cassette.kt:457);
+  - challenge and voucher: their card outline.
+- U1.9 At R+8000, crossfade (200 ms) to the existing row «No se pudo abrir la sorpresa. Inténtalo de nuevo.» with «Reintentar». «Reintentar» brings the skeleton back and restarts the read and the timers. A fast failure shows at max(R+400, the failure).
+- U1.10 On a first open, CONFIRM fires at max(R+400, t_ready+200), never over the skeleton. (The B5 reveal note joins it there if proposal 3 is approved.)
+- U1.11 TalkBack: the skeleton's semantics read «Abriendo…» as a polite live region. No visible «Abriendo…» remains.
+- U1.12 «Quitar animaciones»: every change is a cut and the skeleton is static. The timeout and «Reintentar» are unchanged.
+- Checks: time from lift to content on the SM-S918B before and after, for a first open, a revisit and opening from the waiting sheet.
+- Optional, not in scope unless photo decoding turns out to dominate: an image cache. That would be item 5, so ask first.
+```
+
+(conflict: the later one wins: abrir-dia SPEC §4) U1.2 says "A cancelled press discards the result." The abrir-dia SPEC's §4 (S17, written after 7746, per front D's L110), line 355, says: "A cancelled tap (O1c) does not cancel it; its result is kept for the next open."
+
+Motion: build U1.6–U1.12 from `D:/Project/hyperframes-lab/video-studio/projects/calendario-sorpresas/storyboards/almanaque/abrir-dia/SPEC.md`, §4 "Waiting for the content: the read, the skeleton and the reveal" (W0–W6, the skeleton's shapes, TalkBack, the sheet's path, «Quitar animaciones»), and "Finger and time", "A tap on another day while the back lands" (:426-438). The sheet's path: `D:/Project/hyperframes-lab/video-studio/projects/calendario-sorpresas/storyboards/almanaque/sorpresa/SPEC.md`, H6 and the note "The day reuses the sheet's read" (§2).
+
+Source: engram 7762, clarification 1.
+
+```text
+1. U1.7, the skeleton's breath, from «Asistente UX y UI»: 1.2 s per direction, so a 2.4 s full cycle, ease-in-out, starting from the resting alpha 0.85 and going down to 0.55. Where it differs from the abrir-dia/SPEC.md S17, the SPEC wins.
+```
+
+(conflict: the later one wins: 7762) U1.7 above says "starts breathing (alpha 0.55↔0.85 over 1.2 s)"; 7762 makes it 1.2 s per direction, a 2.4 s cycle, from 0.85 down to 0.55, and the SPEC wins where they differ.
+
+Source: front D's feature doc `D:/Project/calendario-sorpresas-c/odd/tasks/front-d-almanaque.md`, L115 (lines 754 and 756).
+
+```text
+- **L115** (2026-12-12) Video Studio agrees with L114 and wrote it into abrir-dia/SPEC.md, "Finger and time", "A tap on another day while the back lands" (:426-438). The rule is now the spec's, not an app-side departure.
+  - Addition 1: B's read starts at B's touch-down (W0), and W1-W6 count from the deferred start. This is **U1's**, because front D has no shared read; the open stays as is until U1.
+```
+
+### S2. U2.1–U2.5: birthdays and the picker
+
+Source: engram 7746, the U2 section without U2.6 (U2.6 is in S3). The last line, "Text placeholders", follows U2.6 in the source.
+
+```text
+━━ U2. BIRTHDAYS: each person picks their own, any date (Risk: item 2) ━━
+Today:
+- calendar/Occasions.kt:44-63 hardcodes 3 Nov and 7 Apr in SPECIAL_DAYS.
+- otherBirthday() works out the partner's birthday from those two dates.
+- Only couples.inviterBirthday is stored (couple/CoupleRepository.kt:85-97). calendar/CalendarCreation.kt:22-25 derives the partner's.
+- There is no date picker.
+
+Requirements:
+- U2.1 Each member stores only their own birthday as "--MM-DD" (for example a map keyed by uid). The rules let a member write only their own. Remove inviterBirthday, otherBirthday and the two hardcoded birthdays.
+  - No backfill, because the data is wiped.
+  - A missing birthday uses the existing path in which the birthday calendar waits (plannedCalendars with partnerBirthday == null, Occasions.kt:79-87).
+- U2.2 Everything that uses a birthday reads the stored ones:
+  - specialDayOn, used by the grid, sheet and day (CalendarScreen.kt:746,799,1830) and the album (AlbumGrid.kt:160, AlbumScreen.kt:556);
+  - plannedCalendars and CalendarCreation;
+  - the countdown;
+  - the pairing pages (CoupleSetupText.kt:34-39).
+- U2.3 Both members may share a birthday, so nothing may assume two different dates. 29 Feb is allowed; in other years it falls on 28 Feb or 1 Mar (question 83; placeholder: 28 Feb).
+- U2.4 The picker, with no year:
+  - Step 1: 12 month sheets in a 3×4 grid. Each is the album thumbnail (Album-Lista: the binding band with two rings) at ~96 dp. No torn edge and no tear in the picker.
+  - Step 2: the month page, with days in 7 columns and no weekdays. FEB 1–29; APR, JUN, SEP and NOV 1–30; the rest 1–31.
+  - Result: the month sheet reading «7 / ABRIL», plus «Cambiar».
+  - Press: the press veil (ink 6 %, 100 ms in, 120 ms out), no scale.
+  - Sheet to page: a shared element (sharedBounds), 400 ms STD. The other sheets fade in 90 ms, and the days enter at R+100 over 300 ms (alpha plus a 24 dp rise).
+  - Back: as the day screen (300 ms arrow, predictive back).
+  - Day tap: the pencil circle draws in 450 ms (CubicBezierEasing(0.4f,0f,0.2f,1f)) and holds 200 ms. Then the number flies 400 ms (ArcAbove) to the sheet while the page shrinks back into it. Other days fade in 90 ms, and «Cambiar» fades in at +100 over 300 ms.
+  - Tapping another day before the flight moves the mark: the old circle fades in 90 ms and the hold restarts.
+  - Haptics: VIRTUAL_KEY on down, VIRTUAL_KEY_RELEASE on up, CONFIRM when the circle closes (once per choice). «Cambiar» gets VIRTUAL_KEY only.
+  - No sound.
+  - «Quitar animaciones»: cuts, the circle shown complete, and CONFIRM at the cut.
+  - Accessibility: every sheet and day is a ≥48 dp button described like «7 de abril».
+- U2.5 Where the picker opens: P1 (the inviter), P4 (the person joining), and a «Tu cumpleaños» row in «Tu cuenta» (question 81). From «Tu cuenta» with a saved birthday, it starts on the result. «Cambiar» opens that month with the circle already drawn and still. A birthday calendar that already exists keeps its date; changes apply to the next one.
+- Text placeholders: question 80 (the picker's prompts) and question 81 (the account row).
+```
+
+(assembler's note) The line numbers differ between sources: U2.2 cites CalendarScreen.kt:1830, while 7760 (S3) cites CalendarScreen.kt:1829. Read the code at c09347c.
+
+Source: engram 7817 (topic `odd/ux-block/clarifications-u3-p1`).
+
+```text
+**What**: On 2026-12-12, «Asistente UX y UI» corrected U3.4 P1 and pointed to the picker's storyboard.
+1. P1's button keeps the existing label «Invitar». «Invitar a mi pareja» was never approved text, so it is dropped.
+2. With answer 75 A, P1 loses the email field and the line «Invita a tu pareja con el correo de su cuenta de Google.», which is removed with no replacement.
+   - P1 is now: «Para empezar», the picker under «¿Cuál es tu cumpleaños?», and «Invitar».
+   - «Invitar» is disabled until a birthday is chosen.
+3. Pointer: the birthday picker's storyboard is in video-studio/projects/calendario-sorpresas/storyboards/almanaque/selector-cumple/ (SPEC.md, preview.mp4, loop.mp4, contact-sheet.png).
+   - Video Studio is updating it to drop the email field and re-measure, and will say directly when it lands.
+   - Until then, U2.4's motion is built from that SPEC, not from the UX assistant's text.
+   - Decisions recorded there:
+     - 86 A: «Quitar» on the result sheet.
+     - A15: leaving after «Cambiar» without a new choice keeps the saved day.
+     - A1: the picker is inline on P1 and P4, not a separate step.
+```
+
+Picker motion: `D:/Project/hyperframes-lab/video-studio/projects/calendario-sorpresas/storyboards/almanaque/selector-cumple/SPEC.md` (with preview.mp4, loop.mp4 and contact-sheet.png in the same folder). Per 7817 item 3, U2.4's motion is built from that SPEC.
+
+### S3. U2.6: anniversaries, and the month rule
+
+Source: engram 7746, U2.6 as first approved. Superseded.
+
+```text
+- U2.6 Anniversaries (4 Dec and 9 Jul, Occasions.kt:53-56) wait on question 76. If the answer is B, the same picker serves up to two anniversaries, which adds scope.
+```
+
+Source: engram 7760 (topic `odd/ux-block/u2-6-anniversaries`), from "VERBATIM:" on.
+
+```text
+Asistente UX y UI → delta to U2. Question 76 was answered B: the anniversaries (up to two) are chosen with the same picker. This replaces U2.6. A copy goes to «Quick-replies en pantalla de conversación». The answers to 75–84 are in the app CLAUDE.md, «Ticket #7 answers» (d31fc20). Two new text placeholders, 85 and 86, are with the parent.
+
+What the code does today (worktree c):
+- Occasions.kt:44-57 hardcodes the special days. Dec 4 is a special day inside the Christmas calendar, and Jul 9 has its own ANNIVERSARY calendar (plannedCalendars, :81-87).
+- CalendarCreation.kt:78 builds the calendar id as "${occasion}-${year}-${uid}", so two anniversary calendars in one year would collide.
+- The existence check is occasion + month (:54).
+- The app CLAUDE.md, requirement 1 (answer 21): «Meses de cumpleaños solo arma el creador y no el receptor». Requirement 3: a calendar covers the whole month of its occasion.
+
+━━ U2.6 ANNIVERSARIES ━━
+Data:
+- The couple doc gets `anniversaries`: a list of 0–2 "--MM-DD" strings, distinct and sorted. They are shared by the couple, unlike the per-member birthdays.
+- Christmas (Dec 24) and Valentine's Day (Feb 14) stay fixed for every couple.
+- No backfill: the data is wiped. After the wipe, this couple enters Dec 4 and Jul 9 themselves.
+
+Where they are set and edited:
+- Only in «Tu cuenta», under the «Tu cumpleaños» row. Each set anniversary is a row labelled «Aniversario» (the existing Occasion title) showing its date. While fewer than two exist, a row «Agregar aniversario» shows (placeholder, question 85).
+- A row opens the picker on its result sheet. «Cambiar» works as in U2.4. A new «Quitar» (placeholder, question 86) deletes the date.
+- They are not part of pairing, so P1 and P4 stay lean. Observation 1 was about friction.
+- The alternative was an optional row at P1. It's easier to find, but it adds a step and only the inviter would see it.
+
+Who can edit: both members of the couple, either one. The last write wins.
+
+Rule requirements (risk item 2):
+- A member may update only `anniversaries` (and their own birthday from U2.1). No other couple field changes, including the ledger fields.
+- The list has at most 2 entries, each matching ^--(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$, with no duplicates.
+- The client rejects impossible dates (02-30, 04-31). The rules only need the format.
+
+Calendar planning (replaces the fixed list in plannedCalendars):
+- Month rule:
+  - Special dates are the fixed holidays, both birthdays and the anniversaries.
+  - Builder X makes a calendar for partner Y in month M when M holds at least one special date and M is not X's own birthday month (answer 21).
+  - If both birthdays fall in M, both build, as in any other month.
+- The calendar's occasion and target date:
+  - Y's birthday month: BIRTHDAY, counting down to the birthday.
+  - Otherwise, first match in this order: Christmas, Valentine's, Anniversary. With two anniversaries in one month, the target is the earliest.
+  - The other special dates in M are special days inside that calendar, as Dec 4 is today.
+- Unique calendar id: at most one calendar per builder per month. The id must include the month (for example "${year}-${MM}-${uid}"), and the existence check becomes builder + month. This is safe because the data is wiped.
+- Adding an anniversary later: the next createMissingCalendars run creates its month's calendar on the existing rule ("the current month included").
+- Changing or deleting an anniversary does not move or delete a calendar already created; it keeps its targetDate (same rule as birthdays, U2.5).
+- 29 Feb behaves as question 83 A: 28 Feb in other years.
+- Check: this couple's year must stay exactly as today.
+  - Dev (3 Nov): builds Dec, Feb, Jul and Apr.
+  - Partner (7 Apr): builds Dec, Feb, Jul and Nov.
+  - December is Christmas with Dec 4 inside.
+  - Pin that with tests, plus the edge cases: a birthday in December, an anniversary in a birthday month, two anniversaries in one month, both birthdays in the same month.
+
+specialDayOn:
+- It reads the couple's dates (fixed holidays, both birthdays, the anniversaries) instead of SPECIAL_DAYS.
+- When one date matches several, the order is Birthday, Christmas, Valentine's, Anniversary.
+- It is used by the grid, sheet, day and album (CalendarScreen.kt:746,799,1829; AlbumGrid.kt:160; AlbumScreen.kt:556).
+- Accepted edge: if someone edits a date, past album months show the mark on the new date. Storing the special days on each calendar would freeze history, but the rules would then have to validate them so builders can't skip the roulette on any day. Not worth it for rare edits.
+
+Risk for this delta: item 2 (couple-doc rules). The planning change replaces the hardcoded list, so the tests above are its guard.
+```
+
+(conflict: the later one wins: 7760) 7760 replaces 7746's U2.6, as its first paragraph says.
+
+Source: engram 7762, items 2 and 3.
+
+```text
+2. Answers from the parent: 85 A «Agregar aniversario» and 86 A «Quitar», recorded in the app's CLAUDE.md (fc91baf on main).
+3. From the parent: U2.6 makes calendar ids one per builder per month. `scripts/seed.mjs` and `scripts/check-lock.mjs` use fixed ids (christmas-2026-test, christmas-2026-test-swapped), and the create rule may check the id or the occasion.
+   - Keep the seed, check:lock and the rules contract in step with the new id scheme, in the same rules work unit, so that the parent's deploy, seed and check:lock still pass.
+```
+
+Source: engram 7820 (topic `odd/ux-block/contract-answers`), item 1.
+
+```text
+1. **Grace month:** no change to functions/emptyDays.js.
+   - nextOccurrence still creates every planned calendar up to 12 months ahead, so only a calendar planned late gets grace: the first months after pairing, or an anniversary added less than 15 days before its month.
+   - **App constraint:** the month-rule code must create calendars eagerly, 12 months ahead, never lazily. If it ever goes lazy, tell the parent, because grace would then apply to every month.
+```
+
+### S4. U3: pairing by link, QR and code
+
+Source: engram 7746, the U3 section, split after U3.4's P1 line to quote 7817's P1 correction there.
+
+```text
+━━ U3. PAIRING: link, QR and code (Risk: items 2 and 5; the rules design is yours) ━━
+Today:
+- couple/CoupleRepository.kt:85-97 stores invitedEmail, and :144-155 matches invites by email.
+- Sign-in is Google only (auth/GoogleSignIn.kt:43-68).
+- There are no deep links (AndroidManifest.xml:38-66) and no QR library (gradle/libs.versions.toml).
+- The rules: provesEmail and isInvitee (firestore.rules:48-59), create (:66-75), join (:79-83), delete (:131-133).
+
+Requirements:
+- U3.1 Invite code:
+  - one document per code, ≥40 random bits, 7 characters from an unambiguous alphabet, shown grouped (K7P·4QX);
+  - single use, expires in 7 days, and the inviter can revoke it («Crear otra invitación» cancels the old one);
+  - `get` is allowed and `list` denied, so codes can't be enumerated.
+- U3.2 Joining keeps today's constraints: the couple has exactly one member, the joiner adds only their own uid, and only memberUids changes (plus the joiner's own birthday, from U2). A joiner who is already in a couple is refused. Joining deletes the joiner's own pending invites, as joinCouple does today (:106-116).
+- U3.3 The inviter's own code is refused, with a message (question 79).
+- U3.4 Screens:
+  - P1 «Para empezar»: the inviter's birthday (U2), then «Invitar a mi pareja».
+```
+
+Source: engram 7817, items 1 and 2 (the P1 correction).
+
+```text
+1. P1's button keeps the existing label «Invitar». «Invitar a mi pareja» was never approved text, so it is dropped.
+2. With answer 75 A, P1 loses the email field and the line «Invita a tu pareja con el correo de su cuenta de Google.», which is removed with no replacement.
+   - P1 is now: «Para empezar», the picker under «¿Cuál es tu cumpleaños?», and «Invitar».
+   - «Invitar» is disabled until a birthday is chosen.
+```
+
+(conflict: the later one wins: 7817) P1's button is «Invitar», not «Invitar a mi pareja», and it has no email field.
+
+Source: engram 7746, the U3 section, continued.
+
+```text
+  - P2 «Tu invitación»:
+    - Content: the QR on an almanac sheet, the code printed large, «Compartir enlace» (Android sharesheet with the question 78 message), «Copiar código», a status line, and «Crear otra invitación».
+    - States: creating (a skeleton of the sheet), ready, expired, error with «Reintentar», and joined, which goes to P5. Keep the snapshot listener (CoupleSetup.kt:275-278).
+  - P3 code entry, from a secondary button on the unpaired home:
+    - Input: auto-uppercase, accepts a paste, ignores the separator.
+    - States: checking, invalid/expired/used, the code is your own, valid (go to P4).
+  - P4: «{Nombre} te invitó…» with the Google display name (falling back to the email), the joiner's birthday (U2), and «Unirme».
+    - States: joining, error with «Reintentar», and the existing «Ya están unidos, pero no se pudieron crear los calendarios» retry.
+  - P5, on both phones: the partner's dashed sheet (board Entrar-Espera) fills in. CONFIRM fires, plus the 3-note chime if proposal 3 is approved.
+- U3.5 The link:
+  - https on the Firebase Hosting default domain, path /i/{code};
+  - assetlinks.json lists the SHA-256 of the release and debug signing certificates; the manifest intent-filter sets autoVerify;
+  - MainActivity reads the code on a cold start and in onNewIntent, and keeps it through login. The login screen shows one line about the invitation (question 79).
+  - Firebase Dynamic Links has been shut down, so don't use it.
+- U3.6 When the link opens in the browser instead (no app, or an App Link not verified on a sideloaded install):
+  - a static one-screen page, with no Firestore read and no personal data;
+  - it shows «Calendario de Sorpresas», the code from the URL printed large, a button that opens the app through a Chrome intent: URL carrying the code, and one line telling them to type the code in the app;
+  - there is no download button;
+  - its texts are question 84.
+- U3.7 The QR encodes the same https link, generated in the app with an encode-only library (for example ZXing core; a new dependency is item 5). There is no scanner in the app: the partner uses the phone camera.
+- U3.8 Email invite: question 75. A removes invitedEmail, its query and its rules. B keeps it as one more option.
+- U3.9 The wrong person joining (a forwarded link) is undone with the existing «Salir» flow (board Cuenta-Salir).
+- Rules and hosting are items 2 and 5: they get an independent verifier.
+- Text placeholders: questions 78 (P2 and the share message), 79 (P3, the own-code error and the login line), 80 (P4) and 81 (P5).
+```
+
+(conflict: the later one wins: the contract, S5) U3.1 says "7 characters from an unambiguous alphabet, shown grouped (K7P·4QX)". The contract's S4, engram 7820 item 4 and engram 7836 make it 8 characters of Crockford base32, 40 bits, shown `K7P4·QX2M`, stored uppercase with no separator.
+
+(conflict: the later one wins: engram 7836, S5) U3.2 says "only memberUids changes (plus the joiner's own birthday, from U2)". The join batch in 7836 also removes the couple's `inviteCode` (`FieldValue.delete()`) and deletes `invites/CODE`.
+
+(conflict: the later one wins: ux-contract.md L2 at 14408cb) U3.5 says "assetlinks.json lists the SHA-256 of the release and debug signing certificates". The contract's L2 says: "assetlinks lists only the debug fingerprint: there is no release keystore yet."
+
+(assembler's note) Per engram 7742 (ownership), the Hosting half of U3.5 (assetlinks.json) and all of U3.6 (the /i/{code} page) are the contract branch's, already written there. The app side builds the intent-filter, MainActivity's intake and the login line (T7). Answer 75 A (S7) settles U3.8: `invitedEmail` goes.
+
+### S5. The contract
+
+Source: `git -C D:/Project/calendario-sorpresas show feat/ux-contract:odd/tasks/ux-contract.md`, at 14408cb, its `## Specs` section.
+
+```text
+## Specs
+
+- **S1** The user, verbatim: «Vale, no te veo haciendo nada, tu tambien trabaja para que terminemos rapido el desarrollo». The parent takes the contract side; AO takes the app side (AO, verbatim: "Agreed on option (a). You take the contract on feat/ux-contract; I take the app side after front D, built against odd/tasks/ux-contract.md; we deploy together.").
+- **S2** Birthdays (U2.1, verbatim): "Each member stores only their own birthday as "--MM-DD" (for example a map keyed by uid). The rules let a member write only their own. Remove inviterBirthday, otherBirthday and the two hardcoded birthdays." "No backfill, because the data is wiped."
+- **S3** Anniversaries (U2.6, verbatim): "The couple doc gets `anniversaries`: a list of 0–2 "--MM-DD" strings, distinct and sorted." "Who can edit: both members of the couple, either one. The last write wins." "A member may update only `anniversaries` (and their own birthday from U2.1). No other couple field changes, including the ledger fields." "The list has at most 2 entries, each matching ^--(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$, with no duplicates."
+- **S4** Invite code (U3.1, verbatim): "one document per code, ≥40 random bits, 7 characters from an unambiguous alphabet, shown grouped (K7P·4QX)"; "single use, expires in 7 days, and the inviter can revoke it («Crear otra invitación» cancels the old one)"; "`get` is allowed and `list` denied, so codes can't be enumerated." Decision (the parent): 7 characters of a 32-letter alphabet hold only 35 bits, so the code has **8** characters of Crockford's base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`), 40 bits, shown `K7P4·QX2M`.
+- **S5** Joining (U3.2, verbatim): "Joining keeps today's constraints: the couple has exactly one member, the joiner adds only their own uid, and only memberUids changes (plus the joiner's own birthday, from U2). A joiner who is already in a couple is refused. Joining deletes the joiner's own pending invites, as joinCouple does today". U3.3: "The inviter's own code is refused, with a message (question 79)."
+- **S6** Answer 75 A: "It goes: only the link, the QR and the code." `invitedEmail`, `inviterEmail`, their query and their rules go.
+- **S7** The link (U3.5, verbatim): "https on the Firebase Hosting default domain, path /i/{code}"; "assetlinks.json lists the SHA-256 of the release and debug signing certificates". AO, verbatim: "The APK the user has is debug-signed: 22:7D:27:E0:59:4D:86:2E:DB:FC:1D:09:4C:4C:6B:E7:15:E9:07:3C:60:F0:F1:50:47:A7:EC:87:3F:62:36:AE."
+- **S8** The page (U3.6, verbatim): "a static one-screen page, with no Firestore read and no personal data"; "it shows «Calendario de Sorpresas», the code from the URL printed large, a button that opens the app through a Chrome intent: URL carrying the code, and one line telling them to type the code in the app"; "there is no download button". Answer 84 B: «Abrir invitación» and «Si no se abre, escribe este código en la app.»
+- **S9** check:lock and the seed follow the new contract, and the deploy (rules, then Hosting) passes `npm run seed` and `npm run check:lock` with 0 FAIL.
+```
+
+(assembler's note) Not copied: the same file's `## The contract (for the app side)` (the `couples/{coupleId}` and `invites/{code}` tables, the six call sequences and "Other answers for the app side"), lines 18-68 at 14408cb. The app's writes are built against it; read it there.
+
+Source: engram 7836 (topic `odd/ux-block/contract-rules`).
+
+```text
+**What**: On 2026-12-12 the parent landed the ux-contract rules: 1474bf0 on feat/ux-contract (not deployed, not merged), proved on the local emulator, 58/0. The source of truth is odd/tasks/ux-contract.md and firestore.rules on that branch. The app's writes must match:
+- **Couple create:**
+  - keys are only memberUids, createdBy, createdAt, birthdays and inviteCode;
+  - createdAt = serverTimestamp();
+  - birthdays holds only your own key;
+  - inviteCode is optional, but if present its invite is created in the same batch.
+- **invites/{code} create:**
+  - the id matches ^[0-9A-HJKMNP-TV-Z]{8}$ (uppercase, no separator; the · is display only);
+  - the keys are exactly coupleId, inviterUid, inviterName and createdAt;
+  - inviterName equals the ID token's `name` claim, or the token's email when there is no name. Use FirebaseUser.displayName ?: email, and refresh the token first if displayName changed locally after sign-in.
+- **New code or revoke:**
+  - the old invite is deleted in the same batch as the couple's inviteCode change, and only while the couple has one member;
+  - deleting a missing invite is denied, so never delete a code you didn't read.
+- **Join:**
+  - one batch, exactly: update couples/{id} { memberUids: arrayUnion(me), "birthdays.<me>": "--MM-DD", inviteCode: FieldValue.delete() }, plus delete invites/CODE;
+  - nothing else changes in that update (no anniversaries);
+  - the invite is expired when now >= createdAt + 7 days, the same instant the app checks.
+- **Settings:**
+  - one update may change any mix of payAccounts.<me>, birthdays.<me> and anniversaries;
+  - anniversaries is a list of 0–2 "--MM-DD", strictly ascending (a[0] < a[1]);
+  - [] and FieldValue.delete() both clear it.
+- **The app must refuse** a join when the joiner is already in another couple, before writing. The rules can't see it.
+- **Coming next:** Hosting (T2: the /i/{code} page, plus assetlinks with the debug SHA-256), in its own commit. An independent verifier is checking the rules.
+```
+
+(assembler's note) "Coming next" has landed: the Hosting commit is 14408cb on `feat/ux-contract`.
+
+Source: engram 7820, items 2–5.
+
+```text
+2. **No new index.** The rules don't read a calendar's id or occasion. Existence is a get on the deterministic id, and the listing stays the memberUids array-contains query.
+3. **assetlinks.json** gets the debug fingerprint 22:7D:…:36:AE for com.calendariosorpresas.app.
+4. **The code document, invites/{CODE}:**
+   - 8 characters of Crockford base32 (40 bits), shown as K7P4·QX2M.
+   - Fields: coupleId, inviterUid, inviterName (the token name, or the email), createdAt.
+   - It expires at createdAt + 7 days, with no stored expiry field.
+   - Any signed-in user can get it; nobody can list it.
+   - The join is one batch: update the couple (memberUids arrayUnion me, birthdays.me, inviteCode delete) and delete invites/CODE. The rules tie the join to the couple's current inviteCode.
+   - The inviter keeps its snapshot listener on the couple, which is what drives P5 on both phones.
+5. **U1.5:** sending a message needs opens/{dayId} (isOpened); reading the conversation does not.
+```
+
+### S6. U4: sounds
+
+Source: engram 7749 (topic `odd/ux-block/sounds`).
+
+```text
+**What**: On 2026-12-12 «Asistente UX y UI» sent the approved U4 sound spec. It is recorded verbatim below.
+- The user's words: «Sí, apruebo los sonidos». After listening on the SM-S918B they chose «Tic de madera seca, papel lento, notas aprobadas». Video Studio's design is engram #7717, item 3. Risk: none (new raw files, a new preference, calls at existing callbacks).
+
+FILES
+- They are in D:/Project/hyperframes-lab/video-studio/projects/calendario-sorpresas/sonidos/candidatos/: mono Vorbis OGG at 48 kHz, about 30 KB for the set.
+- They are studio renders (earshot, MIT, plus numpy), with no third-party licenses and no credits. sonidos/make_candidates.py rebuilds them, and sonidos/README.md has the levels table.
+- Names in res/raw:
+
+  | Source file | res/raw name |
+  |---|---|
+  | 1-roulette-tick-60ms.ogg | sound_roulette_tick.ogg (the single click; the *-spin.ogg files are demos) |
+  | 2-tear-b.ogg | sound_tear.ogg |
+  | 3-reveal-b5.ogg | sound_reveal.ogg |
+  | 4-result-done.ogg | sound_result.ogg |
+  | 5-pairing-e5-b5-e6.ogg | sound_pairing.ogg |
+
+- The gains are baked in: the tear is the reference at −12 dBFS RMS, the tick −8 dB, the reveal −6, the result −4 and the pairing −2. Play everything at SoundPool volume 1.0. A later level change edits the file or adds a per-sound constant.
+
+U4.1 Engine:
+- One SoundPool, maxStreams 4.
+- AudioAttributes USAGE_ASSISTANCE_SONIFICATION and CONTENT_TYPE_SONIFICATION.
+- Load all five at app start. A sound that is not loaded yet is skipped, never waited for.
+
+U4.2 Gate: a sound plays only when all three hold:
+- the switch is on;
+- AudioManager.getRingerMode() == RINGER_MODE_NORMAL (silent and vibrate keep only the haptics);
+- none of the surprise's own media is playing in ExoPlayer.
+
+U4.3 Switch:
+- A SharedPreferences boolean, on by default (answer 77 A), next to midnightSound (notifications/NoticeSettings.kt:9-27).
+- A row in «Avisos en este celular» (account/AccountAction.kt:50,170; ui/NoticeSoundAction.kt:43-52) with the label «Sonidos de la app» (answer 81 A).
+
+U4.4 Events, each at the same instant as the existing haptic:
+1. Roulette tick:
+   - on the haptic ticker's callback, once per peg crossing, during the drag, the kick and the landing (surprises/Roulette.kt, RouletteMotion.kt);
+   - it shares the haptic's ≥50 ms gate from ruleta/SPEC.md: a crossing skipped for touch is skipped for sound;
+   - SoundPool rate by peg index mod 6: 1.00, 0.97, 1.02, 0.99, 1.03, 0.98. Deterministic, the same every turn.
+2. Tear:
+   - starts at the end of the 200 ms lift (ritual T2; ui/almanac/RitualMotion.kt:11-32);
+   - ends by ~245 ms, before the sheet's fade at 252 ms into the fall.
+3. Reveal:
+   - only on the first open of each day;
+   - with CONFIRM at max(R+400, t_ready+200) (U1.10), never over the skeleton;
+   - depends on U1.
+4. Result: at the stop (R4) with its CONFIRM. The shape's flight to «Por llenar» is silent.
+5. Pairing: with the success screen's CONFIRM (U3.4 P5), on both phones. Depends on U3.
+
+U4.5 Silent:
+- press and release, tabs, back, fades, typing, errors;
+- the waiting sheet's rise and the unlock;
+- today's pencil circle, the special-day circle (answer 82 A), the X;
+- the ideas ink, the album flip, the skeleton, the date picker.
+
+U4.6 «Quitar animaciones» does not mute sounds:
+- the tear plays at the cut to the new number;
+- the reveal plays at the cut to the day;
+- the result plays at the stop;
+- the ticks drop out on their own, because the wheel jumps.
+
+CHECKS
+- Unit tests:
+  - the gate: switch off, silent, vibrate, media playing;
+  - the peg-to-rate mapping;
+  - the reveal only on a first open;
+  - a hard fling keeps the 50 ms gate shared with the haptic.
+- On the SM-S918B:
+  - each sound at its event;
+  - silent and vibrate mute;
+  - the switch mutes;
+  - nothing over a surprise video;
+  - «Quitar animaciones» keeps the sounds at their cuts.
+
+ORDER
+- The engine, the switch, the tick, the tear and the result depend on nothing.
+- The reveal goes with U1's CONFIRM timing.
+- The pairing goes with U3's P5.
+```
+
+(assembler's note) On the sheet's path, U1's `CONFIRM` is at max(R+462, t_ready+200) (`sorpresa/SPEC.md` H6, T2), so the reveal sound goes there too on that path.
+
+### S7. The texts
+
+Source: `git -C D:/Project/calendario-sorpresas show main:CLAUDE.md`, at fc91baf, the whole section «### Ticket #7 answers (2026-12-12)» (lines 206-268). Engram 7754 (topic `odd/ux-block/answers`) points here.
+
+```text
+### Ticket #7 answers (2026-12-12)
+
+The partner did not answer these. The user handed them to Claude, verbatim:
+"Sabes que mi pareja esta saturada de preguntas, ayudame con las
+recomendaciones y decisiones de todas las preguntas, que cofia en tu criterio
+que en el peor de los cambios si ella nota algo que no le gusta lo dira y se
+cambia". Each answer below is Claude's decision, with each question in
+brackets. She can change any of them later.
+
+- **66** [the texts of the AI ideas when building a day: «Otras ideas»,
+  «Escribiendo…», «Escribe aquí, o toca una idea.», «No llegaron ideas nuevas.
+  Revisa tu conexión.», «Solo llegaron 2 ideas nuevas. Revisa tu conexión.» /
+  «Solo llegó 1 idea nueva…», «Por hoy no hay más ideas nuevas. Mañana
+  vuelven.»]: A. They stay as they are.
+- **67** [the night reminder for a day still to fill, with an idea, hidden
+  from the lock screen: «El día 5 se abre a medianoche y aún está por llenar.
+  Una idea: "…"»]: A. It stays as it is.
+- **68** was a note, not a question. The user: "Sobre la pregunta 68 si va
+  haber respuestas rapidas con la IA, si, eso no cambia, entendido".
+- **69** [the grace month on the debt card: «Si el calendario se crea a menos
+  de 15 días de su mes, o con el mes ya empezado, ese primer mes es de gracia:
+  sus días vacíos no suman X.»]: A. It stays as it is.
+- **70** [the debt sentence: «Mientras tanto, cada día que quede vacío te suma
+  otra X (salvo en un mes de gracia), y cada tres X la deuda crece.»]: A.
+- **71** [an empty day in a grace month: «Este día quedó vacío. Era el mes de
+  gracia: no costó X.»]: A.
+- **72** [the builder's own empty day: «Te costó una X.», and the partner's
+  «A tu pareja le costó una X.»]: A.
+- **73** [a special day in the album: «Día 7 · Navidad» or only «Día 7»]: A.
+  With the name.
+- **74** (TalkBack labels of the players) was decided by the parent before:
+  they stay as they are.
+- **75** [the invite by email]: A. It goes: only the link, the QR and the code.
+- **76** [the couple's own dates]: B. The anniversaries (up to two) are chosen
+  with the same picker as the birthdays, so another couple can use the app.
+  The user's own reason for the birthdays applies: "si esta app la usa alguien
+  mas deberiamos de una vez permitir escoger cualquier fecha".
+- **77** [the app's sounds]: A. On by default, with a switch.
+- **78** [the invite's texts]: A on screen: «Tu invitación»; «Compártela con tu
+  pareja o muéstrale el código.»; «Compartir enlace» and «Copiar código»;
+  «Esperando a tu pareja…»; «Crear otra invitación». The shared message takes
+  B's, because it carries the code when the link does not open the app:
+  «¿Armamos calendarios de sorpresas? Únete aquí: {enlace} (código {código})».
+- **79** [the code's texts]: A: «Tengo una invitación»; «Escribe el código»;
+  «Ese código no sirve. Pídele a tu pareja uno nuevo.»; «Esa invitación es
+  tuya. Compártela con tu pareja.»
+- **80** [joining and the date picker]: A: «{Nombre} te invitó a armar
+  calendarios juntos.»; «¿Cuál es tu cumpleaños?»; «¿En qué mes?» / «¿Qué
+  día?» / «Cambiar»; «Unirme».
+- **81** [the joined couple, the switch and the account row]: A: «¡Ya están
+  juntos!»; «Sonidos de la app» (it tells it apart from the midnight sound);
+  «Tu cumpleaños», like «Tu cuenta».
+- **82** [the special days' circle]: A. No sound; the reward is the note when
+  that day opens.
+- **83** [a 29 February birthday in other years]: A. On 28 February, inside
+  the same month.
+- **84** [the link's page when the phone does not open the app]: B: «Abrir
+  invitación» and «Si no se abre, escribe este código en la app.», because the
+  page shows exactly when the app did not open.
+- **85** [the row that adds an anniversary in «Tu cuenta»]: A: «Agregar
+  aniversario», like the «Aniversario» label the app already uses.
+- **86** [the button that deletes an anniversary, on the picker's result
+  sheet]: A: «Quitar», short, next to «Cambiar».
+```
+
+### S8. Cross-cutting rules (the parent's)
+
+- Test on the SM-S918B in one batched pass, never per feature. The user's words, from memory `screen-tests-on-users-phone`: «recuerda cualquier cosa deje conectado mi celular si necesitan probar hacen las pruebas y lo controlan, pero no hagan una feature y pruebas, en mi cel porque demoran mucho, sino cuando hayan avanzado bastante ahi si prueban todo lo que necesiten para que valga la pena», and «No lo vayas a probar en el emulador lo pruebas en mi celular».
+- `.kt` files are written only with Edit or Write.
+- Gradle runs only through the lock wrapper (see the header).
+- Do not touch `firestore.rules`, `storage.rules`, `firebase.json`, the hosting folder, `scripts/` or `functions/`: the contract branch owns them (engram 7742).
+- No push and no deploy.
+- Conventional commits with no AI attribution; files are added by explicit path.
+
+## Tasks
+
+| ID | S# | Unit | Route | Status | Commit |
+|---|---|---|---|---|---|
+| T1 | S1 | U1 data: U1.1–U1.5 and L115's addition 1 (the shared read: the sheet hands over its read; the read starts at the touch-down, including the deferred tap; the cache for revisits; BuilderDay's parallel reads; the conversation doesn't wait on markSeen except the send gate) | writer A (worktree TBD) | open | — |
+| T2 | S1 | U1 motion: U1.6–U1.12 per abrir-dia §4 W0–W6 (skeleton, breath, the 8 s timeout and «Reintentar», CONFIRM and `opened` at "content in", the sheet path max(R+462, t_ready+200), TalkBack, «Quitar animaciones») | writer A after T1 | open | — |
+| T3 | S2, S3, S5 | U2 data: birthdays per member, U2.6 anniversaries, the month rule (one calendar per builder per month, deterministic id, existence by get, eager creation 12 months ahead), specialDayOn and the countdown read the stored dates, 29 Feb on 28 Feb | writer B | open | — |
+| T4 | S2, S3 | U2 picker: selector-cumple SPEC; the «Tu cumpleaños» and anniversary rows in «Tu cuenta» | writer C | open | — |
+| T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | open | — |
+| T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | after T4 and T5 | open | — |
+| T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | with T6 | open | — |
+| T8 | S6 | U4 engine: SoundPool, the switch, the tick, the tear, the result (the five OGGs into res/raw) | writer D | open | — |
+| T9 | S6 | U4 tail: the reveal with T2's CONFIRM, the pairing chime with T6's P5 | after T2 and T6 | open | — |
+
+## Log
+
+- **L1** (2026-12-12) The request, verbatim:
+  - «Sí, apruebo las propuestas con tus dos ajustes» (2026-12-12; the user's approval of proposals 1, 2 and 4, relayed by the parent, «Quick-replies en pantalla de conversación», in «Asistente UX y UI»'s spec, engram 7746).
+  - «Sí, apruebo los sonidos» (2026-12-12; through «Asistente UX y UI», engram 7749).
+  - «Tic de madera seca, papel lento, notas aprobadas» (2026-12-12; the user's choice after listening on the SM-S918B, through «Asistente UX y UI», engram 7749).
+  - «tu tambien trabaja para que terminemos rapido el desarrollo» (2026-12-12; the plan change, said to the parent, «Quick-replies en pantalla de conversación», engram 7742). (assembler's note) The contract's S1 quotes the whole sentence: «Vale, no te veo haciendo nada, tu tambien trabaja para que terminemos rapido el desarrollo».
+- **L2** (2026-12-12) Doc created from engram 7742, 7746, 7749, 7754, 7760, 7762, 7817, 7820, 7836, ux-contract.md at feat/ux-contract (14408cb), and main:CLAUDE.md (fc91baf). Routes are planned, with worktrees to be set when the writers launch.
+  - (assembler's note) Conflicts marked in the specs, the later source winning: U1.2's cancelled press (abrir-dia SPEC §4); U1.7's breath (7762); U2.6 (7760); U3.4's P1 (7817); U3.1's code length (the contract, 7820, 7836); U3.2's join fields (7836); U3.5's release fingerprint (ux-contract.md L2).
+- **L3** (2026-12-12) Updates after the doc was assembled.
+  - **Contract refinement, 30432b6** on `feat/ux-contract` (after the rules verifier found no blockers). From the parent, verbatim: "For "New invitation" and "Revoke", delete invites/OLD in the batch only if you read it AND its coupleId == your couple's id. If the old code's invite now belongs to another couple, someone deleted it and made the same code again. Leave that invite alone: the delete would be denied as not yours, and the rules now accept the inviteCode change without it." Engram `odd/ux-block/contract-rules` holds the updated list. The contract branch is now at 30432b6.
+  - **The picker storyboard update landed** (Video Studio, S18, T37). It covers selector-cumple/SPEC.md and the kit's `AK.entrarInvitar { layout: "p1" }` and `AK.birthdayPicker { quitar: true }`. It holds:
+    - P1 re-measured: the region is 209.4–674.2 dp with the grid and 209.4–335.4 dp with the result. «Invitar» rides 700.2 ↔ 361.4 dp over 400 ms STD.
+    - «Invitar» enables as a cut at D1's end (A10) and stays enabled through «Cambiar» (A15).
+    - «Quitar» appears only on an anniversary's result. Its motion follows A17, which is an assumption.
+    - P4 has «Unirme», as a SPEC note.
+
+    Saved in engram `odd/ux-block/picker-storyboard`.
+  - **The two open points the author left; the parent decides** (under the user's delegation, memory `partner-questions-delegated`):
+    1. 80 A's «¿En qué mes?» and «¿Qué día?» are not placed by any board, so they stay out.
+    2. «Quitar» ships with no undo or confirmation, because no copy exists for either.
+
+    Video Studio was told both and may place the lines.
+  - **Conflicts** the assembler marked, all resolved in favour of the later source: U1.2 (the SPEC keeps a cancelled read for the next open), U1.7's breath, U2.6, P1, the 8-character code, the join batch, and the debug-only fingerprint.
+  - **Routes, planned:**
+    - Four writers launch together once front D's phone pass closes, each in its own git worktree from this branch, because some units touch shared files such as `CalendarScreen.kt`:
+      - writer A: T1, then T2 (the day files);
+      - writer B: T3, then T5 (the couple and calendar data);
+      - writer C: T4 (the picker, new files plus «Tu cuenta»);
+      - writer D: T8 (sounds).
+    - T6, T7 and T9 follow on the merged result.
+    - Each unit gets an independent verifier when its Risk line names an item: T3 and T5 item 1 (stored format), T6 item 5 (ZXing), T7 item 5 (manifest), and T1/T2 item 4.
