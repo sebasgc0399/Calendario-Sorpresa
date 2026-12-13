@@ -3,6 +3,7 @@ package com.calendariosorpresas.app.calendar
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
@@ -25,6 +26,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -42,11 +44,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.ui.almanac.ArrowBack
 import com.calendariosorpresas.app.ui.almanac.DayFlightKey
@@ -73,9 +79,11 @@ import java.time.LocalDate
  * map, §1): the page (Main) or one day over it, full screen. Shared bounds do
  * not cross windows, so the day left its Dialog for this host: hand-built, as
  * the app has no navigation library, with one SharedTransitionLayout, a
- * SeekableTransitionState of the stage and an AnimatedContent on its
- * transition. The open day's key (CalendarScreen's openDayKey, saved across a
- * configuration change) stays the source of truth: the stage follows it.
+ * SeekableTransitionState of the stage and, on its transition, two
+ * AnimatedContents: the page's layer and, over it, the days' (so a day going
+ * home can pass a touch on to the page). The open day's key (CalendarScreen's
+ * openDayKey, saved across a configuration change) stays the source of truth:
+ * the stage follows it.
  */
 
 /** Where the calendar page is: the page itself, or one day over it. */
@@ -145,6 +153,48 @@ internal fun stageKey(stage: DayStage): Any = (stage as? DayStage.Day)?.key ?: D
  * arrow; the page coming back does, so a day can open again in the back's tail.
  */
 internal fun takesTouches(stage: DayStage, target: DayStage): Boolean = stageKey(stage) == stageKey(target)
+
+/** What a stage on screen does with a touch while the host heads for a stage ([stageTouch]). */
+internal enum class StageTouch {
+    /** It takes the touch: the stage the host goes to, as at rest. */
+    TAKES,
+
+    /**
+     * It spends the touch before anything gets it: the page leaving under an
+     * opening day (or the sheet's), or a day leaving under another one.
+     */
+    SWALLOWS,
+
+    /**
+     * A day going home on a back: its own controls never get the touch and
+     * nothing spends it, so it goes on to the page under the day.
+     */
+    PASSES,
+}
+
+/**
+ * What [stage]'s content does with a touch while the host heads for [target],
+ * the stage asked for (the day's key: a back counts from the arrow's lift or
+ * the swipe's commit, before the host itself has moved). Only the stage it goes
+ * to takes touches ([takesTouches]), so the page and the day never take them
+ * together. On a back the page takes them from the move's first frame, through
+ * the day still receding over it, so a tap in the back's tail reaches the grid
+ * (abrir-dia, "A tap on another day while the back lands", and the reopen in
+ * the tail). Every stage that does not take touches is hidden from TalkBack.
+ */
+internal fun stageTouch(stage: DayStage, target: DayStage): StageTouch = when {
+    takesTouches(stage, target) -> StageTouch.TAKES
+    target == DayStage.Main -> StageTouch.PASSES
+    else -> StageTouch.SWALLOWS
+}
+
+/**
+ * Whether the days' layer lets each touch on to the page's layer under it,
+ * while the host heads for [target]: on a back, where any day still on screen
+ * [StageTouch.PASSES] it. Heading for a day, that layer keeps every touch, so
+ * the page under it gets none.
+ */
+internal fun daysPassTouches(target: DayStage): Boolean = target == DayStage.Main
 
 /** The transition the host moves: its states and its two ways of moving, as [SeekableTransitionState] has them. */
 internal interface StageMover {
@@ -717,30 +767,55 @@ internal fun DayDestination(
         sheetDay = sheetDay,
     )
     val handingOff = sheetHandingOff(to, host.gestureDay)
+    val transform: AnimatedContentTransitionScope<DayStage>.() -> ContentTransform = {
+        stageTransform(targetState, host.gesture, animate, density)
+    }
     SharedTransitionLayout(modifier) {
-        transition.AnimatedContent(
-            transitionSpec = { stageTransform(targetState, host.gesture, animate, density) },
-            contentKey = ::stageKey,
-        ) { stage ->
-            val shared = this@SharedTransitionLayout
-            val entrance = dayEntrance(stage)
-            val flights = remember(this, cellDay, animate, entrance) { DayFlights(shared, this, bounds, animate, cellDay, entrance) }
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .leaving(!takesTouches(stage, to)),
-            ) {
-                when (stage) {
-                    DayStage.Main -> {
+        val shared = this
+        // Two layers on the one transition, each stage in its own, the days' over the page's, as
+        // one AnimatedContent drew them. A day going home must let a touch on to the page under it
+        // ([daysPassTouches]), and only a layout's siblings can share one: AnimatedContent's own
+        // stage layouts take no modifier, so each kind of stage gets a layer whose root does.
+        Box {
+            transition.AnimatedContent(Modifier.fillMaxSize(), transform, contentKey = ::stageKey) { stage ->
+                if (stage == DayStage.Main) {
+                    val flights = stageFlights(shared, bounds, animate, cellDay, stage)
+                    Box(Modifier.fillMaxSize().stageTouches(stageTouch(stage, to))) {
                         saved.SaveableStateProvider(MAIN_PAGE) { main(flights) }
                         // Over the page and under the day that covers it (H3).
                         sheet(flights, handingOff)
                     }
-                    is DayStage.Day -> Receding(recedes = animate && host.gesture) { day(stage, flights) }
+                }
+            }
+            transition.AnimatedContent(
+                Modifier.fillMaxSize().then(if (daysPassTouches(to)) Modifier.sharesTouches() else Modifier),
+                transform,
+                contentKey = ::stageKey,
+            ) { stage ->
+                if (stage is DayStage.Day) {
+                    val flights = stageFlights(shared, bounds, animate, cellDay, stage)
+                    val touch = stageTouch(stage, to)
+                    Box(Modifier.fillMaxSize().stageTouches(touch)) {
+                        Receding(recedes = animate && host.gesture) { day(stage, flights) }
+                        if (touch == StageTouch.PASSES) TouchShield()
+                    }
                 }
             }
         }
     }
+}
+
+/** [stage]'s [DayFlights] in this stage's scope, flown on [bounds], its cell's keys on [cellDay]'s. */
+@Composable
+private fun AnimatedContentScope.stageFlights(
+    shared: SharedTransitionScope,
+    bounds: BoundsTransform,
+    animate: Boolean,
+    cellDay: OpenDayKey?,
+    stage: DayStage,
+): DayFlights {
+    val entrance = dayEntrance(stage)
+    return remember(this, cellDay, animate, entrance) { DayFlights(shared, this, bounds, animate, cellDay, entrance) }
 }
 
 /**
@@ -816,14 +891,56 @@ private fun Modifier.recedingEdge(shape: Shape, edge: () -> Float): Modifier =
         alpha = GestureBack.EDGE_ALPHA * edge()
     }
 
-/** A stage on its way out: hidden from TalkBack, and every touch on it is spent before it reaches anything. */
-private fun Modifier.leaving(leaving: Boolean): Modifier = if (!leaving) {
-    this
-} else {
-    clearAndSetSemantics {}
+/**
+ * A stage's [touch] rule ([stageTouch]) on its box. One that does not take
+ * touches is hidden from TalkBack. One that [StageTouch.SWALLOWS] them spends
+ * every touch on it before it reaches anything. One that [StageTouch.PASSES]
+ * them spends none: its [TouchShield] keeps them from its controls, and its
+ * layer's [sharesTouches] sends them on to the page.
+ */
+private fun Modifier.stageTouches(touch: StageTouch): Modifier = when (touch) {
+    StageTouch.TAKES -> this
+    StageTouch.PASSES -> clearAndSetSemantics {}
+    StageTouch.SWALLOWS -> clearAndSetSemantics {}
         .pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
         }
+}
+
+/**
+ * A touch target that does nothing with a touch and never consumes one, so
+ * anything else the touch reaches sees it as it came. Hit, it keeps the
+ * layouts under it from the touch, unless it [shares] it with them.
+ * `sharePointerInputWithSiblings` acts at the level of the layout it is on:
+ * that layout's own siblings, never a parent's.
+ */
+internal class TouchThrough(var shares: Boolean) : Modifier.Node(), PointerInputModifierNode {
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = Unit
+
+    override fun onCancelPointerInput() = Unit
+
+    override fun sharePointerInputWithSiblings(): Boolean = shares
+}
+
+private data class TouchThroughElement(val shares: Boolean) : ModifierNodeElement<TouchThrough>() {
+    override fun create() = TouchThrough(shares)
+
+    override fun update(node: TouchThrough) {
+        node.shares = shares
+    }
+}
+
+/** On the days' layer while it [daysPassTouches]: each touch on it also reaches the page's layer under it. */
+private fun Modifier.sharesTouches(): Modifier = this then TouchThroughElement(shares = true)
+
+/**
+ * Over a day that [StageTouch.PASSES] touches, above its content: the touch
+ * hits this and none of the day's controls under it, and nothing consumes it,
+ * so the page under the day's layer gets it as it came ([sharesTouches]).
+ */
+@Composable
+private fun BoxScope.TouchShield() {
+    Box(Modifier.matchParentSize().then(TouchThroughElement(shares = false)))
 }
