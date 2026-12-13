@@ -254,10 +254,10 @@ So "ready for the phone pass" means:
 |---|---|---|---|---|---|
 | A0 | S1 (F2's picker note) | Merge writer H's T10 (feat/ux-picker-result) first: it changes `account/AccountParts.kt`, which A1 also changes | inline | done | f07c556 |
 | A1 | S1, S6 type scale, S7 | Foundations F1–F10: theme, `ui/AppButtons.kt`, StateBlock, EditorStatus rule, PageHeader, spacing tokens, PaperDialog, dead code; the shared buttons (AlmanacButton, PlainButton, EditorPrimaryButton, EditorOutlinedButton) become thin wrappers over the set | delegated writer (context backstop: the parent's session is long and coordinates the parallel units), worktree `feat/ux-audit-base` | done | d3136b0, e90c708, 304ac82, 19d8953 |
-| A2 | S2–S7 for its files | Pairing, login, account and picker, plus S9 | delegated writer, parallel with A3 and A4 (disjoint surfaces, several minutes each), worktree `feat/ux-audit-pair` | in progress (from 6ad335f) | — |
+| A2 | S2–S7 for its files | Pairing, login, account and picker, plus S9 | delegated writer, parallel with A3 and A4 (disjoint surfaces, several minutes each), worktree `feat/ux-audit-pair` | done (L12) | eeb4bbc, bf36dcb, 76982b3, 4898c19, a2c9324, merge 2227cb6, 7afbb4c |
 | A3 | S2–S7 for its files | Calendar, album, ledger panel, waiting sheet | delegated writer, parallel, worktree `feat/ux-audit-cal` | done (L8) | 14c7b6f, 085d2e9, 65200ea, 5c12052, merge 8860f13 |
 | A4 | S2–S7 for its files | Day surfaces (surprises/*, ideas) | delegated writer, parallel, worktree `feat/ux-audit-day` | done (L10) | fca42c1, 099ec35, 9d22533, 0451c36, merge 19d0163, 432d2c7 |
-| A5 | S1 F10 guard, all | Merge A2–A4, the `TextButton(`/`AlertDialog(` source guard, full suite and assembleDebug once | inline | pending | — |
+| A5 | S1 F10 guard, all | Merge A2–A4, the `TextButton(`/`AlertDialog(` source guard, full suite and assembleDebug once | inline | done (L13) | 08b8288, fcae760, 7afbb4c, guard test |
 | A6 | S0–S8 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | pending | — |
 
 ## Log
@@ -304,3 +304,17 @@ So "ready for the phone pass" means:
   - **Rule 6:** button labels never wrap. The source buttons now measure their labels with TextMeasurer and stack 12 dp apart when a label wouldn't fit on one line. Tiles test their longest word, which I asked UX to confirm. RED was a compile failure on the new `sourceLayout(style, labelWidthsDp, widthDp)`; GREEN was `surprises.*` with exit 0, and MediaSourcesTest gave 10/10.
   - **Follow-up, not blocking:** an `interactionSource` parameter on PrimaryButton and SecondaryButton, so «¡Girar!», «Otras ideas» and the picker stop copying tokens.
   - **Seam:** with A3 and A4 merged and the follow-ups in, the run gave 1037 tests, 0 failures, and assembleDebug built.
+- **L12** (2026-12-13) A2 is done in five commits (eeb4bbc, bf36dcb, 76982b3, 4898c19, a2c9324) and merged as 2227cb6. On its branch the run gave 1049 tests, 0 failures, and assembleDebug built.
+  - **S9, partly:** the pinned blocks on P1, P2 and P4 use a local `PinnedStep`, because A1's `PinnedActions` would double the 20 dp sides inside CalendarScreen.
+  - **Test-first, partly:** A33's two tests were written together with the code, so no RED was observed for them.
+  - **Fixed inline in 7afbb4c:**
+    - a «Quitar» that was confirmed is still applied when the page leaves during the 150 ms fade (`RemoveQuestion.pageLeft`). RED was the unresolved `pageLeft`; GREEN was `account.*` with exit 0;
+    - `AlmanacTypography` is built lazily. Before, touching `AppType` first gave null roles, which A2 found in a JVM test;
+    - three unused alert drawables are deleted.
+  - **Accepted:**
+    - «Volver» as P3's back label;
+    - «Invitando…» as P2's busy label;
+    - P4's «Reintentar» after a failure;
+    - a hero save failure shows only on the result page.
+  - **Open with UX:** P2 waiting holds four pinned buttons; P3's field is disabled, not read-only, while checking; the P2 waiting line shows a check mark.
+- **L13** (2026-12-13) A5 is done. A rescan finds no side-by-side button rows and no `TextButton(` or `AlertDialog(` in main. The source guard `ui/NoTextLinkButtonsTest` is added; its matcher is pinned on a sample, since the tree was already clean and no RED could be observed. With A1–A4 and the follow-ups, the full run gives 1081 tests, 0 failures, and assembleDebug built.
