@@ -820,3 +820,22 @@ brackets. She can change any of them later.
     - item 6: the phone checks.
 
     Verification joins the feature-end verifier (the same rule as T8), because the write path (`saveCoupleSettings`) was already verified in L12. The phone checks are listed in the writer's report: the rows and icons, the pages, the sheet layout, the back paths, «Quitar»'s fade-through, TalkBack, a rejected save, and two phones.
+- **L15** (2026-12-12) The verifier on fc1809c..7dfb9cf found one blocker. Writer A has the correction batch.
+  - **Verdicts:**
+    - MET: U1.1, U1.2, U1.4, U1.5, U1.7, U1.9, U1.10, U1.11, U1.12.
+    - PARTLY MET: U1.3 (B1, and the builder's editable days, which aren't cached across dispose), U1.6 (the type label arrives late on a first open from the grid, as it already did at the baseline), U1.8 (the approximate shapes).
+    - Front D's L119 guarantees hold. The deferred tap's touch-down read is reachable only once `fix/back-tail-taps` lands.
+    - Run: 694 tests, 0 failures (687 plus 7 probes). Evidence is in `scratchpad/ux-a-verify/`.
+  - **B1:** a cancelled tap's unclaimed result is served stale on the next open, however old it is, because `prefetch`/`open` start no read (DayRead.kt:134-145). At 573ace3 every open read fresh.
+    - **Decision:** keep an unclaimed result for 30 s from the end of its read. After that, read fresh behind the skeleton, never show the old value and then refresh it.
+  - **Advisories in the same batch:**
+    - Reserve the type label's line while the type is unknown, and fade the label in with the content's crossfade. This closes the writer's finding and keeps U1.8.
+    - Offline, the album day stays readable when only a mark read fails (P5 regression).
+    - Hold CONFIRM during an uncommitted predictive back, and fire it on cancel if the content is in. If that isn't a small change, writer A reports instead.
+    - Fix the whitespace nit at CalendarScreen.kt:1964.
+  - **Accepted:**
+    - the builder's editable days are not cached;
+    - the builder refused by the rules shows the error row in the album (P4), which the rules never cause;
+    - the reads start in `remember`;
+    - the cache has no size bound.
+  - **Next:** a recheck limited to B1 and the batch, by a fresh verifier. Then the merge into `feat/ux-app`.
