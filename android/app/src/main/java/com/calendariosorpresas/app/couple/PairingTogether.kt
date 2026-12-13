@@ -3,10 +3,15 @@ package com.calendariosorpresas.app.couple
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,9 +45,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.time.MonthDay
-
-/** The sheets, 56 dp under the header with the 24 the pairing screens already leave (board Entrar-Espera). */
-private val SheetsTop = 32.dp
 
 /** «¡Ya están juntos!», in the board's heading's place: 48 dp under the sheets. */
 private val WordsTop = 48.dp
@@ -158,18 +160,24 @@ internal fun TogetherPage(
         }
     }
 
-    Box(Modifier.graphicsLayer { alpha = shown.value }) {
-        Column(Modifier.fillMaxWidth()) {
-            PairingPages(
-                pages = pages,
-                paper = paper.value,
-                ink = ink.value,
-                modifier = Modifier.padding(top = SheetsTop),
-            )
+    // The words' line is kept from the start, so the centred scene does not move when they come.
+    val wordsLine = with(LocalDensity.current) { MaterialTheme.typography.headlineSmall.lineHeight.toDp() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = shown.value },
+    ) {
+        // The scene centred between the header and the bottom (S4, E1).
+        Column(
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            PairingPages(pages = pages, paper = paper.value, ink = ink.value)
             Box(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = WordsTop)
+                    .heightIn(min = wordsLine)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             ) {
                 if (together) Title(TOGETHER, Modifier.graphicsLayer { alpha = words.value })
@@ -179,7 +187,7 @@ internal fun TogetherPage(
         if (waitingCopy != null && waiting.value > 0f) {
             Column(
                 Modifier
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .graphicsLayer { alpha = waiting.value }
                     .clearAndSetSemantics {},
             ) {

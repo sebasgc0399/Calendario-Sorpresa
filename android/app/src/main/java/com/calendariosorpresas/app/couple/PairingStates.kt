@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.couple
 
+import com.calendariosorpresas.app.ui.StateKind
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.time.Instant
 import java.time.MonthDay
@@ -7,6 +8,32 @@ import java.time.MonthDay
 // The pairing screens' states and moves (U3.4, P1-P5), as data, so each
 // screen's rules are checked without Compose or Firestore's reads.
 // CoupleSetup.kt and the Pairing*.kt screens show them and run the writes.
+
+// The pairing screen
+
+/** The pairing screen's load of the user's couple. */
+internal sealed interface SetupState {
+    data object Loading : SetupState
+    data object Error : SetupState
+
+    /** Loaded: the home ([HomePage]) follows the user's couple and its pending invite. */
+    data object Ready : SetupState
+}
+
+/** A [com.calendariosorpresas.app.ui.StateBlock] the pairing screen shows instead of a step. */
+internal data class SetupBlock(val kind: StateKind, val message: String)
+
+/**
+ * The state block in [state] (S4), with the [home] and [entry] steps:
+ * a centred progress while loading, the failed load, and, once paired with
+ * no step to show, the calendars that could not be created. Null while a
+ * step shows.
+ */
+internal fun setupBlock(state: SetupState, home: HomePage?, entry: EntryPage?): SetupBlock? = when (state) {
+    SetupState.Loading -> SetupBlock(StateKind.LOADING, LOADING_TEXT)
+    SetupState.Error -> SetupBlock(StateKind.ERROR, STATUS_FAILED)
+    SetupState.Ready -> if (home == null && entry == null) SetupBlock(StateKind.ERROR, CALENDARS_FAILED) else null
+}
 
 // P1 «Para empezar»
 
@@ -78,6 +105,73 @@ internal fun canShare(state: InvitationState): Boolean = state is InvitationStat
 /** «Crear otra invitación» needs a settled invitation: one that works, or one that expired. */
 internal fun canRenew(state: InvitationState): Boolean = state is InvitationState.Ready || state == InvitationState.Expired
 
+/** P2's buttons (UX batch S3). */
+internal enum class InvitationButton { SHARE, COPY, RENEW, RETRY, HAVE_INVITATION }
+
+/** P2's pinned block in a state: its [primary] on top, the [secondaries] under it; [busy] while a code is written. */
+internal data class InvitationActions(
+    val primary: InvitationButton,
+    val secondaries: List<InvitationButton>,
+    val busy: Boolean = false,
+)
+
+/**
+ * P2's buttons in [state] (S3): with a code, or while one is written (busy),
+ * «Compartir enlace» on top, then «Copiar código» and «Crear otra
+ * invitación»; once it no longer works, «Crear otra invitación» on top with
+ * no share and no copy; after a failed write, «Reintentar». «Tengo una
+ * invitación» is always the last Secondary.
+ */
+internal fun invitationActions(state: InvitationState): InvitationActions {
+    val code = listOf(InvitationButton.COPY, InvitationButton.RENEW, InvitationButton.HAVE_INVITATION)
+    return when (state) {
+        is InvitationState.Ready, InvitationState.Joined -> InvitationActions(InvitationButton.SHARE, code)
+        InvitationState.Creating -> InvitationActions(InvitationButton.SHARE, code, busy = true)
+        InvitationState.Expired -> InvitationActions(InvitationButton.RENEW, listOf(InvitationButton.HAVE_INVITATION))
+        is InvitationState.Failed -> InvitationActions(InvitationButton.RETRY, listOf(InvitationButton.HAVE_INVITATION))
+    }
+}
+
+/** Whether [button] takes a tap in [state]: share and copy need a code that works, a new code a settled one. */
+internal fun invitationButtonEnabled(button: InvitationButton, state: InvitationState): Boolean = when (button) {
+    InvitationButton.SHARE, InvitationButton.COPY -> canShare(state)
+    InvitationButton.RENEW -> canRenew(state)
+    InvitationButton.RETRY -> state is InvitationState.Failed
+    InvitationButton.HAVE_INVITATION -> true
+}
+
+/** «Crear otra invitación» asks first (text 95) only while the code it replaces still works. */
+internal fun renewAsks(state: InvitationState): Boolean = state is InvitationState.Ready
+
+/** «Código copiado» (text 94) shows only below Android 13, whose own confirmation of a copy is missing. */
+internal fun confirmsCopy(sdkInt: Int): Boolean = sdkInt < ANDROID_13
+
+private const val ANDROID_13 = 33
+
+/** What P2's sheet shows (S4): never a skeleton for good. */
+internal enum class InviteSheet {
+    /** The QR and the code that works. */
+    CODE,
+
+    /** The QR's and the code's places, while a code is written. */
+    SKELETON,
+
+    /** The old code, muted and struck through, with no QR: it no longer works. */
+    STRUCK_CODE,
+
+    /** The failed write's state block in the sheet's place. */
+    FAILURE,
+}
+
+/** P2's sheet in [state], [coupleCode] being the couple's last code; null for no sheet (no code to show). */
+internal fun inviteSheet(state: InvitationState, coupleCode: String?): InviteSheet? = when (state) {
+    is InvitationState.Ready -> InviteSheet.CODE
+    InvitationState.Creating -> InviteSheet.SKELETON
+    InvitationState.Expired -> coupleCode?.let { InviteSheet.STRUCK_CODE }
+    is InvitationState.Failed -> InviteSheet.FAILURE
+    InvitationState.Joined -> null
+}
+
 /**
  * The couple whose join P2 listens for (the snapshot listener, call sequence
  * 5): the user's own couple once written, until the partner joins.
@@ -138,6 +232,9 @@ internal fun inviteCodeInText(text: String): String? =
 internal fun codeFieldText(typed: String): String =
     inviteCodeInText(typed) ?: codeInput(typed.filterNot { it == CODE_HYPHEN }).take(CODE_LENGTH)
 
+/** While P3 checks a code it says «Comprobando…» (text 92) and the field takes no typing. */
+internal fun codeChecks(state: CodeEntryState): Boolean = state is CodeEntryState.Checking
+
 /** P3 for the field's [text]: typing until it has 8 characters, then checking it. */
 internal fun codeEntryFor(text: String): CodeEntryState =
     if (text.length < CODE_LENGTH) CodeEntryState.Typing else CodeEntryState.Checking(text)
@@ -190,6 +287,21 @@ internal fun joinStateOf(result: JoinResult): JoinState = when (result) {
 
 /** «Unirme» needs a complete birthday, and runs once: a failure retries with «Reintentar». */
 internal fun joinEnabled(birthday: MonthDay?, state: JoinState): Boolean = birthday != null && state == JoinState.Choosing
+
+/** P4's Primary: its [text], whether it takes a tap, and whether it shows «Uniéndome…» ([busy]). */
+internal data class JoinButton(val text: String, val enabled: Boolean, val busy: Boolean)
+
+/**
+ * P4's Primary in [state] (S4): «Unirme» once a [birthday] is chosen, busy
+ * as «Uniéndome…» while the join runs and until P5 takes over, «Reintentar»
+ * after a failure, and off after a refusal.
+ */
+internal fun joinButton(birthday: MonthDay?, state: JoinState): JoinButton = when (state) {
+    JoinState.Choosing -> JoinButton(JOIN, enabled = joinEnabled(birthday, state), busy = false)
+    JoinState.Joining, JoinState.Joined -> JoinButton(JOIN, enabled = true, busy = true)
+    JoinState.Failed -> JoinButton(RETRY, enabled = birthday != null, busy = false)
+    JoinState.Own, JoinState.AlreadyPaired -> JoinButton(JOIN, enabled = false, busy = false)
+}
 
 // P3-P5 over the home
 
