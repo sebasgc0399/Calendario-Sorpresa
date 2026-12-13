@@ -1,7 +1,8 @@
 // Pairs the two test accounts in TEST_COUPLE_ID and loads two test Christmas
 // calendars for the whole December 2026 into the cloud Firestore, one in each
-// direction: the test builder builds TEST_CALENDAR_ID for the test recipient,
-// and the test recipient builds TEST_SWAPPED_CALENDAR_ID for the test builder.
+// direction, named as the app names them (testCalendarId: the month and the
+// builder's uid): the test builder builds TEST_CALENDAR_ID for the test
+// recipient, and the test recipient builds TEST_SWAPPED_CALENDAR_ID for the test builder.
 // It signs in as each account and goes through the security rules like the app
 // does, so it needs no admin credentials. Running it again overwrites what it
 // wrote and leaves the couple as it is, except that it settles the test
@@ -30,20 +31,23 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore'
 import { getMetadata, getStorage, ref as storageRef, uploadBytes } from 'firebase/storage'
 import {
   CHRISTMAS_DAY,
-  TEST_CALENDAR_ID,
+  TEST_ANNIVERSARIES,
+  TEST_BUILDER_BIRTHDAY,
   TEST_COUPLE_ID,
-  TEST_INVITER_BIRTHDAY,
   TEST_LAST_SURPRISE_DAY,
   TEST_PHOTO_DAYS,
-  TEST_SWAPPED_CALENDAR_ID,
+  TEST_RECIPIENT_BIRTHDAY,
   firebaseConfig,
-  requireEnv,
+  inviterName,
+  newInviteCode,
   signInAs,
   storageBucket,
+  testCalendarId,
   testPhotoPath,
 } from './cloud.mjs'
 
@@ -71,30 +75,88 @@ const auth = getAuth(app)
 const db = getFirestore(app)
 const storage = getStorage(app, storageBucket())
 
-// Pairs the test accounts the way the app does: the test builder, signed in,
-// invites the test recipient's email, and the test recipient joins. A couple
-// that is already complete stays as it is.
+// The test calendars are named by their builders' uids, so the seed learns both
+// uids first.
+const recipientUid = await signInAs(auth, 'TEST_RECIPIENT')
+const builderUid = await signInAs(auth, 'TEST_BUILDER')
+const TEST_CALENDAR_ID = testCalendarId(builderUid)
+const TEST_SWAPPED_CALENDAR_ID = testCalendarId(recipientUid)
+
+// Pairs the test accounts the way the app does (the UX block, U3): the test
+// builder, signed in, creates the couple and an invite code in one batch, and
+// the test recipient reads the invite by its code and joins in one batch that
+// deletes it. Each writes their own email (memberEmails) and birthday on the
+// way. A couple left with one member gets a new code first. A couple that is
+// already complete stays, and gets whatever email, birthday or anniversaries it lacks.
 async function pairTestAccounts(builderUid, recipientUid) {
   const coupleRef = doc(db, 'couples', TEST_COUPLE_ID)
   const builderCouples = await getDocs(
     query(collection(db, 'couples'), where('memberUids', 'array-contains', builderUid)),
   )
-  const couple = builderCouples.docs.find((found) => found.id === TEST_COUPLE_ID)
-  if (!couple) {
-    await setDoc(coupleRef, {
-      memberUids: [builderUid],
-      createdBy: builderUid,
-      inviterEmail: auth.currentUser.email,
-      invitedEmail: requireEnv('TEST_RECIPIENT_EMAIL').toLowerCase(),
-      inviterBirthday: TEST_INVITER_BIRTHDAY,
+  const couple = builderCouples.docs.find((found) => found.id === TEST_COUPLE_ID)?.data()
+  if (!couple?.memberUids.includes(recipientUid)) {
+    const code = newInviteCode()
+    const batch = writeBatch(db)
+    if (!couple) {
+      batch.set(coupleRef, {
+        memberUids: [builderUid],
+        createdBy: builderUid,
+        createdAt: serverTimestamp(),
+        memberEmails: { [builderUid]: auth.currentUser.email },
+        birthdays: { [builderUid]: TEST_BUILDER_BIRTHDAY },
+        inviteCode: code,
+      })
+    } else {
+      // The old code's invite goes only while it still names this couple: an
+      // expired code may since have been reissued to someone else's couple.
+      const oldCode = couple.inviteCode
+      const oldInvite = oldCode ? await getDoc(doc(db, 'invites', oldCode)) : null
+      if (oldInvite?.exists() && oldInvite.data().coupleId === TEST_COUPLE_ID) {
+        batch.delete(doc(db, 'invites', oldCode))
+      }
+      batch.update(coupleRef, { inviteCode: code })
+    }
+    batch.set(doc(db, 'invites', code), {
+      coupleId: TEST_COUPLE_ID,
+      inviterUid: builderUid,
+      inviterName: inviterName(auth),
       createdAt: serverTimestamp(),
     })
-  }
-  if (!couple?.data().memberUids.includes(recipientUid)) {
+    await batch.commit()
+
     await signInAs(auth, 'TEST_RECIPIENT')
-    await updateDoc(coupleRef, { memberUids: arrayUnion(recipientUid) })
+    const invite = await getDoc(doc(db, 'invites', code))
+    const join = writeBatch(db)
+    join.update(doc(db, 'couples', invite.data().coupleId), {
+      memberUids: arrayUnion(recipientUid),
+      [`memberEmails.${recipientUid}`]: auth.currentUser.email,
+      [`birthdays.${recipientUid}`]: TEST_RECIPIENT_BIRTHDAY,
+      inviteCode: deleteField(),
+    })
+    join.delete(doc(db, 'invites', code))
+    await join.commit()
   }
-  console.log(`Paired the test accounts in couples/${TEST_COUPLE_ID}.`)
+
+  // From «Tu cuenta»: each member sets their own email and birthday, either one
+  // the anniversaries.
+  for (const [account, uid, birthday] of [
+    ['TEST_BUILDER', builderUid, TEST_BUILDER_BIRTHDAY],
+    ['TEST_RECIPIENT', recipientUid, TEST_RECIPIENT_BIRTHDAY],
+  ]) {
+    if (auth.currentUser?.uid !== uid) await signInAs(auth, account)
+    const stored = (await getDoc(coupleRef)).data()
+    const settings = {}
+    if (stored.memberEmails?.[uid] !== auth.currentUser.email) settings[`memberEmails.${uid}`] = auth.currentUser.email
+    if (stored.birthdays?.[uid] !== birthday) settings[`birthdays.${uid}`] = birthday
+    if (JSON.stringify(stored.anniversaries ?? []) !== JSON.stringify(TEST_ANNIVERSARIES)) {
+      settings.anniversaries = TEST_ANNIVERSARIES
+    }
+    if (Object.keys(settings).length) await updateDoc(coupleRef, settings)
+  }
+  console.log(
+    `Paired the test accounts in couples/${TEST_COUPLE_ID}: birthdays ${TEST_BUILDER_BIRTHDAY} and ` +
+      `${TEST_RECIPIENT_BIRTHDAY}, anniversaries ${TEST_ANNIVERSARIES.join(' and ')}.`,
+  )
 }
 
 // A member who owes their partner can neither fill nor open a day (answer 45),
@@ -126,7 +188,7 @@ async function writeSurprise(ref, data) {
   await setDoc(ref, data)
 }
 
-// Vouchers and a challenge of TEST_CALENDAR_ID, with the date each one ends:
+// Vouchers and a challenge of the test builder's calendar, with the date each one ends:
 // day 22's voucher lasts until the end of 2027 and day 23's challenge is due by
 // December 30. check:lock finds them by their type.
 const AFTER_2027 = Timestamp.fromDate(new Date(YEAR + 2, 0, 1))
@@ -145,7 +207,7 @@ const TEST_CHALLENGES = { 23: unlockAt(31) }
 const surpriseFile = (calendarId, day, name) => `calendars/${calendarId}/surprises/${String(day).padStart(2, '0')}/${name}`
 const testPhoto = (day) => ({
   type: 'photo',
-  files: [{ path: testPhotoPath(day), contentType: 'image/png', bytes: TEST_PHOTO }],
+  files: [{ path: testPhotoPath(TEST_CALENDAR_ID, day), contentType: 'image/png', bytes: TEST_PHOTO }],
 })
 const album = (calendarId, day, count) => ({
   type: 'photo',
@@ -302,8 +364,7 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
   )
 }
 
-const recipientUid = await signInAs(auth, 'TEST_RECIPIENT')
-const builderUid = await signInAs(auth, 'TEST_BUILDER')
+await signInAs(auth, 'TEST_BUILDER')
 await pairTestAccounts(builderUid, recipientUid)
 await settleTestDebts(builderUid, recipientUid)
 
