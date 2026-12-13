@@ -9,14 +9,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -29,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
@@ -41,6 +44,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.surprises.EditorStatus
+import com.calendariosorpresas.app.surprises.StatusPlacement
+import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import java.time.LocalDate
 import kotlinx.coroutines.launch
@@ -65,7 +71,7 @@ fun LoginScreen(modifier: Modifier = Modifier, invitationLine: String? = null) {
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(horizontal = Spacing.Side, vertical = 24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -76,7 +82,7 @@ fun LoginScreen(modifier: Modifier = Modifier, invitationLine: String? = null) {
             color = MaterialTheme.colorScheme.primary,
             textAlign = TextAlign.Center,
             modifier = Modifier
-                .padding(top = 44.dp, start = 8.dp, end = 8.dp)
+                .padding(top = 44.dp)
                 .semantics { heading() },
         )
         invitationLine?.let { line ->
@@ -86,7 +92,7 @@ fun LoginScreen(modifier: Modifier = Modifier, invitationLine: String? = null) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .padding(top = 12.dp, start = 8.dp, end = 8.dp)
+                    .padding(top = 12.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
@@ -102,20 +108,11 @@ fun LoginScreen(modifier: Modifier = Modifier, invitationLine: String? = null) {
                 }
             },
             modifier = Modifier
-                .padding(top = 64.dp, start = 8.dp, end = 8.dp)
+                .padding(top = 64.dp)
                 .fillMaxWidth(),
         )
-        error?.let { message ->
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .padding(top = 16.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
+        // F4: a failure is never bare text; the status line 8 dp under the button it answers (F5).
+        error?.let { message -> EditorStatus(text = message, failed = true, placement = StatusPlacement.UNDER_CONTROL) }
         TestAccountForm()
     }
 }
@@ -176,10 +173,26 @@ private fun LiftedCorner(modifier: Modifier) {
     }
 }
 
+/** Google's button is never shorter than the set's full buttons, so a larger font grows it instead of clipping (S4). */
+internal val GoogleButtonMinHeight = 52.dp
+
+/**
+ * Google's button's colors: [paper] and the ink at rest; while signing in a
+ * faint wash of the ink, with the words still in the ink at full strength
+ * (S4: at half strength they read at 3.12:1).
+ */
+internal fun googleButtonColors(scheme: ColorScheme, paper: Color): ButtonColors = ButtonColors(
+    containerColor = paper,
+    contentColor = scheme.onSurface,
+    disabledContainerColor = scheme.onSurface.copy(alpha = 0.06f),
+    disabledContentColor = scheme.onSurface,
+)
+
 /**
  * Google's button in the board's shape, in the palette's tones: the almanac's
  * whitest paper, the outline and the ink. Only Google's mark keeps its own
- * colors. While signing in it reads «Entrando…», without the mark.
+ * colors. While signing in it reads «Entrando…», in full ink, with a small
+ * progress mark in place of Google's.
  */
 @Composable
 private fun GoogleButton(busy: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -189,22 +202,19 @@ private fun GoogleButton(busy: Boolean, onClick: () -> Unit, modifier: Modifier 
         onClick = onClick,
         shape = PillShape,
         border = if (busy) null else BorderStroke(1.dp, colors.outline),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = LocalPalette.current.almanac.notebook,
-            contentColor = colors.onSurface,
-            disabledContainerColor = colors.onSurface.copy(alpha = 0.06f),
-            disabledContentColor = colors.onSurface.copy(alpha = 0.5f),
-        ),
-        modifier = modifier.height(52.dp),
+        colors = googleButtonColors(colors, LocalPalette.current.almanac.notebook),
+        modifier = modifier.heightIn(min = GoogleButtonMinHeight),
     ) {
-        if (!busy) {
+        if (busy) {
+            CircularProgressIndicator(color = colors.onSurface, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+        } else {
             Image(
                 painter = painterResource(R.drawable.entrar_google_g),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
             )
-            Spacer(Modifier.width(12.dp))
         }
+        Spacer(Modifier.width(12.dp))
         Text(
             text = if (busy) "Entrando…" else "Entrar con Google",
             style = MaterialTheme.typography.titleSmall,
