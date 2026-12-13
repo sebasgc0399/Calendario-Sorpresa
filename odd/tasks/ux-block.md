@@ -549,8 +549,8 @@ brackets. She can change any of them later.
 | T4 | S2, S3 | U2 picker: selector-cumple SPEC; the «Tu cumpleaños» and anniversary rows in «Tu cuenta» | writer C | done (L9) | 208469f..d02b392 (feat/ux-picker), merged 31483cb |
 | T4b | S2, S3 | U2.5/U2.6 in «Tu cuenta»: the date rows before «Avisos» (A19, the T40 icon), the «Tu cumpleaños» and «Aniversario» pages with the picker, «Agregar aniversario», «Quitar» | writer E (feat/ux-account) | done (L14) | c47794f, merged 634a101 |
 | T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | done (L12) | 7f460f2, 73c15e6 (feat/ux-data), merged 0cc10a4 |
-| T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | writer F (feat/ux-pair) | in progress | — |
-| T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | writer F with T6 | in progress | — |
+| T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | writer F (feat/ux-pair) | written, verifying | 17c1d2c, b4754da, 5b7e329 |
+| T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | writer F with T6 | written, verifying | b8f24a6 |
 | T8 | S6 | U4 engine: SoundPool, the switch, the tick, the tear, the result (the five OGGs into res/raw) | writer D | done (L5) | d0a5290, 42ddbed, 28c2422 (feat/ux-sounds) |
 | T9 | S6 | U4 tail: the reveal with T2's CONFIRM, the pairing chime with T6's P5 | after T2 and T6 | open | — |
 
@@ -839,3 +839,31 @@ brackets. She can change any of them later.
     - the reads start in `remember`;
     - the cache has no size bound.
   - **Next:** a recheck limited to B1 and the batch, by a fresh verifier. Then the merge into `feat/ux-app`.
+- **L16** (2026-12-12) Writer F's T6 and T7 are written on `feat/ux-pair`.
+  - **Commits:**
+    - 17c1d2c `feat(couple): build and read invite links, and encode the invite's QR`. InviteLinkTest 11, InviteQrTest 5.
+    - b4754da `feat(couple): add the pairing screens' states and texts`. PairingStatesTest 18, PairingTextTest 8.
+    - 5b7e329 `feat(couple): pair by link, QR and code on screens P1-P5`. Compiles; no JVM test.
+    - b8f24a6 `feat(app): open invite links and keep their code through sign-in`. LoginPageTest 4/4. Its two new cases weren't seen failing first.
+    - Full run: 828 tests, 0 failures (784 + 44). The QR uses ZXing core 3.5.4, EC M, with a 4-module quiet zone.
+  - **Departures:**
+    - three placeholder texts, and the login line «Tengo una invitación»;
+    - reused strings: «Invitando…», «Listo», STATUS_FAILED;
+    - P5 on front D's `PairingPages`, with the writer's own 300/400/2000 ms timing;
+    - P3 checks the code by itself at 8 characters and accepts a pasted link;
+    - no visible back arrows;
+    - `launchMode="singleTop"`;
+    - the link's code reaches CoupleSetup through a CompositionLocal from MainActivity;
+    - paired users get a dialog from `PairedInviteLink`.
+  - **Risk:** item 5 (ZXing, the manifest), item 2 (the writes go only through writer B's functions), item 6, and possibly item 3 (`PairingPages.partnerFill`, `BirthdayChoice` removed). The independent verifier is running (`scratchpad/ux-f-verify-brief.md`).
+  - **Texts 87–90 go to the parent, who decides new text** («Asistente UX y UI»). They stay placeholders until then. The assistant recommends:
+    - 87: «Esta invitación ya no sirve.»
+    - 88: «Ya tienes pareja en la app.»
+    - 89: «No se pudo comprobar el código. Revisa tu conexión e inténtalo de nuevo.»
+    - 90 (the login line): «Entra para aceptar la invitación.»
+  - **P5's motion** was asked of Video Studio. The design intent: on both phones the partner's dashed sheet fills in, then CONFIRM plus the 3-note chime when the fill completes, then on to the calendar. Copy «Asistente UX y UI» on the answer.
+  - **Front D's fix:** writer G committed 8b193ba `fix(app): let the grid take taps while a day goes home` on `fix/back-tail-taps`.
+    - A pure `stageTouch(stage, to)` decides the routing: a day going home passes touches through a non-consuming shield.
+    - The host is now two AnimatedContents on one transition, so the days' layer can share touches with the page's layer. Reason: Compose 1.13.1 reads `sharePointerInputWithSiblings` only on the hit child layout's own chain.
+    - Tests: StageTouchTest 7. Full run: 643 tests, 0 failures.
+    - An independent verifier is running (`scratchpad/tailtaps-verify-brief.md`). The phone probe comes after it.
