@@ -359,3 +359,16 @@ So "ready for the phone pass" means:
   - The guard `ui/almanac/PressVeilPlacesTest` pins where the veil may stay: MonthDayPicker (3: the sheet, the days and the sheet's own drawn arrow), CalendarScreen (1, the grid's day) and PencilIdeasList (1, the idea row). Its RED named AlbumScreen×2 and SurpriseDialog×1.
   - The parent also accepted the one-line display titles and asked that the login screen and the calendar header go into UX's fs 1.0 and 1.3 screenshot set.
   - The full run gives 1094 tests, 0 failures, and assembleDebug built.
+- **L17** (2026-12-13) The batched phone pass (one worker driving the SM-S918B) installed the APK of 94f09f0 with `install -r`, after the signer check, and kept the app's data.
+  - **Early stop:** it stopped at 11:44, because of physical touches it hadn't made (the notification shade). The final tally was 15 PASS, 1 FAIL, 79 NOT RUN, 24 N/A and 3 NEEDS USER. Every setting was restored, and nothing was spun, paid, sent or saved.
+  - **The FAIL is N7, at 1.3×:** «Otras ideas» wrapped to two lines beside «MENSAJES RÁPIDOS», and the row grew to 52.3 dp. In the fix, the heading takes the row's weight, so the heading wraps and never the button. The full run gives 1094 tests, 0 failures, and assembleDebug built.
+  - **Not batch defects:**
+    - The double haptic on «Otras ideas» is the press haptic plus the release haptic. An adb tap puts them 1 ms apart; a finger puts them about 100 ms apart.
+    - The cold-start jump of about 15 dp when «Actualizando…» leaves comes from 6ae1cdd, before the batch.
+    - The empty ideas list on day 17's first open is L20's design: a prepare that fails or hits the cap shows no line. Why the server didn't prepare that day is a cloud question.
+    - «de 5 a 15 minutos» on a 12 s audio is MediaLimits' minimum, an open partner question (32).
+  - **Still to run** is most of the checklist, in a second window with the user away from the phone. Some checks need test data the account lacks:
+    - recipient days with content;
+    - the waiting sheet;
+    - a debt for the creditor card;
+    - the 2027 named calendars.
