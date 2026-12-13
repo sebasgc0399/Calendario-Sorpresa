@@ -49,8 +49,10 @@ internal data class FlyingNumber(
 
 /**
  * One frame: the region's height, the grid's twelve sheets ([grid] opacity;
- * [gridHides] the one the moving [sheet] stands for), the moving sheet and
- * the flying [number].
+ * [gridHides] the one the moving [sheet] stands for), the moving sheet, the
+ * flying [number], and the result's buttons' opacity ([actions]): the hero
+ * page's action block paints it; beside the inline sheet the buttons ride
+ * [MovingSheet.result] with the caps (D3e, C3).
  */
 internal data class PickerFrame(
     val regionHeight: Float,
@@ -58,25 +60,27 @@ internal data class PickerFrame(
     val gridHides: Int? = null,
     val sheet: MovingSheet? = null,
     val number: FlyingNumber? = null,
+    val actions: Float = 0f,
 )
 
 /** The frame [ms] after [move]'s lift, or [rest] at rest when no move runs. */
 internal fun pickerFrame(rest: PickerView, move: PickerMove?, ms: Float, geometry: PickerGeometry): PickerFrame =
     if (move == null) restFrame(rest, geometry) else moveFrame(move, ms, geometry)
 
-/** [view] at rest: the grid's twelve sheets; a page filling the region; the result in its 126 dp. */
+/** [view] at rest: the grid's twelve sheets; a page filling its 464.8 dp; the result sheet with its buttons. */
 internal fun restFrame(view: PickerView, geometry: PickerGeometry): PickerFrame = when (view) {
-    PickerView.Grid -> PickerFrame(regionHeight = PickerSize.GRID_HEIGHT, grid = 1f)
+    PickerView.Grid -> PickerFrame(regionHeight = geometry.pickingHeight, grid = 1f)
     is PickerView.Page -> PickerFrame(
-        regionHeight = PickerSize.GRID_HEIGHT,
+        regionHeight = geometry.pickingHeight,
         grid = 0f,
         sheet = MovingSheet(view.month, geometry.page, PickerSize.PAGE_BAND, page = 1f, label = 1f),
     )
     is PickerView.Result -> PickerFrame(
-        regionHeight = PickerSize.RESULT_HEIGHT,
+        regionHeight = geometry.resultHeight,
         grid = 0f,
-        sheet = MovingSheet(view.date.monthValue, PickerSize.RESULT, PickerSize.RESULT_BAND, result = 1f),
+        sheet = MovingSheet(view.date.monthValue, geometry.result.bounds, geometry.result.band, result = 1f),
         number = FlyingNumber(view.date, geometry.resultNumber, geometry.resultRing, primary = 1f),
+        actions = 1f,
     )
 }
 
@@ -94,7 +98,7 @@ private fun openMonth(month: Int, ms: Float, g: PickerGeometry): PickerFrame {
     val leave = 1f - PickerTiming.gridLeave.fractionAt(ms)
     val enter = PickerTiming.pageEnter.fractionAt(ms)
     return PickerFrame(
-        regionHeight = PickerSize.GRID_HEIGHT,
+        regionHeight = g.pickingHeight,
         grid = leave,
         gridHides = month,
         sheet = MovingSheet(
@@ -115,7 +119,7 @@ private fun back(month: Int, ms: Float, g: PickerGeometry): PickerFrame {
     val leave = 1f - PickerTiming.pageLeave.fractionAt(ms)
     val back = PickerTiming.gridReturn.fractionAt(ms)
     return PickerFrame(
-        regionHeight = PickerSize.GRID_HEIGHT,
+        regionHeight = g.pickingHeight,
         grid = back,
         gridHides = month,
         sheet = MovingSheet(
@@ -131,21 +135,23 @@ private fun back(month: Int, ms: Float, g: PickerGeometry): PickerFrame {
 
 /**
  * D3, from its start at R + 650 of the day's lift: the number and its circle
- * fly to the sheet (D3a-b), the page shrinks into it (D3c), the rest of the
- * page leaves (D3d), «Cambiar» and the caps enter (D3e), the region falls
- * to 126 (D3f).
+ * fly to the result sheet (D3a-b), the page shrinks into it (D3c), the rest
+ * of the page leaves (D3d), «Cambiar» and the caps enter (D3e), the region
+ * falls to 126 (D3f). On the hero page the number lands on the hero's 80 dp,
+ * the region keeps its height and the action block enters on D3e's row.
  */
 private fun choose(date: MonthDay, ms: Float, g: PickerGeometry): PickerFrame {
     val shrink = PickerTiming.sheetToResult.fractionAt(ms)
     val leave = 1f - PickerTiming.pageFade.fractionAt(ms)
     val day = date.dayOfMonth
+    val result = g.result
     return PickerFrame(
-        regionHeight = lerpFloat(PickerSize.GRID_HEIGHT, PickerSize.RESULT_HEIGHT, PickerTiming.region.fractionAt(ms)),
+        regionHeight = lerpFloat(g.pickingHeight, g.resultHeight, PickerTiming.region.fractionAt(ms)),
         grid = 0f,
         sheet = MovingSheet(
             month = date.monthValue,
-            bounds = lerp(g.page, PickerSize.RESULT, shrink),
-            band = lerpFloat(PickerSize.PAGE_BAND, PickerSize.RESULT_BAND, shrink),
+            bounds = lerp(g.page, result.bounds, shrink),
+            band = lerpFloat(PickerSize.PAGE_BAND, result.band, shrink),
             page = leave,
             label = leave,
             result = PickerTiming.resultEnter.fractionAt(ms),
@@ -156,25 +162,29 @@ private fun choose(date: MonthDay, ms: Float, g: PickerGeometry): PickerFrame {
             ring = flightAt(g.dayRing(day), g.resultRing, ms),
             primary = PickerTiming.sheetToResult.fractionAt(ms),
         ),
+        actions = PickerTiming.actionsEnter.fractionAt(ms),
     )
 }
 
 /**
- * «Cambiar»: the sheet grows into the page (C1), the number and its circle
- * go home into the cell (C2), the buttons and the caps leave (C3), the
- * page's content enters (C4), the region grows to 464.8 (C5).
+ * «Cambiar»: the result sheet grows into the page (C1, M2 from its bounds),
+ * the number and its circle go home into the cell (C2), the buttons and the
+ * caps leave (C3), the page's content enters (C4), the region grows to 464.8
+ * (C5). On the hero page the region keeps its height and the action block
+ * leaves on M2's O4 row.
  */
 private fun change(date: MonthDay, ms: Float, g: PickerGeometry): PickerFrame {
     val grow = PickerTiming.sheetGrow.fractionAt(ms)
     val enter = PickerTiming.pageEnter.fractionAt(ms)
     val day = date.dayOfMonth
+    val result = g.result
     return PickerFrame(
-        regionHeight = lerpFloat(PickerSize.RESULT_HEIGHT, PickerSize.GRID_HEIGHT, PickerTiming.region.fractionAt(ms)),
+        regionHeight = lerpFloat(g.resultHeight, g.pickingHeight, PickerTiming.region.fractionAt(ms)),
         grid = 0f,
         sheet = MovingSheet(
             month = date.monthValue,
-            bounds = lerp(PickerSize.RESULT, g.page, grow),
-            band = lerpFloat(PickerSize.RESULT_BAND, PickerSize.PAGE_BAND, grow),
+            bounds = lerp(result.bounds, g.page, grow),
+            band = lerpFloat(result.band, PickerSize.PAGE_BAND, grow),
             page = enter,
             pageRise = PickerTiming.RISE_DP * (1f - enter),
             label = enter,
@@ -186,6 +196,7 @@ private fun change(date: MonthDay, ms: Float, g: PickerGeometry): PickerFrame {
             ring = flightAt(g.resultRing, g.dayRing(day), ms),
             primary = 1f - grow,
         ),
+        actions = 1f - PickerTiming.actionsLeave.fractionAt(ms),
     )
 }
 

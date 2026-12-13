@@ -4,8 +4,11 @@ import com.calendariosorpresas.app.calendar.CoupleDates
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.MAX_ANNIVERSARIES
 import com.calendariosorpresas.app.couple.coupleSettingsWrite
+import com.calendariosorpresas.app.ui.picker.PickerGeometry
 import com.calendariosorpresas.app.ui.picker.PickerMode
+import com.calendariosorpresas.app.ui.picker.PickerSize
 import com.calendariosorpresas.app.ui.picker.PickerView
+import com.calendariosorpresas.app.ui.picker.ResultLayout
 import com.calendariosorpresas.app.ui.picker.initialView
 import com.calendariosorpresas.app.ui.picker.parsePickerDate
 import org.junit.Assert.assertEquals
@@ -162,6 +165,20 @@ class AccountDatesTest {
         assertEquals(PickerMode.ANNIVERSARY, page.mode)
         assertNull(page.value)
         assertEquals(PickerView.Grid, initialView(parsePickerDate(page.value), page.startOnResult))
+    }
+
+    @Test
+    fun `every date page shows its result as the hero page (B), whatever it opens on`() {
+        listOf(
+            datePicker(AccountPage.Birthday, april7)!!,
+            datePicker(AccountPage.Birthday, null)!!,
+            datePicker(AccountPage.Anniversary(december4), december4)!!,
+            datePicker(AccountPage.Anniversary(null), null)!!,
+        ).forEach { assertEquals(ResultLayout.HERO, it.resultLayout) }
+        // The geometry account mode gets: the hero sheet, not P1 and P4's RESULT.
+        val hero = PickerGeometry(width = PickerSize.DESIGN_WIDTH, layout = datePicker(AccountPage.Birthday, april7)!!.resultLayout)
+        assertEquals(246f, hero.result.bounds.width, 0f)
+        assertEquals(163f, hero.result.bounds.height, 0f)
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.calendariosorpresas.app.ui.almanac.PencilEasing
 import com.calendariosorpresas.app.ui.almanac.StandardEasing
 import com.calendariosorpresas.app.ui.almanac.Timing
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.MonthDay
@@ -69,6 +70,20 @@ class PickerMotionTest {
     @Test
     fun `«Cambiar» and the caps leave in 90 ms (C3)`() {
         assertTiming(90, 0, AccelerateEasing, PickerTiming.resultLeave)
+    }
+
+    @Test
+    fun `the hero page's action block leaves on «Cambiar» on M2's own O4 row, in 90 ms`() {
+        assertSame(PickerTiming.gridLeave, PickerTiming.actionsLeave)
+        assertTiming(90, 0, AccelerateEasing, PickerTiming.actionsLeave)
+    }
+
+    @Test
+    fun `the hero page's action block enters on D3 on O5's tween, 300 ms STD from D3's start + 100, as inline «Cambiar»`() {
+        assertSame(PickerTiming.resultEnter, PickerTiming.actionsEnter)
+        // O5: the page's content entering on M2d is the same tween.
+        assertEquals(PickerTiming.pageEnter, PickerTiming.actionsEnter)
+        assertTiming(300, 100, StandardEasing, PickerTiming.actionsEnter)
     }
 
     @Test
@@ -162,6 +177,91 @@ class PickerMotionTest {
     @Test(expected = IllegalArgumentException::class)
     fun `a birthday's result has no «Quitar» to place`() {
         design.button(ResultButton.QUITAR)
+    }
+
+    @Test
+    fun `inline, P1 and P4 keep the 178 by 118 result in its 126 dp region and the 464_8 dp picking states`() {
+        val result = design.result
+        assertEquals(ResultLayout.INLINE, design.layout)
+        assertRect(PickerSize.RESULT, result.bounds)
+        assertEquals(14f, result.band, 0f)
+        assertEquals(58f, result.number, 0f)
+        assertRect(Rect(43f, 33f, 135f, 111f), result.ring)
+        assertEquals(10f, result.caps, 0f)
+        assertEquals(31f, result.capsTop, 0f)
+        assertEquals(2.4f, result.capsSpacing, 0f)
+        assertEquals(126f, design.resultHeight, 0f)
+        assertEquals(464.8f, design.pickingHeight, 0.001f)
+    }
+
+    @Test
+    fun `account mode's hero is the result sheet x 1_38, its number the day screen's 80 sp header number`() {
+        val hero = PickerGeometry(width = PickerSize.DESIGN_WIDTH, layout = ResultLayout.HERO).result
+        assertEquals(1.38f, PickerSize.HERO_SCALE)
+        assertEquals(246f, hero.bounds.width, 0f)
+        assertEquals(163f, hero.bounds.height, 0f)
+        assertEquals(19f, hero.band, 0f)
+        assertEquals(80f, hero.number, 0f)
+        assertEquals(127f, hero.ring.width, 0.001f)
+        assertEquals(108f, hero.ring.height, 0.001f)
+        // The rest of the sheet scales with it: the caps and the number's place on the face.
+        assertEquals(10f * 1.38f, hero.caps, 0.001f)
+        assertEquals(31f * 1.38f, hero.capsTop, 0.001f)
+        assertEquals(2.4f * 1.38f, hero.capsSpacing, 0.001f)
+        assertEquals(hero.bounds.center.x, hero.numberCentre.x, 0.001f)
+        assertEquals(hero.bounds.top + 72f * 1.38f, hero.numberCentre.y, 0.001f)
+        assertRect(Rect(hero.numberCentre, 40f), hero.numberBox)
+        assertEquals(hero.numberCentre.x, hero.ring.center.x, 0.001f)
+        assertEquals(hero.numberCentre.y, hero.ring.center.y, 0.001f)
+    }
+
+    @Test
+    fun `the hero is centred across the region and between the page's title and the action block`() {
+        val birthday = PickerGeometry(width = PickerSize.DESIGN_WIDTH, layout = ResultLayout.HERO)
+        val hero = birthday.result.bounds
+        assertEquals(63f, hero.left, 0.001f)
+        assertEquals(309f, hero.right, 0.001f)
+        // The title ends 36 dp over the region (the caption's block, empty on the result); the block starts at 488.8.
+        assertEquals(488.8f, birthday.actionsTop, 0.001f)
+        assertEquals((-PickerSize.REGION_TOP + birthday.actionsTop) / 2f, hero.center.y, 0.001f)
+        assertRect(Rect(63f, 144.9f, 309f, 307.9f), hero)
+        // An anniversary's taller block starts at the same place, so its hero sits where the birthday's does.
+        val anniversary = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = PickerMode.ANNIVERSARY, layout = ResultLayout.HERO)
+        assertRect(hero, anniversary.result.bounds)
+        // A narrower region keeps it centred.
+        assertEquals(37f, PickerGeometry(width = 320f, layout = ResultLayout.HERO).result.bounds.left, 0.001f)
+    }
+
+    @Test
+    fun `the hero page keeps one height in every view, the picking states' 464_8, 24 dp and the action block`() {
+        val birthday = PickerGeometry(width = PickerSize.DESIGN_WIDTH, layout = ResultLayout.HERO)
+        assertEquals(24f, PickerSize.ACTIONS_GAP)
+        assertEquals(464.8f + 24f + 48f, birthday.pickingHeight, 0.001f)
+        assertEquals(birthday.pickingHeight, birthday.resultHeight, 0f)
+        val anniversary = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = PickerMode.ANNIVERSARY, layout = ResultLayout.HERO)
+        assertEquals(464.8f + 24f + 48f + 12f + 48f, anniversary.pickingHeight, 0.001f)
+        assertEquals(anniversary.pickingHeight, anniversary.resultHeight, 0f)
+        // The picking states are drawn as before: the grid and the page start at the region's top.
+        assertRect(design.sheet(4), birthday.sheet(4))
+        assertRect(design.page, birthday.page)
+    }
+
+    @Test
+    fun `a birthday's action block is «Cambiar» across the region, 48 dp, ending the region`() {
+        val birthday = PickerGeometry(width = PickerSize.DESIGN_WIDTH, layout = ResultLayout.HERO)
+        assertRect(Rect(0f, 488.8f, 372f, 536.8f), birthday.button(ResultButton.CAMBIAR))
+        assertEquals(birthday.resultHeight, birthday.button(ResultButton.CAMBIAR).bottom, 0.001f)
+    }
+
+    @Test
+    fun `an anniversary's action block is «Quitar», 12 dp, then «Cambiar» nearest the thumb`() {
+        val anniversary = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = PickerMode.ANNIVERSARY, layout = ResultLayout.HERO)
+        assertRect(Rect(0f, 488.8f, 372f, 536.8f), anniversary.button(ResultButton.QUITAR))
+        assertRect(Rect(0f, 548.8f, 372f, 596.8f), anniversary.button(ResultButton.CAMBIAR))
+        assertEquals(anniversary.resultHeight, anniversary.button(ResultButton.CAMBIAR).bottom, 0.001f)
+        // «Quitar»'s leading cross: 14 dp, 8 dp before its word.
+        assertEquals(14f, PickerSize.QUITAR_ICON)
+        assertEquals(8f, PickerSize.QUITAR_ICON_GAP)
     }
 
     @Test

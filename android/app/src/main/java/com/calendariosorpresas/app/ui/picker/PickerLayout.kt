@@ -96,7 +96,93 @@ internal object PickerSize {
 
     /** A button's words with this much on each side: beside the sheet its width wraps them. */
     const val BUTTON_PADDING = 16f
+
+    /** «Quitar»'s leading cross (armar_remove), this size and this far before its word. */
+    const val QUITAR_ICON = 14f
+    const val QUITAR_ICON_GAP = 8f
+
+    /**
+     * «Tu cuenta»'s hero (B1): the result sheet × 1.38, so that its number is
+     * the day screen's 80 sp header number. Everything on the sheet scales with
+     * it; these are the spec's rounded sizes.
+     */
+    const val HERO_SCALE = 1.38f
+    const val HERO_WIDTH = 246f
+    const val HERO_HEIGHT = 163f
+    const val HERO_BAND = 19f
+    const val HERO_NUMBER = 80f
+    const val HERO_RING_WIDTH = 127f
+    const val HERO_RING_HEIGHT = 108f
+
+    /** On the hero page the action block starts this far under the picking states' 464.8 (B2). */
+    const val ACTIONS_GAP = 24f
 }
+
+/** How the picker shows its result. */
+internal enum class ResultLayout {
+    /** P1 and P4: the sheet at [PickerSize.RESULT], the buttons beside it from [PickerSize.BUTTONS_X] (A7). */
+    INLINE,
+
+    /**
+     * «Tu cumpleaños» and «Aniversario» in «Tu cuenta» (B): the hero sheet,
+     * centred between the page's title and the action block, which ends the
+     * region with full-width buttons.
+     */
+    HERO,
+}
+
+/**
+ * The result sheet in the region: its [bounds] and [band]; the month's caps,
+ * [caps] dp with [capsSpacing] between letters, from [capsTop] on the sheet;
+ * the number, [number] dp around [numberCentre]; its pencil circle,
+ * [ringWidth] × [ringHeight].
+ */
+internal data class ResultSheet(
+    val bounds: Rect,
+    val band: Float,
+    val caps: Float,
+    val capsTop: Float,
+    val capsSpacing: Float,
+    val number: Float,
+    val numberCentre: Offset,
+    val ringWidth: Float,
+    val ringHeight: Float,
+) {
+    /** The number's box, where its flight lands (D3a) and starts (C2). */
+    val numberBox: Rect get() = Rect(numberCentre, number / 2f)
+
+    /** The number's pencil circle. */
+    val ring: Rect get() = around(numberCentre, ringWidth, ringHeight)
+}
+
+/** P1's and P4's result: the 178 × 118 sheet at the region's top left. */
+private val INLINE_RESULT = ResultSheet(
+    bounds = PickerSize.RESULT,
+    band = PickerSize.RESULT_BAND,
+    caps = PickerSize.CAPS,
+    capsTop = PickerSize.CAPS_TOP,
+    capsSpacing = PickerSize.BAND_LETTER_SPACING,
+    number = PickerSize.RESULT_NUMBER,
+    numberCentre = PickerSize.RESULT_NUMBER_CENTRE,
+    ringWidth = PickerSize.RESULT_RING_WIDTH,
+    ringHeight = PickerSize.RESULT_RING_HEIGHT,
+)
+
+/** The hero with its top left at ([left], [top]): [INLINE_RESULT] × [PickerSize.HERO_SCALE]. */
+private fun heroResult(left: Float, top: Float) = ResultSheet(
+    bounds = Rect(left, top, left + PickerSize.HERO_WIDTH, top + PickerSize.HERO_HEIGHT),
+    band = PickerSize.HERO_BAND,
+    caps = PickerSize.CAPS * PickerSize.HERO_SCALE,
+    capsTop = PickerSize.CAPS_TOP * PickerSize.HERO_SCALE,
+    capsSpacing = PickerSize.BAND_LETTER_SPACING * PickerSize.HERO_SCALE,
+    number = PickerSize.HERO_NUMBER,
+    numberCentre = Offset(left + PickerSize.HERO_WIDTH / 2f, top + PickerSize.RESULT_NUMBER_CENTRE.y * PickerSize.HERO_SCALE),
+    ringWidth = PickerSize.HERO_RING_WIDTH,
+    ringHeight = PickerSize.HERO_RING_HEIGHT,
+)
+
+private fun around(centre: Offset, width: Float, height: Float) =
+    Rect(centre.x - width / 2f, centre.y - height / 2f, centre.x + width / 2f, centre.y + height / 2f)
 
 /**
  * The picker's whole height under the screen's question line with its region
@@ -107,13 +193,54 @@ internal fun pickerHeight(regionHeight: Float): Float = PickerSize.REGION_TOP + 
 
 /**
  * The picker's places in a region [width] dp wide; [dayNumber]: a day's
- * number in dp, as the cell shows it; [mode]: which buttons the result has.
+ * number in dp, as the cell shows it; [mode]: which buttons the result has;
+ * [layout]: how the result shows. The grid and the page are the same in
+ * every layout.
  */
 internal class PickerGeometry(
     val width: Float,
     val dayNumber: Float = PickerSize.DAY_NUMBER,
     val mode: PickerMode = PickerMode.BIRTHDAY,
+    val layout: ResultLayout = ResultLayout.INLINE,
 ) {
+    /**
+     * Where the hero page's action block starts: 24 dp under the picking
+     * states, so a page's days never reach it.
+     */
+    val actionsTop: Float get() = PickerSize.GRID_HEIGHT + PickerSize.ACTIONS_GAP
+
+    /**
+     * The hero page's one height, in every view and move: the picking states,
+     * the gap and the action block. Its page never resizes, so the block stays
+     * where the thumb is and nothing rides D3f or C5.
+     */
+    private val heroHeight: Float get() = actionsTop + stackHeight()
+
+    /** The region's height while the grid or a page is up. */
+    val pickingHeight: Float get() = when (layout) {
+        ResultLayout.INLINE -> PickerSize.GRID_HEIGHT
+        ResultLayout.HERO -> heroHeight
+    }
+
+    /** The region's height on the result. */
+    val resultHeight: Float get() = when (layout) {
+        ResultLayout.INLINE -> PickerSize.RESULT_HEIGHT
+        ResultLayout.HERO -> heroHeight
+    }
+
+    /**
+     * The result sheet: inline, [PickerSize.RESULT]; the hero, centred across
+     * the region and, on the way down, between the page's title (the region
+     * starts [PickerSize.REGION_TOP] under it) and the action block.
+     */
+    val result: ResultSheet get() = when (layout) {
+        ResultLayout.INLINE -> INLINE_RESULT
+        ResultLayout.HERO -> heroResult(
+            left = (width - PickerSize.HERO_WIDTH) / 2f,
+            top = (actionsTop - PickerSize.REGION_TOP) / 2f - PickerSize.HERO_HEIGHT / 2f,
+        )
+    }
+
     /** [month]'s grid sheet (1-12): 3 columns, the outer ones at the region's edges. */
     fun sheet(month: Int): Rect {
         val column = (month - 1) % 3
@@ -148,34 +275,38 @@ internal class PickerGeometry(
     fun dayRing(day: Int): Rect = around(dayCentre(day), PickerSize.DAY_RING_WIDTH, PickerSize.DAY_RING_HEIGHT)
 
     /** The result's number's box. */
-    val resultNumber: Rect get() = Rect(PickerSize.RESULT_NUMBER_CENTRE, PickerSize.RESULT_NUMBER / 2f)
+    val resultNumber: Rect get() = result.numberBox
 
     /** The result's pencil circle. */
-    val resultRing: Rect get() = around(PickerSize.RESULT_NUMBER_CENTRE, PickerSize.RESULT_RING_WIDTH, PickerSize.RESULT_RING_HEIGHT)
+    val resultRing: Rect get() = result.ring
 
     /**
-     * [button]'s place beside the result, to the region's edge: the result's
-     * buttons ([resultButtons]) stacked, the column centred on the sheet's
-     * height. A button the result does not have has no place.
+     * [button]'s place, 48 dp tall, its column 12 dp apart. Inline: beside the
+     * sheet from [PickerSize.BUTTONS_X] to the region's edge, the column
+     * centred on the sheet's height, «Cambiar» on top. The hero: across the
+     * region from [actionsTop], ending it, «Cambiar» at the bottom, nearest the
+     * thumb. A button the result does not have has no place.
      */
     fun button(button: ResultButton): Rect {
-        val top = stackTop(PickerSize.RESULT.height) + stackIndex(button) * (PickerSize.BUTTON_HEIGHT + PickerSize.BUTTON_GAP)
-        return Rect(PickerSize.BUTTONS_X, top, width, top + PickerSize.BUTTON_HEIGHT)
-    }
-
-    /** [button]'s row in the result's column, from the top. */
-    private fun stackIndex(button: ResultButton): Int {
-        val index = resultButtons(mode).indexOf(button)
+        val order = when (layout) {
+            ResultLayout.INLINE -> resultButtons(mode)
+            ResultLayout.HERO -> resultButtons(mode).asReversed()
+        }
+        val index = order.indexOf(button)
         require(index >= 0) { "A ${mode.name.lowercase()} result has no $button" }
-        return index
+        val step = index * (PickerSize.BUTTON_HEIGHT + PickerSize.BUTTON_GAP)
+        return when (layout) {
+            ResultLayout.INLINE -> {
+                val top = (PickerSize.RESULT.height - stackHeight()) / 2f + step
+                Rect(PickerSize.BUTTONS_X, top, width, top + PickerSize.BUTTON_HEIGHT)
+            }
+            ResultLayout.HERO -> Rect(0f, actionsTop + step, width, actionsTop + step + PickerSize.BUTTON_HEIGHT)
+        }
     }
 
-    /** Where the result's buttons start for the column to be centred in [height]. */
-    private fun stackTop(height: Float): Float {
+    /** The result's buttons' column, top to bottom. */
+    private fun stackHeight(): Float {
         val count = resultButtons(mode).size
-        return (height - count * PickerSize.BUTTON_HEIGHT - (count - 1) * PickerSize.BUTTON_GAP) / 2f
+        return count * PickerSize.BUTTON_HEIGHT + (count - 1) * PickerSize.BUTTON_GAP
     }
-
-    private fun around(centre: Offset, width: Float, height: Float) =
-        Rect(centre.x - width / 2f, centre.y - height / 2f, centre.x + width / 2f, centre.y + height / 2f)
 }

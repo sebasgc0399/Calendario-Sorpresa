@@ -5,6 +5,7 @@ import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.MAX_ANNIVERSARIES
 import com.calendariosorpresas.app.couple.birthdayLabel
 import com.calendariosorpresas.app.ui.picker.PickerMode
+import com.calendariosorpresas.app.ui.picker.ResultLayout
 import com.calendariosorpresas.app.ui.picker.formatPickerDate
 import com.calendariosorpresas.app.ui.picker.parsePickerDate
 import java.time.MonthDay
@@ -135,9 +136,13 @@ internal fun shownPage(page: AccountPage, paired: Boolean): AccountPage = when (
  * How a date page sets up its picker: the [question] line over it, the saved
  * [value] ("--MM-DD", or null), the [mode], and [startOnResult]: from «Tu
  * cuenta» a saved date opens on its result (U2.5), nothing saved on the grid.
+ * Its result is the hero page ([resultLayout], B): the sheet × 1.38 over an
+ * action block at the bottom, unlike P1's and P4's inline result.
  */
 internal data class DatePicker(val question: String, val value: String?, val mode: PickerMode) {
     val startOnResult: Boolean get() = true
+
+    val resultLayout: ResultLayout get() = ResultLayout.HERO
 }
 
 /** [page]'s picker on [date] (the saved birthday, or the anniversary the page shows); null for a page without one. */
