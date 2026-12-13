@@ -349,6 +349,61 @@ internal fun dayTap(locked: Boolean, blockedByDebt: Boolean): DayTap = when {
     else -> DayTap.OPENS
 }
 
+/** When a tap on a day that opens opens it (abrir-dia, "A tap on another day while the back lands"). */
+internal enum class CellTap {
+    /** At its lift inside (abrir-dia O2). */
+    OPEN_NOW,
+
+    /** From its cell, once the back has landed and the page is at rest. */
+    AFTER_LANDING,
+}
+
+/**
+ * When a tap on [tapped]'s cell opens it, the host at [current] heading for
+ * [target]. The grid takes taps only while the page is the stage the host
+ * goes to ([takesTouches]), so a page not at rest is a back landing: the day
+ * going home ([dayOnScreen]), A, reopens at once (the reopen in the back's
+ * tail), and another day, B, waits for the landing, so A's number is never
+ * taken away mid-air (B2, "The landing"). With «Quitar animaciones» a back
+ * cuts, so the page is at rest by the next tap.
+ */
+internal fun cellTap(current: DayStage, target: DayStage, tapped: OpenDayKey): CellTap = when {
+    current == DayStage.Main && target == DayStage.Main -> CellTap.OPEN_NOW
+    (dayOnScreen(current, target) as? DayStage.Day)?.key == tapped -> CellTap.OPEN_NOW
+    else -> CellTap.AFTER_LANDING
+}
+
+/** The [queued] day's open, once the back has landed: the host at rest on the page; null until then. */
+internal fun releasedOpen(queued: OpenDayKey?, current: DayStage, target: DayStage): OpenDayKey? =
+    queued?.takeIf { current == DayStage.Main && target == DayStage.Main }
+
+/**
+ * The one day tapped during a back that opens once it lands ([cellTap]): the
+ * latest tap replaces it, a tap that opens at once clears it, and so does
+ * [clear] (a back, a cancelled tap, a locked or blocked day). The calendar
+ * page keeps one per shown role and calendar, so changing either drops it.
+ */
+@Stable
+internal class QueuedOpen {
+    /** The day waiting for the landing, if any. */
+    var day: OpenDayKey? by mutableStateOf(null)
+        private set
+
+    /** A tap on [tapped]'s cell that opens: the day to open now, or null when it waits for the landing. */
+    fun tap(current: DayStage, target: DayStage, tapped: OpenDayKey): OpenDayKey? {
+        val opensNow = cellTap(current, target, tapped) == CellTap.OPEN_NOW
+        day = if (opensNow) null else tapped
+        return tapped.takeIf { opensNow }
+    }
+
+    /** The waiting day, taken out to open now that the back has landed ([releasedOpen]); null while it has not. */
+    fun release(current: DayStage, target: DayStage): OpenDayKey? = releasedOpen(day, current, target)?.also { day = null }
+
+    fun clear() {
+        day = null
+    }
+}
+
 /** Where a cell's content goes on a press: to [scale], on the [press]'s tween or the [settle]'s spring. */
 internal data class PressStep(val scale: Float, val press: Timing? = null, val settle: SpringMotion? = null) {
     /** The spec that takes the content there. */

@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.calendar
 
 import androidx.compose.ui.MotionDurationScale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
@@ -10,6 +11,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -223,5 +225,113 @@ class DayDestinationTest {
         driveStage(mover, restored, animate = true) { landed += it }
         assertEquals(listOf(restored, restored), landed)
         assertEquals(listOf("snap"), mover.moves)
+    }
+
+    @Test
+    fun `a seek that interrupts the hand-off's move never lets the sheet's day land`() = runBlocking(quick) {
+        // The verifier's probe (L116): a back gesture's seekTo cancels the running animateTo.
+        val landed = mutableListOf<DayStage.Day>()
+        val mover = object : StageMover {
+            override var currentState: DayStage = DayStage.Main
+            override var targetState: DayStage = DayStage.Main
+            override suspend fun snapTo(stage: DayStage) {}
+            override suspend fun animateTo(stage: DayStage) {
+                delay(1)
+                throw CancellationException("seek")
+            }
+        }
+        val move = runCatching { driveStage(mover, DayStage.Day(tenth, DaySource.SHEET), true) { landed += it } }
+        assertTrue(move.exceptionOrNull() is CancellationException)
+        delay(50)
+        assertTrue(landed.isEmpty())
+    }
+
+    @Test
+    fun `at rest a tap opens at once, and while a day goes home only that day does`() {
+        val a = DayStage.Day(tenth, DaySource.GRID)
+        // The page at rest (abrir-dia O2).
+        assertEquals(CellTap.OPEN_NOW, cellTap(DayStage.Main, DayStage.Main, tapped = eleventh))
+        // A's back (abrir-dia, "A tap on another day while the back lands"): A reopens at once, B waits.
+        assertEquals(CellTap.OPEN_NOW, cellTap(a, DayStage.Main, tapped = tenth))
+        assertEquals(CellTap.AFTER_LANDING, cellTap(a, DayStage.Main, tapped = eleventh))
+        // The back's first frame, before its move has started: the same.
+        assertEquals(CellTap.OPEN_NOW, cellTap(a, a, tapped = tenth))
+        assertEquals(CellTap.AFTER_LANDING, cellTap(a, a, tapped = eleventh))
+        // A back that overtook A's open in flight: A's number is still going home.
+        assertEquals(CellTap.OPEN_NOW, cellTap(DayStage.Main, a, tapped = tenth))
+        assertEquals(CellTap.AFTER_LANDING, cellTap(DayStage.Main, a, tapped = eleventh))
+        // Whatever A was opened from: the sheet's day going home reopens from its cell too.
+        assertEquals(CellTap.OPEN_NOW, cellTap(DayStage.Day(tenth, DaySource.SHEET), DayStage.Main, tapped = tenth))
+    }
+
+    @Test
+    fun `a waiting open is released only once the page is at rest`() {
+        val a = DayStage.Day(tenth, DaySource.GRID)
+        assertEquals(eleventh, releasedOpen(eleventh, DayStage.Main, DayStage.Main))
+        assertNull(releasedOpen(eleventh, a, DayStage.Main))
+        assertNull(releasedOpen(eleventh, DayStage.Main, a))
+        assertNull(releasedOpen(eleventh, a, a))
+        assertNull(releasedOpen(null, DayStage.Main, DayStage.Main))
+    }
+
+    @Test
+    fun `one tap waits, the latest wins, and a tap on the day going home or a clear empties it`() {
+        val a = DayStage.Day(tenth, DaySource.GRID)
+        val twelfth = tenth.copy(dayId = "12")
+        val queue = QueuedOpen()
+        // At rest: it opens now and nothing waits.
+        assertEquals(eleventh, queue.tap(DayStage.Main, DayStage.Main, eleventh))
+        assertNull(queue.day)
+        // During A's back: B waits, then C replaces it.
+        assertNull(queue.tap(a, DayStage.Main, eleventh))
+        assertEquals(eleventh, queue.day)
+        assertNull(queue.tap(a, DayStage.Main, twelfth))
+        assertEquals(twelfth, queue.day)
+        // Not released in flight.
+        assertNull(queue.release(a, DayStage.Main))
+        assertEquals(twelfth, queue.day)
+        // A tap on A reopens it at once and clears the wait.
+        assertEquals(tenth, queue.tap(a, DayStage.Main, tenth))
+        assertNull(queue.day)
+        // A back, a cancelled tap, a locked or blocked day: cleared.
+        assertNull(queue.tap(a, DayStage.Main, eleventh))
+        queue.clear()
+        assertNull(queue.day)
+        assertNull(queue.release(DayStage.Main, DayStage.Main))
+        // Released once, at rest.
+        assertNull(queue.tap(a, DayStage.Main, eleventh))
+        assertEquals(eleventh, queue.release(DayStage.Main, DayStage.Main))
+        assertNull(queue.day)
+        assertNull(queue.release(DayStage.Main, DayStage.Main))
+    }
+
+    @Test
+    fun `a day tapped during the back starts its open from the page only after the back has landed`() = runBlocking {
+        val mover = HeldMover()
+        val landed = mutableListOf<DayStage.Day>()
+        val a = DayStage.Day(tenth, DaySource.GRID)
+        launch(start = CoroutineStart.UNDISPATCHED) { driveStage(mover, a, animate = true) { landed += it } }
+        mover.finish()
+        yield()
+        val queue = QueuedOpen()
+        val back = launch(start = CoroutineStart.UNDISPATCHED) { driveStage(mover, DayStage.Main, animate = true) { landed += it } }
+        // A goes home; the page's cell of B takes a tap, which waits.
+        assertNull(queue.tap(mover.currentState, mover.targetState, eleventh))
+        assertNull(queue.release(mover.currentState, mover.targetState))
+        assertTrue(back.isActive)
+        mover.finish()
+        back.join()
+        // The back has landed: A's number is home, and B's open starts from the page at rest.
+        assertEquals(DayStage.Main, mover.currentState)
+        val opened = queue.release(mover.currentState, mover.targetState)
+        assertEquals(eleventh, opened)
+        val b = DayStage.Day(eleventh, DaySource.GRID)
+        val open = launch(start = CoroutineStart.UNDISPATCHED) { driveStage(mover, b, animate = true) { landed += it } }
+        assertEquals(DayStage.Main, mover.currentState)
+        assertEquals(b, mover.targetState)
+        mover.finish()
+        open.join()
+        assertEquals(listOf(a, b), landed)
+        assertEquals(listOf("animate", "animate", "animate"), mover.moves)
     }
 }

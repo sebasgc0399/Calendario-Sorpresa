@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.calendar
 
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
@@ -533,9 +534,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     if (waiting != null && opensFoundDay(openKey, opening?.calendar?.id, waiting.found)) {
         SideEffect { waiting.dismissed = true }
     }
+    // The day tapped while another one goes home, which opens once the back lands (abrir-dia,
+    // "A tap on another day while the back lands"). A role or calendar change drops it, and so
+    // does the album, which takes the page.
+    val queue = remember(user.uid, role, calendarId, albumShown) { QueuedOpen() }
     // Its sheet, in this window: once the ritual is over (decision 1, variant A; `ended` is
-    // true from the first frame when the ritual does not play) and while no day covers the page.
-    val dayCovers = openDay != null || dayHost.coversPage
+    // true from the first frame when the ritual does not play) and while no day covers the page,
+    // nor waits to, from the back's landing until the queued day opens.
+    val dayCovers = openDay != null || dayHost.coversPage || queue.day != null
     val sheetShows = waiting?.let { waitingSheetDue(it.found, it.dismissed, ritual.ended, dayCovers, openedDayIds) }
     // The sheet «Abrir la sorpresa» handed to its day: drawn on under the day until the page is gone.
     var handedOff by remember(user.uid) { mutableStateOf<WaitingSurprise?>(null) }
@@ -576,6 +582,17 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // reaches the whole grid; pairing scrolls on its own, so that page does not.
     val showsCalendar = state is ScreenState.Ready && current != null
     val page = rememberScrollState()
+    // The queued day opens once the back has landed.
+    val released = releasedOpen(queue.day, dayHost.currentState, dayHost.targetState)
+    LaunchedEffect(released) {
+        // From its cell, with O3-O6 counted from here.
+        queue.release(dayHost.currentState, dayHost.targetState)?.let {
+            openSource = DaySource.GRID
+            openDayKey = encodeOpenDay(it)
+        }
+    }
+    // A back while it waits drops it, and leaves the page as it is.
+    BackHandler(enabled = queue.day != null) { queue.clear() }
 
     // The page, under the day's host (DayDestination) below; its grid's cells fly with [flights].
     val mainPage: @Composable (DayFlights) -> Unit = { flights ->
@@ -679,7 +696,10 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                             opens = { day, locked -> dayTap(locked, blockedByDebt(day)) == DayTap.OPENS },
                             flights = flights,
                             onDayClick = { day, locked ->
-                                when (dayTap(locked, blockedByDebt(day))) {
+                                val tap = dayTap(locked, blockedByDebt(day))
+                                // A locked or blocked day drops the day waiting for the back's landing.
+                                if (tap != DayTap.OPENS) queue.clear()
+                                when (tap) {
                                     DayTap.LOCKED -> {
                                         val opens = dayFormat.format(day.unlockAt.atZone(current.calendar.timeZone))
                                         notice = "El día ${day.number} se abre el $opens."
@@ -694,11 +714,18 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                     }
                                     DayTap.OPENS -> {
                                         notice = null
-                                        openSource = DaySource.GRID
-                                        openDayKey = encodeOpenDay(OpenDayKey(current.calendar.id, day.id, isBuilder))
+                                        // While a day goes home, another one waits for the landing (abrir-dia,
+                                        // "A tap on another day while the back lands"); the same one reopens now.
+                                        val tapped = OpenDayKey(current.calendar.id, day.id, isBuilder)
+                                        queue.tap(dayHost.currentState, dayHost.targetState, tapped)?.let {
+                                            openSource = DaySource.GRID
+                                            openDayKey = encodeOpenDay(it)
+                                        }
                                     }
                                 }
                             },
+                            // A cancelled tap (O1c) drops it too.
+                            onDayPressCancel = { queue.clear() },
                             modifier = Modifier.padding(top = if (isBuilder) 6.dp else 14.dp),
                         )
                         if (isBuilder) FillLegend(Modifier.padding(top = 12.dp))
@@ -1868,6 +1895,7 @@ private fun CalendarGrid(
     fillsComplete: Boolean = true,
     opens: (day: CalendarDay, locked: Boolean) -> Boolean = { _, locked -> !locked },
     flights: DayFlights? = null,
+    onDayPressCancel: () -> Unit = {},
 ) {
     val calendar = loaded.calendar
     val today = now.atZone(calendar.timeZone).toLocalDate()
@@ -1901,6 +1929,7 @@ private fun CalendarGrid(
                                     locked = locked,
                                     numberSize = numberSize,
                                     onClick = { onDayClick(day, locked) },
+                                    onPressCancel = onDayPressCancel,
                                     ink = look.overlay?.let { inkFor(day, it) },
                                     unlock = unlock?.let { it to lookBeforeOpening(day, isBuilder, special != null, fills) },
                                     opens = opens(day, locked),
@@ -1956,9 +1985,9 @@ private fun WeekdayHeader() {
  * A press (abrir-dia O1-O2) shows the batch's veil and scales the content to
  * 0.95 from the touch-down, held while the finger stays, and cancelled once
  * the page scrolls; a day that [opens] gives `VIRTUAL_KEY` on the touch-down
- * and `VIRTUAL_KEY_RELEASE` at a tap's lift ([cellPressEnd]). [numberFlight] and
- * [glyphFlight] go on its number and its type glyph, the open's shared
- * elements.
+ * and `VIRTUAL_KEY_RELEASE` at a tap's lift ([cellPressEnd]); a cancelled
+ * press (O1c) calls [onPressCancel]. [numberFlight] and [glyphFlight] go on
+ * its number and its type glyph, the open's shared elements.
  */
 @Composable
 private fun DayCell(
@@ -1974,6 +2003,7 @@ private fun DayCell(
     opens: Boolean = !locked,
     numberFlight: Modifier = Modifier,
     glyphFlight: Modifier = Modifier,
+    onPressCancel: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
@@ -2001,10 +2031,13 @@ private fun DayCell(
     val pressScale = remember { Animatable(1f) }
     val haptics = rememberHaptics()
     val opensNow by rememberUpdatedState(opens)
+    val pressCancelled by rememberUpdatedState(onPressCancel)
     LaunchedEffect(press) {
         press.interactions.collect { interaction ->
             cellPressHaptic(interaction, opensNow)?.let(haptics::perform)
             cellPress(interaction)?.let { step -> launch { pressScale.animateTo(step.scale, step.spec()) } }
+            // A cancelled tap (O1c): the page scrolled, or the finger left the cell.
+            if (interaction is PressInteraction.Cancel) pressCancelled()
         }
     }
     Box(
