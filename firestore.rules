@@ -1,8 +1,9 @@
 rules_version = '2';
 
 // Data model:
-//   couples/{coupleId}                       memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt,
+//   couples/{coupleId}                       memberUids, createdBy, createdAt, memberEmails, birthdays, anniversaries, inviteCode,
 //                                            payAccounts, debtAmount, xCounts, debts   (the ledger of the third X)
+//   invites/{code}                           coupleId, inviterUid, inviterName, createdAt   (a pending invitation)
 //   calendars/{calendarId}                   occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId,
 //                                            optional timeZone, palette, scratch (check:lock's calendars)
 //   calendars/{calendarId}/days/{dayId}      number, unlockAt   (what the grid needs); emptyAt and grace, set by the server
@@ -34,53 +35,119 @@ service cloud.firestore {
       return signedIn() && calendarData(calendarId).builderUid == request.auth.uid;
     }
 
-    // Pairing: couples/{coupleId}  memberUids, createdBy, inviterEmail, invitedEmail,
-    // inviterBirthday, createdAt. One user creates the couple with only their uid
-    // and the partner's Google email; the partner joins by adding their own uid.
-    // Each calendar names its couple (coupleId), and a builder can create a
-    // calendar only for the other member of a complete couple.
+    function inviteDoc(code) {
+      return /databases/$(database)/documents/invites/$(code);
+    }
+
+    // A day of the year, as java.time.MonthDay writes it ("--11-03"). The rules
+    // check the format only; the app refuses impossible dates like --02-30.
+    function isMonthDay(value) {
+      return value is string && value.matches('^--(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    // Pairing by code (the UX block, U3): couples/{coupleId}  memberUids, createdBy,
+    // createdAt, memberEmails, birthdays, anniversaries, inviteCode. One user creates the couple
+    // with only their uid and an invites/{code} document in the same batch; the
+    // partner reads the invite by its code and joins by adding their own uid, in
+    // a batch that deletes the invite. Each calendar names its couple (coupleId),
+    // and a builder can create a calendar only for the other member of a
+    // complete couple. A couple stored before keeps inviterEmail, invitedEmail
+    // and inviterBirthday; nothing reads them.
     match /couples/{coupleId} {
-      // The signed-in user owns their token email: a verified email, or one of the
-      // Email/Password test accounts. Those use example.com addresses (reserved by
-      // RFC 2606: nobody can receive mail there, so they can never verify), so
-      // they can only speak for their own example.com address. Anyone may be able
-      // to sign up with Email/Password, so an unverified address proves nothing.
-      function provesEmail() {
-        return request.auth.token.email_verified == true
-          || (request.auth.token.firebase.sign_in_provider == 'password'
-            && request.auth.token.email.lower().matches('[^@]+@example[.]com'));
+      // birthdays { uid: "--MM-DD" }: each member writes only their own (U2.1).
+      function setsOwnBirthday(before) {
+        let birthdays = request.resource.data.get('birthdays', {});
+        return birthdays is map
+          && birthdays.diff(before).affectedKeys().hasOnly([request.auth.uid])
+          && (!(request.auth.uid in birthdays) || isMonthDay(birthdays[request.auth.uid]));
       }
 
-      // The invitee: the owner of the invited address.
-      function isInvitee(couple) {
-        return signedIn()
-          && couple.invitedEmail == request.auth.token.email.lower()
-          && provesEmail();
+      // memberEmails { uid: email }: each member's own entry, their token's email,
+      // so «Tu pareja: <email>» in «Tu cuenta» shows who joined (U3.9: a
+      // forwarded link can reach the wrong person). Required at create and at
+      // join, so nobody joins unseen; nobody removes or changes another's.
+      function setsOwnEmail(before) {
+        let emails = request.resource.data.get('memberEmails', {});
+        return emails is map
+          && emails.diff(before).affectedKeys().hasOnly([request.auth.uid])
+          && emails.get(request.auth.uid, null) == request.auth.token.email;
       }
 
-      allow read: if signedIn()
-        && (request.auth.uid in resource.data.memberUids || isInvitee(resource.data));
+      // anniversaries: 0 to 2 days of the year, distinct and ascending (U2.6).
+      // "--MM-DD" sorts as the calendar does, so a[0] < a[1] says both.
+      function validAnniversaries() {
+        let a = request.resource.data.get('anniversaries', []);
+        return a is list
+          && a.size() <= 2
+          && (a.size() == 0 || isMonthDay(a[0]))
+          && (a.size() < 2 || (isMonthDay(a[1]) && a[0] < a[1]));
+      }
 
-      // The inviter proves the sender address too: the invitee sees it before
-      // joining, and a complete couple can be neither changed nor deleted.
+      // The couple's pending code names an invite of this couple, made by the
+      // creator, written in the same batch.
+      function namesOwnInvite(code) {
+        let invite = getAfter(inviteDoc(code)).data;
+        return code is string
+          && existsAfter(inviteDoc(code))
+          && invite.inviterUid == request.auth.uid
+          && invite.coupleId == coupleId;
+      }
+
+      allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
+
       allow create: if signedIn()
+        && request.resource.data.keys().hasAll(['memberUids', 'createdBy', 'createdAt', 'memberEmails'])
         && request.resource.data.keys().hasOnly(
-          ['memberUids', 'createdBy', 'inviterEmail', 'invitedEmail', 'inviterBirthday', 'createdAt'])
+          ['memberUids', 'createdBy', 'createdAt', 'birthdays', 'inviteCode', 'memberEmails'])
         && request.resource.data.memberUids == [request.auth.uid]
         && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.inviterEmail == request.auth.token.email
-        && provesEmail()
-        && request.resource.data.invitedEmail is string
-        && request.resource.data.invitedEmail == request.resource.data.invitedEmail.lower()
-        && request.resource.data.invitedEmail != request.auth.token.email.lower();
+        && request.resource.data.createdAt == request.time
+        && setsOwnBirthday({})
+        && setsOwnEmail({})
+        && (!('inviteCode' in request.resource.data) || namesOwnInvite(request.resource.data.inviteCode));
 
-      // Joining: the invitee adds only their own uid to a couple that has only its
-      // creator, and nothing else changes. Two members at most, for now.
-      allow update: if isInvitee(resource.data)
-        && resource.data.memberUids.size() == 1
-        && !(request.auth.uid in resource.data.memberUids)
-        && request.resource.data.memberUids == resource.data.memberUids.concat([request.auth.uid])
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids']);
+      // Joining (U3.2): someone who is not a member adds only their own uid to a
+      // couple that has only its creator, adds their own email, may set their own
+      // birthday, and removes the pending code, whose invite they delete in the
+      // same batch. The invite
+      // must exist, belong to this couple and be less than 7 days old: there is no
+      // stored expiry, the code expires 7 days after its createdAt. The rules
+      // cannot see whether the joiner is in another couple: the app refuses that.
+      function joins() {
+        let code = resource.data.get('inviteCode', null);
+        let invite = get(inviteDoc(code)).data;
+        return code != null
+          && resource.data.memberUids.size() == 1
+          && !(request.auth.uid in resource.data.memberUids)
+          && request.resource.data.memberUids == resource.data.memberUids.concat([request.auth.uid])
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['memberUids', 'birthdays', 'inviteCode', 'memberEmails'])
+          && !('inviteCode' in request.resource.data)
+          && setsOwnBirthday(resource.data.get('birthdays', {}))
+          && setsOwnEmail(resource.data.get('memberEmails', {}))
+          && exists(inviteDoc(code))
+          && invite.coupleId == coupleId
+          && request.time < invite.createdAt + duration.value(7, 'd')
+          && !existsAfter(inviteDoc(code));
+      }
+
+      allow update: if signedIn() && joins();
+
+      // A new invitation, or none (U3.1): while nobody has joined, the creator
+      // changes or removes the pending code, and the old invite goes in the same
+      // batch, so a revoked code stops working at once. An old code whose invite
+      // now belongs to another couple (deleted on its own, then made again by
+      // someone else) no longer opens this one, so it need not go.
+      function changesInvite() {
+        let old = resource.data.get('inviteCode', null);
+        return resource.data.createdBy == request.auth.uid
+          && resource.data.memberUids.size() == 1
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['inviteCode'])
+          && (old == null || !existsAfter(inviteDoc(old)) || getAfter(inviteDoc(old)).data.coupleId != coupleId)
+          && (!('inviteCode' in request.resource.data) || namesOwnInvite(request.resource.data.inviteCode));
+      }
+
+      allow update: if signedIn() && changesInvite();
 
       // The ledger of the third X (answers 27-28):
       //   payAccounts { uid: account }   where each member gets paid; each writes their own
@@ -103,10 +170,16 @@ service cloud.firestore {
           && accounts[request.auth.uid].size() <= 100;
       }
 
+      // A member's settings: their own pay account, birthday and email (a couple
+      // stored before memberEmails gets each member's own entry this way), and
+      // the couple's anniversaries, which either member edits (the last write wins).
       function editsSettings() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
-        return changed.hasOnly(['payAccounts'])
-          && (!changed.hasAny(['payAccounts']) || setsOwnAccount());
+        return changed.hasOnly(['payAccounts', 'birthdays', 'anniversaries', 'memberEmails'])
+          && (!changed.hasAny(['payAccounts']) || setsOwnAccount())
+          && (!changed.hasAny(['birthdays']) || setsOwnBirthday(resource.data.get('birthdays', {})))
+          && (!changed.hasAny(['memberEmails']) || setsOwnEmail(resource.data.get('memberEmails', {})))
+          && (!changed.hasAny(['anniversaries']) || validAnniversaries());
       }
 
       // "Ya me pagó": the creditor removes their partner's open debt and, in the
@@ -131,6 +204,42 @@ service cloud.firestore {
       allow delete: if signedIn()
         && resource.data.createdBy == request.auth.uid
         && resource.data.memberUids.size() == 1;
+    }
+
+    // invites/{code}  coupleId, inviterUid, inviterName, createdAt: a pending
+    // invitation (U3.1). The code is 8 characters of Crockford's base32 (40
+    // random bits). Anyone signed in may read one by its code, nobody may list
+    // them, so codes cannot be enumerated. It is single use: the join deletes it.
+    match /invites/{code} {
+      // The creator's one-member couple, after the batch, names this code.
+      function madeWithOwnCouple(coupleId) {
+        let couple = getAfter(/databases/$(database)/documents/couples/$(coupleId)).data;
+        return couple.createdBy == request.auth.uid
+          && couple.memberUids == [request.auth.uid]
+          && couple.get('inviteCode', null) == code;
+      }
+
+      allow get: if signedIn();
+
+      // Made with its couple, in the same batch: the creator's one-member couple
+      // names this code. inviterName is what the joiner sees before joining: the
+      // token's name (the Google display name), or its email when it has none.
+      allow create: if signedIn()
+        && code.matches('^[0-9A-HJKMNP-TV-Z]{8}$')
+        && request.resource.data.keys().hasAll(['coupleId', 'inviterUid', 'inviterName', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['coupleId', 'inviterUid', 'inviterName', 'createdAt'])
+        && request.resource.data.inviterUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.inviterName == request.auth.token.get('name', request.auth.token.email)
+        && request.resource.data.coupleId is string
+        && madeWithOwnCouple(request.resource.data.coupleId);
+
+      // The inviter revokes it at any time; the joiner deletes it in the join's
+      // batch (the couple's rules require that).
+      allow delete: if signedIn()
+        && (resource.data.inviterUid == request.auth.uid
+          || request.auth.uid in getAfter(
+            /databases/$(database)/documents/couples/$(resource.data.coupleId)).data.memberUids);
     }
 
     match /calendars/{calendarId} {

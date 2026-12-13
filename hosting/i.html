@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Calendario de Sorpresas</title>
+  <!--
+    The invitation link's page (U3.6): https://calendario-sorpresa.web.app/i/{code}.
+    Static, one screen, with no Firestore read and no personal data. With the
+    app installed and its App Link verified (/.well-known/assetlinks.json),
+    Android opens the link in the app and this page never shows. When it opens
+    in a browser, the button hands the same link to the app through a Chrome
+    intent: URL, and the code stays on screen to type in the app by hand.
+  -->
+  <style>
+    :root {
+      color-scheme: light;
+      --brand: #b3123a;
+      --ink: #2b1d22;
+      --muted: #6f5d63;
+      --paper: #fff8f5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 24px;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      text-align: center;
+    }
+    main { width: 100%; max-width: 360px; }
+    h1 { margin: 0 0 32px; font-size: 1.5rem; font-weight: 700; color: var(--brand); }
+    .code {
+      margin: 0 0 32px;
+      font-family: ui-monospace, "Roboto Mono", Menlo, monospace;
+      font-size: 2.5rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      user-select: all;
+    }
+    .open {
+      display: block;
+      width: 100%;
+      padding: 16px;
+      border-radius: 999px;
+      background: var(--brand);
+      color: #fff;
+      font-size: 1.0625rem;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .open:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+    .hint { margin: 20px 0 0; color: var(--muted); font-size: 0.9375rem; line-height: 1.5; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Calendario de Sorpresas</h1>
+    <div id="invite" hidden>
+      <p class="code" id="code"></p>
+      <a class="open" id="open" href="#">Abrir invitación</a>
+      <p class="hint">Si no se abre, escribe este código en la app.</p>
+    </div>
+    <p class="hint" id="no-code" hidden>Este enlace no trae un código de invitación.</p>
+  </main>
+  <script>
+    // The code is the path's last segment: 8 characters of Crockford's base32.
+    const CODE = /^[0-9A-HJKMNP-TV-Z]{8}$/
+    // The app's App Link filter declares only this host, so the firebaseapp.com
+    // alias must hand the app a web.app link too.
+    const APP_LINK_HOST = 'calendario-sorpresa.web.app'
+    const raw = location.pathname.replace(/\/+$/, '').split('/').pop() || ''
+    let segment = ''
+    try {
+      segment = decodeURIComponent(raw)
+    } catch {
+      // A malformed percent-escape is a broken link, not a code.
+    }
+    const code = segment.toUpperCase()
+    if (CODE.test(code)) {
+      document.getElementById('code').textContent = `${code.slice(0, 4)}·${code.slice(4)}`
+      const link = `${APP_LINK_HOST}/i/${code}`
+      document.getElementById('open').href =
+        `intent://${link}#Intent;scheme=https;package=com.calendariosorpresas.app;` +
+        `S.browser_fallback_url=${encodeURIComponent(`https://${link}`)};end`
+      document.getElementById('invite').hidden = false
+    } else {
+      document.getElementById('no-code').hidden = false
+    }
+  </script>
+</body>
+</html>

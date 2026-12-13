@@ -80,14 +80,21 @@ npm run lint         # lints the scripts
 ```
 
 `npm run seed` first pairs the two test accounts in `couples/test-couple`, as
-the app does: the test builder invites the test recipient's email (and takes
-the 3 November birthday), and the test recipient joins. A debtor can neither
+the app does: the test builder makes the couple and an invite code in one batch,
+and the test recipient reads the invite by its code and joins in one batch that
+deletes it. Each member stores their own email (`memberEmails`) and birthday (the builder `--11-03`, the
+recipient `--04-07`), and the couple gets two anniversaries (`--07-09` and
+`--12-04`); a couple already complete only gets what it lacks. A debtor can neither
 fill nor open a day, so it then settles any open debt between them as the app
 does ("Ya me pagó", by the creditor). Then it writes two
 calendars of that couple for the whole December 2026 (31 days each), in the time
 zone of the machine that runs it, counting down to the 24th:
 
-- `calendars/christmas-2026-test`: the test builder builds it for the test
+Each calendar's id is the one the app gives it, `<yyyy>-<MM>-<builderUid>` (one
+calendar per builder per month), so the app finds it and plans no second
+December.
+
+- `calendars/2026-12-<test builder's uid>`: the test builder builds it for the test
   recipient. Days 1 to 24 hold a test surprise; days 25 to 29 are empty, for the
   builder to fill. Days 1 and 24 hold a test photo (a small PNG in Storage)
   instead of a written message. Days 13 to 16 hold files from
@@ -106,7 +113,7 @@ zone of the machine that runs it, counting down to the 24th:
   day already past keeps the surprise it got on an earlier run, if any. The
   calendars' `targetDate` and `timeZone` are frozen too: run the seed from a
   machine in the zone of its first run.
-- `calendars/christmas-2026-test-swapped`: the same month with the roles
+- `calendars/2026-12-<test recipient's uid>`: the same month with the roles
   swapped (the test recipient builds it for the test builder), with a few
   surprises (days 1, 4, 8, 15 and 24). Day 15 holds the test video.
 
@@ -114,7 +121,7 @@ zone of the machine that runs it, counting down to the 24th:
 
 - The lock: a signed-out user is denied, the recipient reads an unlocked day but
   not a locked one, and the builder reads every day. It only picks days of
-  `christmas-2026-test` that hold a surprise.
+  the test builder's calendar that hold a surprise.
 - The "seen" mark:
   - A locked day has no mark, and the recipient cannot create one.
   - The recipient marks an unlocked day seen. The mark is written once and never
@@ -162,10 +169,26 @@ zone of the machine that runs it, counting down to the 24th:
   its day has passed, so a redeemed one only gets the denial. Once the test
   month has ended, an unredeemed voucher not expired is denied too (answer 61:
   the month closes everything).
-- Pairing: a member reads their couple but cannot add a third member; the
-  invitee finds the invitations to their email with the app's query; an
-  invitation cannot claim another email as its sender; nobody else reads or
-  joins an invitation to another email.
+- Pairing: a member reads their couple and finds it with the app's query, but
+  cannot add a third member nor put an invite code on it. The builder invites
+  with a code (the couple and its invite in one batch), but not in someone
+  else's name, not with an invite its couple does not name, not with a code
+  outside the alphabet, not with the partner's birthday; nobody lists the
+  invites. The builder replaces the code only by deleting the old invite in the
+  same batch. The recipient reads the invite by its code (the replaced one is
+  gone) but not the couple, and cannot join without deleting the invite, while
+  keeping the code, or setting the inviter's birthday, nor delete the invite
+  outside a join. The allowed join is a SKIP: a complete couple can be neither
+  changed nor deleted, so only the seed joins (on an empty database), and an
+  expired code needs a backdated invite, which no client can write; both rest
+  on probes against the local emulator.
+- Emails, birthdays and anniversaries: the recipient cannot change their
+  partner's email, store another email as their own, or remove their own; the
+  recipient changes their own birthday but
+  not their partner's, nor in another format (`04-07`, `--13-07`, `--04-32`,
+  `--4-7`); changes and clears the anniversaries, but cannot store three, the
+  same one twice, out of order or malformed, nor change them with the debt's
+  amount. Each allowed change is put back as the seed left it.
 - Creation: a calendar needs a complete couple of its builder and its
   recipient (not without a couple, not for someone else, not for themself, not
   through an invitation still waiting).
@@ -216,8 +239,9 @@ allowed probe replaces the proof with a one-byte PNG.
 
 The seen mark, conversation and type checks leave their writes on the test calendar,
 as described above, and the debt checks leave the recipient's payment account on
-the test couple (a new one each run). The pairing checks write two couples and
-delete them at the end; the empty-day checks delete the surprise they write.
+the test couple (a new one each run). The pairing checks write a one-member
+couple with its invites and delete them at the end; the empty-day checks delete
+the surprise they write.
 The two calendars a run writes in the test couple (the one the creation checks
 write, and the new-day checks' calendar with its one day) carry `scratch: true`:
 the app and the midnight job ignore them, and their builder deletes them, days
@@ -225,7 +249,7 @@ first, when their section ends, even if a check throws. Those deletes are checks
 too. A calendar the run could not delete gets a `LEFT  calendars/<id>` line at
 the end; delete it, with its days, from the Firebase console.
 
-Deploy the rules before seeding: the seed and the app need the `couples` rules,
+Deploy the rules before seeding: the seed and the app need the `couples` and `invites` rules,
 and the seed's test photos need the Storage rules.
 Right after the first deploy on a new Firestore database, the rules can take
 several minutes to apply everywhere: the seed may fail with `permission-denied`
@@ -235,7 +259,8 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 
 | Path                               | Fields                                                                                        | Who reads                                 |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `couples/{id}`                     | memberUids, createdBy, inviterEmail, invitedEmail, inviterBirthday, createdAt; the ledger (below)          | both members; the invitee                 |
+| `couples/{id}`                     | memberUids, createdBy, createdAt, memberEmails, birthdays, anniversaries, inviteCode; the ledger (below)  | its members                               |
+| `invites/{code}`                   | coupleId, inviterUid, inviterName, createdAt                                                  | anyone signed in, by its code (no list)   |
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette, scratch | both members                        |
 | `calendars/{id}/days/{dayId}`      | number, unlockAt; emptyAt, grace (server only)                                                | both members, always (the grid)           |
 | `calendars/{id}/surprises/{dayId}` | unlockAt, type, title, body; optional media, redeemedAt                                       | builder always; recipient from `unlockAt` |
@@ -247,14 +272,25 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 Days and surprises are separate because Firestore rules are not filters: the grid
 must read every day, while the surprise content stays locked.
 
-- Pairing (`couples`): a user types the partner's Google email; the app stores
-  it in lowercase in `invitedEmail`, with `memberUids` holding only the
-  creator. When the partner signs in, the app shows the invitation and they
-  join with one tap, adding their own uid. Only a verified email can invite or
-  join (the `@example.com` test accounts are the one exception), and two members
-  at most.
-  `inviterBirthday` is the creator's birthday, `--11-03` or `--04-07`
-  (`java.time.MonthDay`); the one who joins has the other one.
+- Pairing (`couples`, `invites`): the inviter creates a one-member couple and
+  `invites/{code}` in one batch; the couple's `inviteCode` names the code, 8
+  characters of Crockford's base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`, 40
+  random bits), shown `K7P4·QX2M` and shared by link
+  (`https://calendario-sorpresa.web.app/i/{code}`), QR or by hand. The partner
+  gets the invite by its code (`inviterName` is the inviter's Google name, or
+  their email), and joins in one batch that adds their own uid, removes
+  `inviteCode` and deletes the invite. A code expires 7 days after its
+  `createdAt` (there is no stored expiry), works once, and a new invitation or
+  a revoke deletes the old one in the same batch. Two members at most.
+  `memberEmails` maps each member's uid to their token email, written by them
+  at create and at join (both require it) and never changed or removed by
+  anyone else, so «Tu cuenta» shows «Tu pareja: <email>»: a forwarded link can
+  reach the wrong person, and this is how the inviter sees who joined.
+  `birthdays` maps each member's uid to their own birthday (`--11-03`,
+  `java.time.MonthDay`), which only they write; `anniversaries` holds 0 to 2
+  of them, distinct and ascending, which either member writes. A couple stored
+  before keeps `inviterEmail`, `invitedEmail` and `inviterBirthday`; nothing
+  reads them.
 - Creating calendars: once paired, each phone creates the calendars its user
   builds, for the next time each occasion month comes: Christmas (December, with
   the 4 December anniversary inside), Valentine's Day (February) and the July

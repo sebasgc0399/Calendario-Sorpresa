@@ -409,10 +409,11 @@ The user chooses the stack: propose changes, never make them on your own.
   filters. The lock check in the UI is cosmetic; never move the lock to the client.
 - Sign-in: Google for the two real users; Email/Password only for the test
   accounts, whose form shows only in debug builds.
-- `npm run seed` loads `calendars/christmas-2026-test` (the whole December:
-  surprises on days 1-24, days 25-31 empty) and
-  `calendars/christmas-2026-test-swapped` (the same month with the roles
-  swapped), and `npm run check:lock` proves the lock. Both use
+- `npm run seed` loads `calendars/2026-12-<test builder's uid>` (the whole
+  December: surprises on days 1-24, days 25-31 empty) and
+  `calendars/2026-12-<test recipient's uid>` (the same month with the roles
+  swapped), named like the app's calendars (`<yyyy>-<MM>-<builderUid>`), and
+  `npm run check:lock` proves the lock. Both use
   the Firebase JS SDK through the rules, with a web app config (`FIREBASE_*`)
   and the `TEST_*` accounts in `.env.local`.
 

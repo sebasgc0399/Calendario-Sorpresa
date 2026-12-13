@@ -1,5 +1,6 @@
 // Shared by the scripts that talk to the cloud project. They read the Firebase
 // web app config and the test accounts from .env.local (see the README).
+import { randomInt } from 'node:crypto'
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth'
 
 try {
@@ -28,13 +29,16 @@ export function firebaseConfig() {
   }
 }
 
-// The test builder builds this one for the test recipient.
-export const TEST_CALENDAR_ID = 'christmas-2026-test'
-// Only days 1 to TEST_LAST_SURPRISE_DAY of TEST_CALENDAR_ID hold a surprise;
-// the later days stay empty on purpose, for the builder to fill.
+// The app names a calendar `<yyyy>-<MM>-<builderUid>`: one per builder per month
+// (the UX block's month rule). The test calendars follow it, so the app finds
+// them and plans no second December: the test builder builds
+// testCalendarId(builderUid) for the test recipient, and the test recipient
+// builds testCalendarId(recipientUid), the same month with the roles swapped.
+export const TEST_MONTH = '2026-12'
+export const testCalendarId = (builderUid) => `${TEST_MONTH}-${builderUid}`
+// Only days 1 to TEST_LAST_SURPRISE_DAY of the test builder's calendar hold a
+// surprise; the later days stay empty on purpose, for the builder to fill.
 export const TEST_LAST_SURPRISE_DAY = 24
-// The same month with the roles swapped: the test recipient builds it for the test builder.
-export const TEST_SWAPPED_CALENDAR_ID = 'christmas-2026-test-swapped'
 
 // Only the scripts that touch Storage need the bucket: the web app config's
 // storageBucket, saved as FIREBASE_STORAGE_BUCKET in .env.local.
@@ -42,17 +46,34 @@ export function storageBucket() {
   return `gs://${requireEnv('FIREBASE_STORAGE_BUCKET')}`
 }
 
-// These days of TEST_CALENDAR_ID hold a test photo instead of a written message:
-// day 1 is open all month and day 24 stays locked until Christmas Eve, so
-// check:lock can prove the Storage lock on both sides.
+// These days of the test builder's calendar hold a test photo instead of a
+// written message: day 1 is open all month and day 24 stays locked until
+// Christmas Eve, so check:lock can prove the Storage lock on both sides.
 export const TEST_PHOTO_DAYS = [1, 24]
-export const testPhotoPath = (day) =>
-  `calendars/${TEST_CALENDAR_ID}/surprises/${String(day).padStart(2, '0')}/seed-photo.png`
+export const testPhotoPath = (calendarId, day) =>
+  `calendars/${calendarId}/surprises/${String(day).padStart(2, '0')}/seed-photo.png`
 
 // The two test accounts as a couple: the test builder invites, the test recipient joins.
 export const TEST_COUPLE_ID = 'test-couple'
-// The test builder plays the developer, born on 3 November (java.time.MonthDay text).
-export const TEST_INVITER_BIRTHDAY = '--11-03'
+// Each member's own birthday, in couples/{id}.birthdays (java.time.MonthDay text):
+// the test builder plays the developer, born on 3 November.
+export const TEST_BUILDER_BIRTHDAY = '--11-03'
+export const TEST_RECIPIENT_BIRTHDAY = '--04-07'
+// The couple's anniversaries: 0 to 2, distinct and ascending.
+export const TEST_ANNIVERSARIES = ['--07-09', '--12-04']
+
+// An invite code, as the app makes one: 8 characters of Crockford's base32
+// (no I, L, O or U), 40 random bits.
+const INVITE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+export function newInviteCode() {
+  return Array.from({ length: 8 }, () => INVITE_ALPHABET[randomInt(INVITE_ALPHABET.length)]).join('')
+}
+
+// The invite's inviterName, as the rules require it: the token's name, or its
+// email when it has none (the Email/Password test accounts have no name).
+export function inviterName(auth) {
+  return auth.currentUser.displayName ?? auth.currentUser.email
+}
 // Christmas counts down to the 24th, like CHRISTMAS_DATE in the app (confirmed
 // by the user: "El 24").
 export const CHRISTMAS_DAY = 24

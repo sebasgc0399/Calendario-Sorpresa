@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.calendariosorpresas.app",
+      "sha256_cert_fingerprints": [
+        "22:7D:27:E0:59:4D:86:2E:DB:FC:1D:09:4C:4C:6B:E7:15:E9:07:3C:60:F0:F1:50:47:A7:EC:87:3F:62:36:AE"
+      ]
+    }
+  }
+]
