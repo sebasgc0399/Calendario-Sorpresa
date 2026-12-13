@@ -2,7 +2,6 @@ package com.calendariosorpresas.app.account
 
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.ui.theme.paletteById
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -19,9 +18,15 @@ class AccountTextTest {
     }
 
     @Test
-    fun `no partner email is known once the couple stores none`() {
-        // Answer 75 A: the couple has no inviterEmail or invitedEmail to read.
-        assertNull(runBlocking { loadPartnerEmail("couple-1", "andres.p@gmail.com") })
+    fun `the partner is the other member's own email entry`() {
+        // L8: memberEmails replaces inviterEmail and invitedEmail (answer 75 A, U3.9).
+        val emails = mapOf("dev" to "andres.p@gmail.com", "partner" to "valen.r@gmail.com")
+        assertEquals("valen.r@gmail.com", partnerEmailOf(emails, myUid = "dev"))
+        assertEquals("andres.p@gmail.com", partnerEmailOf(emails, myUid = "partner"))
+        // Before the partner joins, there is no line to show.
+        assertNull(partnerEmailOf(mapOf("dev" to "andres.p@gmail.com"), myUid = "dev"))
+        assertNull(partnerEmailOf(emptyMap(), myUid = "dev"))
+        assertNull(partnerEmailOf(mapOf("dev" to "andres.p@gmail.com", "partner" to " "), myUid = "dev"))
     }
 
     @Test

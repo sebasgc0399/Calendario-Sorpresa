@@ -134,10 +134,12 @@ internal fun ownPendingCouples(uid: String, myCouples: List<Couple>): List<Coupl
     myCouples.filter { !it.isComplete && it.createdBy == uid }
 
 /**
- * The inviter's name the rules require on an invite: the ID token's `name`,
- * which is the Google display name, or the email when there is none.
+ * The inviter's name the rules require on an invite, read from the ID token's
+ * claims as the rules read them (`token.get('name', token.email)`): the
+ * [tokenName] claim, which is the Google display name, or the [tokenEmail]
+ * claim when there is no name. A claim that is not text counts as missing.
  */
-internal fun inviterName(displayName: String?, email: String?): String? = displayName ?: email
+internal fun inviterName(tokenName: Any?, tokenEmail: Any?): String? = tokenName as? String ?: tokenEmail as? String
 
 /**
  * Whether the ID token must be refreshed before inviting: the name on it is
@@ -200,11 +202,13 @@ private fun deleteOwnInvite(coupleId: String, old: StoredInvite?): List<BatchWri
 
 /**
  * Inviting (call sequence 1, P1 → P2): the couple with only [uid], their own
- * birthday and [code], and its invite, in one batch.
+ * birthday, [code] and their own [email] (the token's, 3ca0f7a), and its
+ * invite, in one batch.
  */
 internal fun inviteBatch(
     coupleId: String,
     uid: String,
+    email: String,
     birthday: MonthDay,
     code: String,
     inviterName: String,
@@ -217,6 +221,7 @@ internal fun inviteBatch(
             "createdAt" to FieldOp.ServerTime,
             "birthdays" to mapOf(uid to birthday.toString()),
             "inviteCode" to code,
+            "memberEmails" to mapOf(uid to email),
         ),
     ),
     BatchWrite.Set(invitePath(code), inviteDocument(coupleId, uid, inviterName)),
@@ -246,9 +251,10 @@ internal fun withdrawBatch(coupleId: String, old: StoredInvite?): List<BatchWrit
 
 /**
  * «Unirme» (call sequence 4): the couple gains only [uid], their own
- * [birthday] and loses its code, and the invite goes; nothing else changes.
+ * [birthday] and their own [email] (the token's: nobody joins unseen, U3.9 and
+ * 3ca0f7a) and loses its code, and the invite goes; nothing else changes.
  */
-internal fun joinBatch(invite: StoredInvite, uid: String, birthday: MonthDay): List<BatchWrite> = listOf(
+internal fun joinBatch(invite: StoredInvite, uid: String, email: String, birthday: MonthDay): List<BatchWrite> = listOf(
     BatchWrite.Update(
         couplePath(invite.coupleId),
         mapOf(
@@ -256,6 +262,7 @@ internal fun joinBatch(invite: StoredInvite, uid: String, birthday: MonthDay): L
             // Firebase Auth uids hold no dots, so "birthdays.<uid>" names one map entry.
             "birthdays.$uid" to birthday.toString(),
             "inviteCode" to FieldOp.Remove,
+            "memberEmails.$uid" to email,
         ),
     ),
     BatchWrite.Delete(invitePath(invite.code)),

@@ -116,6 +116,22 @@ class CoupleDataTest {
     }
 
     @Test
+    fun `a couple reads each member's own email, and only text entries`() {
+        assertEquals(
+            mapOf("dev" to "andres.p@gmail.com", "partner" to "valen.r@gmail.com"),
+            coupleFrom(
+                "couple-1",
+                mapOf(
+                    "memberUids" to listOf("dev", "partner"),
+                    "createdBy" to "dev",
+                    "memberEmails" to mapOf("dev" to "andres.p@gmail.com", "partner" to "valen.r@gmail.com", "x" to 3),
+                ),
+            )?.memberEmails,
+        )
+        assertEquals(emptyMap<String, String>(), coupleFrom("couple-1", mapOf("memberUids" to listOf("dev")))?.memberEmails)
+    }
+
+    @Test
     fun `a document without members is no couple`() {
         assertNull(coupleFrom("couple-1", mapOf("createdBy" to "dev")))
     }

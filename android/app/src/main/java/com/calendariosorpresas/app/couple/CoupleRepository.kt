@@ -33,6 +33,8 @@ data class Couple(
     val createdBy: String,
     val dates: CoupleDates = CoupleDates.NONE,
     val inviteCode: String? = null,
+    /** Each member's own email by uid, written by that member (3ca0f7a): how the inviter sees who joined (U3.9). */
+    val memberEmails: Map<String, String> = emptyMap(),
 ) {
     /** Two members: the app is for two people for now, and the rules allow no more. */
     val isComplete: Boolean get() = memberUids.size == 2
@@ -82,19 +84,22 @@ suspend fun loadCoupleStatus(user: FirebaseUser): CoupleStatus {
  * [user], their own [birthday] and a new code, and the code's invite. Returns
  * the couple as written.
  *
- * Throws [FirebaseFirestoreException] when Firestore fails or the rules reject
- * the batch, and [IllegalStateException] when [user] has neither a name nor an email.
+ * Throws [FirebaseException] when Firestore or the ID token's refresh fails or
+ * the rules reject the batch, and [IllegalStateException] when [user] has no
+ * email (a Google account always has one).
  */
 suspend fun createCoupleWithInvite(user: FirebaseUser, birthday: MonthDay): Couple {
+    val email = ownEmail(user)
     val name = signedInviterName(user)
     val coupleId = couples().document().id
-    val code = withFreshCode { code -> commit(inviteBatch(coupleId, user.uid, birthday, code, name)) }
+    val code = withFreshCode { code -> commit(inviteBatch(coupleId, user.uid, email, birthday, code, name)) }
     return Couple(
         id = coupleId,
         memberUids = listOf(user.uid),
         createdBy = user.uid,
         dates = CoupleDates(mapOf(user.uid to birthday)),
         inviteCode = code,
+        memberEmails = mapOf(user.uid to email),
     )
 }
 
@@ -103,9 +108,9 @@ suspend fun createCoupleWithInvite(user: FirebaseUser, birthday: MonthDay): Coup
  * user's one-member couple, whose old invite stops working in the same batch.
  * Returns the new code.
  *
- * Throws [FirebaseFirestoreException] when Firestore fails or the rules reject
- * the batch (someone joined meanwhile), and [IllegalStateException] when
- * [user] has neither a name nor an email.
+ * Throws [FirebaseException] when Firestore or the ID token's refresh fails or
+ * the rules reject the batch (someone joined meanwhile), and
+ * [IllegalStateException] when the token has neither a name nor an email.
  */
 suspend fun newInvitation(user: FirebaseUser, coupleId: String): String {
     val name = signedInviterName(user)
@@ -205,9 +210,11 @@ suspend fun saveCoupleSettings(
  * joining did before, and then one batch joins and deletes the invite.
  *
  * Throws [FirebaseFirestoreException] when Firestore fails or the rules reject
- * the join (the invitation expired, was used or revoked meanwhile).
+ * the join (the invitation expired, was used or revoked meanwhile), and
+ * [IllegalStateException] when [user] has no email (a Google account always has one).
  */
 suspend fun joinCouple(user: FirebaseUser, invite: StoredInvite, birthday: MonthDay): JoinResult {
+    val email = ownEmail(user)
     val mine = myCouples(user.uid)
     joinRefusal(user.uid, invite, mine)?.let { return it }
     try {
@@ -216,9 +223,16 @@ suspend fun joinCouple(user: FirebaseUser, invite: StoredInvite, birthday: Month
         // A leftover invitation of their own is harmless: it never opens their new couple.
         Log.w(TAG, "Could not withdraw the user's own invitations", e)
     }
-    commit(joinBatch(invite, user.uid, birthday))
+    commit(joinBatch(invite, user.uid, email, birthday))
     return JoinResult.Joined
 }
+
+/**
+ * [user]'s email for their own `memberEmails` entry: the rules compare it with
+ * the ID token's email, which is this one.
+ */
+private fun ownEmail(user: FirebaseUser): String =
+    checkNotNull(user.email) { "A user without an email cannot be a couple's member" }
 
 /**
  * Withdraws an invitation nobody accepted yet: the one-member [couple] and its
@@ -242,15 +256,17 @@ private suspend fun pendingInvite(coupleId: String): StoredInvite? {
 }
 
 /**
- * The name the rules require on [user]'s invite ([inviterName]), after
- * refreshing the ID token when its name is not the one on this phone.
+ * The name the rules require on [user]'s invite ([inviterName]), read from
+ * the ID token's own claims, after refreshing the token when its name is not
+ * the one on this phone: the batch then carries the token it is checked against.
+ *
+ * Throws [FirebaseException] when the token cannot be read or refreshed
+ * (offline with an expired token).
  */
 private suspend fun signedInviterName(user: FirebaseUser): String {
-    val name = checkNotNull(inviterName(user.displayName, user.email)) { "A user with neither a name nor an email cannot invite" }
-    if (tokenNeedsRefresh(user.getIdToken(false).await().claims["name"], user.displayName)) {
-        user.getIdToken(true).await()
-    }
-    return name
+    var claims = user.getIdToken(false).await().claims
+    if (tokenNeedsRefresh(claims["name"], user.displayName)) claims = user.getIdToken(true).await().claims
+    return checkNotNull(inviterName(claims["name"], claims["email"])) { "A token with neither a name nor an email cannot invite" }
 }
 
 /**
@@ -321,6 +337,9 @@ internal fun coupleFrom(id: String, data: Map<String, Any?>): Couple? {
         createdBy = data["createdBy"] as? String ?: "",
         dates = coupleDatesFrom(data["birthdays"], data["anniversaries"]),
         inviteCode = data["inviteCode"] as? String,
+        memberEmails = (data["memberEmails"] as? Map<*, *>).orEmpty().entries
+            .mapNotNull { (uid, email) -> (uid as? String)?.let { key -> (email as? String)?.let { key to it } } }
+            .toMap(),
     )
 }
 

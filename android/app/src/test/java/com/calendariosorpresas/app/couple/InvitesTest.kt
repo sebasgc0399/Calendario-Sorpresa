@@ -153,6 +153,15 @@ class InvitesTest {
     }
 
     @Test
+    fun `the inviter's name is read from the token's claims as the rules read them`() {
+        // The rules compare inviterName with token.get('name', token.email): a
+        // name claim that is not text is no name, and an empty one is kept.
+        assertEquals("ana@gmail.com", inviterName(tokenName = 42, tokenEmail = "ana@gmail.com"))
+        assertEquals("", inviterName(tokenName = "", tokenEmail = "ana@gmail.com"))
+        assertNull(inviterName(tokenName = null, tokenEmail = 7))
+    }
+
+    @Test
     fun `the token is refreshed only when the name on it is not the one on the phone`() {
         assertFalse(tokenNeedsRefresh(tokenName = "Ana Pérez", displayName = "Ana Pérez"))
         assertFalse(tokenNeedsRefresh(tokenName = null, displayName = null))
@@ -174,6 +183,8 @@ class InvitesTest {
                         "createdAt" to FieldOp.ServerTime,
                         "birthdays" to mapOf("ana" to "--04-07"),
                         "inviteCode" to "K7P4QX2M",
+                        // 3ca0f7a: the creator's own entry, their token's email (U3.9).
+                        "memberEmails" to mapOf("ana" to "ana@gmail.com"),
                     ),
                 ),
                 BatchWrite.Set(
@@ -186,7 +197,14 @@ class InvitesTest {
                     ),
                 ),
             ),
-            inviteBatch(coupleId = "couple-1", uid = "ana", birthday = apr7, code = "K7P4QX2M", inviterName = "Ana Pérez"),
+            inviteBatch(
+                coupleId = "couple-1",
+                uid = "ana",
+                email = "ana@gmail.com",
+                birthday = apr7,
+                code = "K7P4QX2M",
+                inviterName = "Ana Pérez",
+            ),
         )
     }
 
@@ -240,7 +258,7 @@ class InvitesTest {
     }
 
     @Test
-    fun `joining adds only the joiner, their birthday and removes the code, and deletes the invite`() {
+    fun `joining adds only the joiner, their birthday and email and removes the code, and deletes the invite`() {
         assertEquals(
             listOf(
                 BatchWrite.Update(
@@ -249,11 +267,13 @@ class InvitesTest {
                         "memberUids" to FieldOp.AddToList("beto"),
                         "birthdays.beto" to "--04-07",
                         "inviteCode" to FieldOp.Remove,
+                        // 3ca0f7a: nobody joins unseen (U3.9).
+                        "memberEmails.beto" to "beto@gmail.com",
                     ),
                 ),
                 BatchWrite.Delete("invites/K7P4QX2M"),
             ),
-            joinBatch(invite, uid = "beto", birthday = apr7),
+            joinBatch(invite, uid = "beto", email = "beto@gmail.com", birthday = apr7),
         )
     }
 

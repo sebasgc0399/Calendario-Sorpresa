@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.R
+import com.google.firebase.FirebaseException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
@@ -222,7 +223,8 @@ private fun InviteForm(user: FirebaseUser, birthdays: List<MonthDay>, onInvited:
                 try {
                     createCoupleWithInvite(user, myBirthday)
                     onInvited()
-                } catch (e: FirebaseFirestoreException) {
+                } catch (e: FirebaseException) {
+                    // Firestore's, and the ID token's refresh (offline with an expired token).
                     Log.w(TAG, "Could not invite", e)
                     error = "No se pudo enviar la invitación. Inténtalo de nuevo."
                 } finally {
@@ -292,7 +294,8 @@ private fun WaitingForPartner(
                 try {
                     newInvitation(user, couple.id)
                     onRenewed()
-                } catch (e: FirebaseFirestoreException) {
+                } catch (e: FirebaseException) {
+                    // Firestore's, and the ID token's refresh (offline with an expired token).
                     Log.w(TAG, "Could not make a new invitation", e)
                     error = "No se pudo enviar la invitación. Inténtalo de nuevo."
                 } finally {
