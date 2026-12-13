@@ -867,3 +867,10 @@ brackets. She can change any of them later.
     - The host is now two AnimatedContents on one transition, so the days' layer can share touches with the page's layer. Reason: Compose 1.13.1 reads `sharePointerInputWithSiblings` only on the hit child layout's own chain.
     - Tests: StageTouchTest 7. Full run: 643 tests, 0 failures.
     - An independent verifier is running (`scratchpad/tailtaps-verify-brief.md`). The phone probe comes after it.
+- **L17** (2026-12-12) The parent decided answers 87–90 on the user's delegation, taking UX's recommendation on each. They are recorded in main's CLAUDE.md, fcb8f7f. Verbatim:
+  - 87 (P2, the code no longer works): «Esta invitación ya no sirve.»
+  - 88 (already in a couple, closed with «Listo»): «Ya tienes pareja en la app.»
+  - 89 (P3 offline, with «Reintentar»): «No se pudo comprobar el código. Revisa tu conexión e inténtalo de nuevo.»
+  - 90 (the login line when a link brought a code): «Entra para aceptar la invitación.»
+
+  These texts extend S7. They replace F's three `*_PLACEHOLDER` constants and the login line «Tengo una invitación». «Tengo una invitación» stays as P3's button on the unpaired home (79 A). The change goes into F's correction batch, after its verifier.
