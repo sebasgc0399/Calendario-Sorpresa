@@ -16,21 +16,16 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -53,7 +48,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private sealed interface RecipientState {
+internal sealed interface RecipientState {
     data object Loading : RecipientState
     data object Error : RecipientState
 
@@ -69,11 +64,42 @@ private sealed interface RecipientState {
 }
 
 /**
+ * What the recipient's day makes of its read ([DayContent]): a filled
+ * surprise; else, drawn but never filled, the server's empty mark once it set
+ * one, or the wait. The rules deny a day with nothing stored, so it reads as
+ * locked; a day the server judged at its midnight has emptyAt, and grace in a
+ * grace month. Without the mark it needed ([DayContent.markUnread]) the day
+ * can't say which, so it could not be opened.
+ */
+internal fun recipientState(content: DayContent): RecipientState {
+    if (content.markUnread) return RecipientState.Error
+    return when (val result = content.surprise) {
+        is SurpriseResult.Ready -> when {
+            result.surprise.isFilled -> RecipientState.Ready(result.surprise)
+            else -> content.mark?.let { RecipientState.Locked(it) } ?: RecipientState.Waiting
+        }
+        SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked(content.mark)
+    }
+}
+
+/** The recipient's state while its day's [read] waits, failed, or holds content. */
+private fun recipientStateOf(read: DayReadState<DayContent>): RecipientState = when (read) {
+    DayReadState.Waiting -> RecipientState.Loading
+    DayReadState.Failed -> RecipientState.Error
+    is DayReadState.Ready -> recipientState(read.value)
+}
+
+/**
  * What the recipient sees in a day: the surprise, once the server lets it be
- * read. Opening a filled surprise writes the "seen" mark, which opens the
- * day's conversation. [onType] hears the opened surprise's type, for the day's
- * header. With nothing to show, the day reads as one of board Abrir-Estados'
- * states; a failed read offers «Reintentar».
+ * read, from the day's shared read ([DayReadCache]: started at the cell's
+ * touch-down, or handed over by the waiting sheet). Opening a filled surprise
+ * writes the "seen" mark; the day's conversation shows at once, and only a
+ * message waits for the mark ([SeenGate]), which the rules need to take it.
+ * [onType] hears, once the day is read, the opened surprise's type, or null
+ * with none to show, for the day's header. With nothing to show, the day
+ * reads as one of board Abrir-Estados' states. The read's wait is the
+ * [contentSlot]'s ([DayContentSlot]): its skeleton, and its error row with
+ * «Reintentar».
  */
 @Composable
 internal fun RecipientDay(
@@ -81,47 +107,58 @@ internal fun RecipientDay(
     dayId: String,
     unlockAt: Instant,
     isSpecialDay: Boolean = false,
-    onType: (SurpriseType) -> Unit = {},
+    contentSlot: DaySlot = DaySlot(),
+    onType: (SurpriseType?) -> Unit = {},
 ) {
-    var state by remember(calendarId, dayId) { mutableStateOf<RecipientState>(RecipientState.Loading) }
-    var open by remember(calendarId, dayId) { mutableStateOf<DayOpen?>(null) }
-    // Each «Reintentar» reads the day again.
-    var attempt by remember(calendarId, dayId) { mutableIntStateOf(0) }
-    LaunchedEffect(calendarId, dayId, attempt) {
-        state = RecipientState.Loading
-        state = try {
-            when (val result = fetchSurprise(calendarId, dayId)) {
-                // Drawn but never filled: once the server marked it empty, it says so.
-                is SurpriseResult.Ready -> when {
-                    result.surprise.isFilled -> RecipientState.Ready(result.surprise)
-                    else -> readEmptyMark(calendarId, dayId)?.let { RecipientState.Locked(it) } ?: RecipientState.Waiting
-                }
-                // The rules deny a day with nothing stored, so it reads as locked;
-                // a day the server judged at its midnight has emptyAt, and grace in a grace month.
-                SurpriseResult.Locked, SurpriseResult.Empty -> RecipientState.Locked(readEmptyMark(calendarId, dayId))
-            }
+    val key = DayReadKey(calendarId, dayId, isBuilder = false)
+    val read = remember(key) { DayReadCache.reads.open(key) }
+    val readState = read.state
+    val state = recipientStateOf(readState)
+    val seen = remember(key) { SeenGate { markSeen(calendarId, dayId) } }
+    val ready = state is RecipientState.Ready
+    LaunchedEffect(seen, ready) {
+        if (!ready) return@LaunchedEffect
+        try {
+            seen.pass()
         } catch (e: FirebaseFirestoreException) {
-            Log.w("RecipientDay", "Could not read surprise $dayId", e)
-            RecipientState.Error
+            // A message tries the mark again before it goes.
+            Log.w("RecipientDay", "Could not mark $dayId as seen", e)
         }
-        if (state is RecipientState.Ready) {
-            open = try {
-                markSeen(calendarId, dayId)
-            } catch (e: FirebaseFirestoreException) {
-                Log.w("RecipientDay", "Could not mark $dayId as seen", e)
-                null
-            }
-        }
+    }
+    val phase = when (state) {
+        RecipientState.Loading -> SlotPhase.WAITING
+        // A failed read, or one missing the empty mark the day needs.
+        RecipientState.Error -> SlotPhase.FAILED
+        else -> SlotPhase.READY
     }
     val openedType = (state as? RecipientState.Ready)?.surprise?.type
     val currentOnType by rememberUpdatedState(onType)
-    LaunchedEffect(openedType) { openedType?.let(currentOnType) }
+    LaunchedEffect(phase == SlotPhase.READY, openedType) {
+        if (phase == SlotPhase.READY) currentOnType(openedType)
+    }
 
+    DayContentSlot(
+        phase = phase,
+        slot = contentSlot,
+        error = "No se pudo abrir la sorpresa. Inténtalo de nuevo.",
+        onRetry = read::restart,
+    ) {
+        RecipientContent(calendarId, dayId, unlockAt, isSpecialDay, state, seen)
+    }
+}
+
+/** The recipient's day once read; while it waits or failed, the slot shows its skeleton or its error row. */
+@Composable
+private fun RecipientContent(
+    calendarId: String,
+    dayId: String,
+    unlockAt: Instant,
+    isSpecialDay: Boolean,
+    state: RecipientState,
+    seen: SeenGate,
+) {
     when (val current = state) {
-        RecipientState.Loading -> StateLine(StateTile.OPENING, "Abriendo…", muted = true)
-        RecipientState.Error -> StateLine(StateTile.FAILED, "No se pudo abrir la sorpresa. Inténtalo de nuevo.") {
-            TextButton(onClick = { attempt++ }) { Text("Reintentar", style = MaterialTheme.typography.labelLarge) }
-        }
+        RecipientState.Loading, RecipientState.Error -> Unit
         is RecipientState.Locked -> {
             val now = Instant.now()
             val mark = current.mark
@@ -141,15 +178,14 @@ internal fun RecipientDay(
                 unlockAt = unlockAt,
                 isSpecialDay = isSpecialDay,
             )
-            if (open != null) {
-                if (current.surprise.type == SurpriseType.CHALLENGE) {
-                    Spacer(Modifier.height(26.dp))
-                    ProofUpload(calendarId, dayId, unlockAt, current.surprise.dueAt)
-                }
-                // Board Abrir-Mensaje: a dashed rule over the day's conversation.
-                DashedRule(Modifier.padding(top = 26.dp, bottom = 18.dp))
-                DayConversation(calendarId, dayId, unlockAt, isRecipient = true)
+            // Neither the proof (storage.rules) nor reading the conversation needs the seen mark.
+            if (current.surprise.type == SurpriseType.CHALLENGE) {
+                Spacer(Modifier.height(26.dp))
+                ProofUpload(calendarId, dayId, unlockAt, current.surprise.dueAt)
             }
+            // Board Abrir-Mensaje: a dashed rule over the day's conversation.
+            DashedRule(Modifier.padding(top = 26.dp, bottom = 18.dp))
+            DayConversation(calendarId, dayId, unlockAt, isRecipient = true, beforeSend = seen::pass)
         }
     }
 }
@@ -168,9 +204,6 @@ internal fun closedDayText(unlockAt: Instant, now: Instant, isEmpty: Boolean): S
 
 /** The small tile beside each of the day's state lines (board Abrir-Estados). */
 internal enum class StateTile {
-    /** A sheet whose corner turns: «Abriendo…». */
-    OPENING,
-
     /** A dashed outline: the type is drawn, but the surprise is not filled yet. */
     PREPARING,
 
@@ -193,7 +226,7 @@ internal fun closedDayTile(unlockAt: Instant, now: Instant): StateTile =
 
 /** One state of the day (board Abrir-Estados): its [tile], its [text], and an [action] at the end. */
 @Composable
-private fun StateLine(tile: StateTile, text: String, muted: Boolean = false, action: @Composable () -> Unit = {}) {
+internal fun StateLine(tile: StateTile, text: String, muted: Boolean = false, action: @Composable () -> Unit = {}) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -210,16 +243,6 @@ private fun StateLine(tile: StateTile, text: String, muted: Boolean = false, act
     }
 }
 
-/** A sheet with its bottom-right corner turned up (board Abrir-Estados, «Abriendo…»). */
-private val TurnedCorner: Shape = GenericShape { size, _ ->
-    moveTo(0f, 0f)
-    lineTo(size.width, 0f)
-    lineTo(size.width, size.height * 0.62f)
-    lineTo(size.width * 0.62f, size.height)
-    lineTo(0f, size.height)
-    close()
-}
-
 /** The 38 × 44 dp tile of a state line, hidden from TalkBack: the line's text says it all. */
 @Composable
 private fun StateTileMark(tile: StateTile) {
@@ -232,16 +255,6 @@ private fun StateTileMark(tile: StateTile) {
     fun Modifier.sheet(shape: Shape) = shadow(2.dp, shape, clip = false, ambientColor = tones.shadow, spotColor = tones.shadow)
         .background(paper, shape)
     when (tile) {
-        StateTile.OPENING -> Canvas(tileModifier.sheet(TurnedCorner)) {
-            // The turned corner's back, a page's tone.
-            val fold = Path().apply {
-                moveTo(size.width, size.height - 17.dp.toPx())
-                lineTo(size.width - 15.dp.toPx(), size.height)
-                lineTo(size.width - 15.dp.toPx(), size.height - 17.dp.toPx())
-                close()
-            }
-            drawPath(fold, tones.pageNear)
-        }
         StateTile.PREPARING -> Canvas(tileModifier) {
             val width = 1.5.dp.toPx()
             drawRect(paper.copy(alpha = 0.6f))
@@ -460,6 +473,9 @@ internal fun SurpriseContent(
     }
 }
 
+/** A message's body line (board Abrir-Mensaje), which its skeleton's rule lines keep too. */
+internal val MessageBodyLineHeight = 27.2.sp
+
 /** A message (board Abrir-Mensaje): its title in Alfa Slab One, 24 sp, and its body in Roboto, 17 sp. */
 @Composable
 private fun MessageContent(surprise: Surprise) {
@@ -473,7 +489,7 @@ private fun MessageContent(surprise: Surprise) {
         if (surprise.body.isNotBlank()) {
             Text(
                 text = surprise.body,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.2.sp),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = MessageBodyLineHeight),
             )
         }
     }

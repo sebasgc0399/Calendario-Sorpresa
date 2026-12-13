@@ -47,6 +47,22 @@ class DayHeaderTest {
     }
 
     @Test
+    fun theRecipientsLineWaitsHeldForATypeOnlyTheReadKnows() {
+        // A first open from the grid: the row keeps its place until the read brings the type.
+        assertEquals(TypeLine.Pending, dayTypeLine(isBuilder = false, knownType = null, recipientRead = false))
+        assertEquals(
+            TypeLine.Known(SurpriseType.PHOTO),
+            dayTypeLine(isBuilder = false, knownType = SurpriseType.PHOTO, recipientRead = false),
+        )
+        // Read with no surprise to show: no line.
+        assertEquals(TypeLine.None, dayTypeLine(isBuilder = false, knownType = null, recipientRead = true))
+        // The builder's day never waits held: before its read, no line.
+        assertEquals(TypeLine.None, dayTypeLine(isBuilder = true, knownType = null, recipientRead = false))
+        // TalkBack says no type for a held line.
+        assertEquals("Lunes 7 de diciembre", dayHeaderDescription(7, december(7), TypeLine.Pending, isSpecial = false))
+    }
+
+    @Test
     fun theBuilderSeesTheTypeOrADayStillToFill() {
         assertEquals(TypeLine.Known(SurpriseType.VOUCHER), dayTypeLine(isBuilder = true, knownType = SurpriseType.VOUCHER))
         // Board Armar-Ruleta, once the day is read: the dashed box and «Por llenar».

@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.surprises
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -17,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -84,11 +86,18 @@ internal sealed interface TypeLine {
     data object ToFill : TypeLine
 
     /**
-     * No line: a recipient's day with no type known, a day left empty for good
-     * (board Abrir-Estados), or the builder's day before its read when the grid
-     * didn't know its type (the neutral look, as the grid's).
+     * No line: a recipient's day read with no type to show, a day left empty
+     * for good (board Abrir-Estados), or the builder's day before its read when
+     * the grid didn't know its type (the neutral look, as the grid's).
      */
     data object None : TypeLine
+
+    /**
+     * The recipient's day before its read, with no type known yet (a first
+     * open from the grid): the line's row is held, empty, so the caps line and
+     * the content slot don't move when the type comes with the read.
+     */
+    data object Pending : TypeLine
 }
 
 /**
@@ -105,7 +114,8 @@ internal data class BuilderHeader(val type: SurpriseType?, val fillable: Boolean
  * whether it can still be filled.
  *
  * The recipient sees the [openedType] (the surprise just read) or else the
- * [knownType], and no line without one. The builder sees the type its day
+ * [knownType]; without one, the line is held for the type until the day is
+ * read ([recipientRead]), and then there is none. The builder sees the type its day
  * read and saved ([builderRead]), which only a confirmed save fills (L22);
  * with no type, «Por llenar», unless the day can no longer be filled. Before
  * the read (loading, a failed read, or a configuration change that reopened
@@ -117,8 +127,11 @@ internal fun dayTypeLine(
     knownType: SurpriseType?,
     builderRead: BuilderHeader? = null,
     openedType: SurpriseType? = null,
+    recipientRead: Boolean = true,
 ): TypeLine {
-    if (!isBuilder) return (openedType ?: knownType)?.let { TypeLine.Known(it) } ?: TypeLine.None
+    if (!isBuilder) {
+        return (openedType ?: knownType)?.let { TypeLine.Known(it) } ?: if (recipientRead) TypeLine.None else TypeLine.Pending
+    }
     if (builderRead == null) return knownType?.let { TypeLine.Known(it) } ?: TypeLine.None
     return when {
         builderRead.type != null -> TypeLine.Known(builderRead.type)
@@ -229,7 +242,7 @@ internal fun dayHeaderDescription(dayNumber: Int, date: LocalDate?, line: TypeLi
         when (line) {
             is TypeLine.Known -> line.type.dayName
             TypeLine.ToFill -> "Por llenar"
-            TypeLine.None -> null
+            TypeLine.None, TypeLine.Pending -> null
         },
         "Día especial".takeIf { isSpecial },
     ).joinToString(". ")
@@ -273,6 +286,12 @@ internal fun DayHeader(
     val colors = MaterialTheme.colorScheme
     val muted = colors.onSurfaceVariant
     val description = dayHeaderDescription(dayNumber, date, line, isSpecial)
+    // A line held for its type (TypeLine.Pending) fades in with the content's crossfade (abrir-dia W3).
+    val held = remember { line == TypeLine.Pending }
+    val lineAlpha = remember { Animatable(if (held) 0f else 1f) }
+    LaunchedEffect(line == TypeLine.Pending) {
+        if (line != TypeLine.Pending) lineAlpha.animateTo(1f, tween(DaySlotTiming.SWAP_MS, easing = Standard))
+    }
     Column(
         modifier
             .fillMaxWidth()
@@ -318,7 +337,18 @@ internal fun DayHeader(
                             color = muted,
                         )
                     }
-                    if (line != TypeLine.None) TypeLineRow(line, slot, glyphModifier)
+                    when (line) {
+                        TypeLine.None -> Unit
+                        // Held at the longest type name's size, unseen.
+                        TypeLine.Pending -> Box(Modifier.graphicsLayer { alpha = 0f }) {
+                            TypeLineRow(TypeLine.Known(SurpriseType.MESSAGE), DayHeaderSlot(), Modifier)
+                        }
+                        else -> if (held) {
+                            Box(Modifier.graphicsLayer { alpha = lineAlpha.value }) { TypeLineRow(line, slot, glyphModifier) }
+                        } else {
+                            TypeLineRow(line, slot, glyphModifier)
+                        }
+                    }
                 }
             }
         }

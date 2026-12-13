@@ -19,12 +19,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,7 +68,7 @@ private const val BODY_MAX = 2000
 
 private val seenFormat = DateTimeFormatter.ofPattern("d 'de' MMMM 'a las' HH:mm", Locale.forLanguageTag("es"))
 
-private sealed interface BuilderState {
+internal sealed interface BuilderState {
     data object Loading : BuilderState
     data object Error : BuilderState
 
@@ -79,9 +81,43 @@ private sealed interface BuilderState {
     data class Typed(val surprise: Surprise, val seen: SeenState, val closed: Boolean = false) : BuilderState
 }
 
-private sealed interface SeenState {
-    data object Error : SeenState
-    data class Loaded(val open: DayOpen?) : SeenState
+/**
+ * What the builder's day makes of its read ([DayContent]) at [now]: a filled
+ * surprise as sent, closed only while unseen once its day can't be changed;
+ * an unfilled day empty for good once closed ([isClosedForFilling], the
+ * server's mark winning over a phone clock running late), else the roulette
+ * (no type) or the editor. The rules always let the builder read, so a denial
+ * is a failure, as is a day missing the empty mark it needs
+ * ([DayContent.markUnread]).
+ */
+internal fun builderState(content: DayContent, unlockAt: Instant, now: Instant): BuilderState {
+    if (content.markUnread) return BuilderState.Error
+    val mark = content.mark
+    val closed = isClosedForFilling(unlockAt, now, mark != null)
+    return when (val result = content.surprise) {
+        is SurpriseResult.Ready -> when {
+            result.surprise.isFilled -> BuilderState.Typed(result.surprise, content.seen, closed = !content.seen.isSeen && closed)
+            closed -> BuilderState.EmptyForGood(mark)
+            result.surprise.type == null -> BuilderState.Empty
+            // Drawn, not filled, and still open: the editor.
+            else -> BuilderState.Typed(result.surprise, content.seen)
+        }
+        SurpriseResult.Empty -> if (closed) BuilderState.EmptyForGood(mark) else BuilderState.Empty
+        SurpriseResult.Locked -> BuilderState.Error
+    }
+}
+
+/**
+ * Whether the builder's day keeps its read for the next visit: only a day
+ * that can no longer change ([showsEditor] false, or empty for good) and
+ * that nothing on this phone [changed] (a draw, a redemption). An editable
+ * day's next visit reads it afresh, so the editor never starts from a
+ * surprise older than the last save.
+ */
+internal fun builderKeepsRead(state: BuilderState, changed: Boolean): Boolean = !changed && when (state) {
+    is BuilderState.EmptyForGood -> true
+    is BuilderState.Typed -> !showsEditor(state.seen.isSeen, state.closed)
+    else -> false
 }
 
 private enum class SaveStatus { Idle, Saving, Saved, Failed }
@@ -96,6 +132,13 @@ private enum class SaveStatus { Idle, Saving, Saved, Failed }
  * The day's header is the shared [DayHeader], above this view: the roulette's
  * winner flies into its glyph [header] slot, and [onHeader] tells it the saved
  * type ([builderHeader]).
+ *
+ * The day comes from its shared read ([DayReadCache]: started at the cell's
+ * touch-down; the surprise, the empty mark and the seen mark read together).
+ * Once the builder changes the day here, the read no longer replaces what
+ * they see, and a day that can still change is read afresh next time
+ * ([builderKeepsRead]). The read's wait is the [contentSlot]'s
+ * ([DayContentSlot]): its skeleton, and its error row with «Reintentar».
  */
 @Composable
 internal fun BuilderDay(
@@ -105,36 +148,26 @@ internal fun BuilderDay(
     unlockAt: Instant,
     isSpecialDay: Boolean,
     header: DayHeaderSlot,
+    contentSlot: DaySlot = DaySlot(),
     onHeader: (BuilderHeader) -> Unit,
 ) {
-    var state by remember(calendarId, dayId) { mutableStateOf<BuilderState>(BuilderState.Loading) }
-    LaunchedEffect(calendarId, dayId) {
-        // Not asked of a seen day: it is final anyway. The server's mark tells a grace month's day.
-        var mark: EmptyMark? = null
-        suspend fun closed(): Boolean {
-            mark = readEmptyMark(calendarId, dayId)
-            return isClosedForFilling(unlockAt, Instant.now(), mark != null)
+    val key = DayReadKey(calendarId, dayId, isBuilder = true)
+    val read = remember(key) { DayReadCache.reads.open(key) }
+    val readState = read.state
+    // The clock is read once per read, as the day was read once before.
+    val fromRead = remember(readState) {
+        when (readState) {
+            DayReadState.Waiting -> BuilderState.Loading
+            DayReadState.Failed -> BuilderState.Error
+            is DayReadState.Ready -> builderState(readState.value, unlockAt, Instant.now())
         }
-        state = try {
-            when (val result = fetchSurprise(calendarId, dayId)) {
-                is SurpriseResult.Ready -> when {
-                    result.surprise.isFilled -> {
-                        val seen = fetchSeen(calendarId, dayId)
-                        BuilderState.Typed(result.surprise, seen, closed = !seen.isSeen && closed())
-                    }
-                    closed() -> BuilderState.EmptyForGood(mark)
-                    result.surprise.type == null -> BuilderState.Empty
-                    // Drawn, not filled, and still open: the editor.
-                    else -> BuilderState.Typed(result.surprise, fetchSeen(calendarId, dayId))
-                }
-                SurpriseResult.Empty -> if (closed()) BuilderState.EmptyForGood(mark) else BuilderState.Empty
-                // The rules always let the builder read; a denial here is a failure.
-                SurpriseResult.Locked -> BuilderState.Error
-            }
-        } catch (e: FirebaseFirestoreException) {
-            Log.w("BuilderDay", "Could not read surprise $dayId", e)
-            BuilderState.Error
-        }
+    }
+    // The builder's own change on this phone: a draw, a redemption.
+    var changed by remember(key) { mutableStateOf<BuilderState?>(null) }
+    val state = changed ?: fromRead
+    val kept by rememberUpdatedState(builderKeepsRead(state, changed != null))
+    DisposableEffect(key) {
+        onDispose { if (!kept) DayReadCache.reads.forget(key) }
     }
 
     val save: suspend (SurpriseType) -> SurpriseType = { type ->
@@ -142,33 +175,46 @@ internal fun BuilderDay(
     }
     // A day that was just drawn cannot have been seen yet.
     val onTyped: (SurpriseType) -> Unit = { type ->
-        state = BuilderState.Typed(Surprise(type, "", ""), SeenState.Loaded(null))
+        changed = BuilderState.Typed(Surprise(type, "", ""), SeenState.Loaded(null))
     }
     // The roulette's saved type, once its winner has flown into the header (R5d).
     var flownIn by remember(calendarId, dayId) { mutableStateOf<SurpriseType?>(null) }
     // The header fills only with a saved type: once the day is read, and in the
     // frame the roulette's winner lands in its slot, with no gap after the flight.
-    val read = builderHeader(state, flownIn)
-    LaunchedEffect(read) { read?.let(onHeader) }
+    val shownHeader = builderHeader(state, flownIn)
+    LaunchedEffect(shownHeader) { shownHeader?.let(onHeader) }
     val onFilled: (SurpriseType) -> Unit = { type ->
         flownIn = type
         onHeader(BuilderHeader(type, fillable = true))
     }
 
-    when (val current = state) {
-        BuilderState.Loading -> Text("Abriendo…")
-        BuilderState.Error -> Text("No se pudo abrir el día. Inténtalo de nuevo.")
-        is BuilderState.EmptyForGood -> EmptyDay(
-            unlockAt = unlockAt,
-            mark = current.mark,
-            headline = "Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.",
-            isBuilder = true,
-        )
-        BuilderState.Empty, is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            when {
-                current is BuilderState.Typed -> TypedDay(calendarId, dayId, unlockAt, current) { state = it }
-                isSpecialDay -> TypePicker(dayNumber, save, onTyped)
-                else -> Roulette(save, header, onFilled = onFilled, onLanded = onTyped)
+    val phase = when (state) {
+        BuilderState.Loading -> SlotPhase.WAITING
+        // A read the rules refused is a failure too, which «Reintentar» reads again.
+        BuilderState.Error -> SlotPhase.FAILED
+        else -> SlotPhase.READY
+    }
+    DayContentSlot(
+        phase = phase,
+        slot = contentSlot,
+        error = "No se pudo abrir el día. Inténtalo de nuevo.",
+        onRetry = read::restart,
+    ) {
+        when (val current = state) {
+            // The slot shows its skeleton or its error row.
+            BuilderState.Loading, BuilderState.Error -> Unit
+            is BuilderState.EmptyForGood -> EmptyDay(
+                unlockAt = unlockAt,
+                mark = current.mark,
+                headline = "Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.",
+                isBuilder = true,
+            )
+            BuilderState.Empty, is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                when {
+                    current is BuilderState.Typed -> TypedDay(calendarId, dayId, unlockAt, current) { changed = it }
+                    isSpecialDay -> TypePicker(dayNumber, save, onTyped)
+                    else -> Roulette(save, header, onFilled = onFilled, onLanded = onTyped)
+                }
             }
         }
     }
@@ -305,17 +351,6 @@ internal fun photoUploadSlot(batch: Pair<Int, Int>?, work: MediaWork): PhotoUplo
         else -> null
     }
 }
-
-private val SeenState.isSeen: Boolean
-    get() = (this as? SeenState.Loaded)?.open != null
-
-private suspend fun fetchSeen(calendarId: String, dayId: String): SeenState =
-    try {
-        SeenState.Loaded(fetchOpen(calendarId, dayId))
-    } catch (e: FirebaseFirestoreException) {
-        Log.w("BuilderDay", "Could not read the seen mark of $dayId", e)
-        SeenState.Error
-    }
 
 /**
  * A final surprise: what was sent, plus the voucher's redemption or the
