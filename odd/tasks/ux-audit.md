@@ -254,9 +254,9 @@ So "ready for the phone pass" means:
 |---|---|---|---|---|---|
 | A0 | S1 (F2's picker note) | Merge writer H's T10 (feat/ux-picker-result) first: it changes `account/AccountParts.kt`, which A1 also changes | inline | done | f07c556 |
 | A1 | S1, S6 type scale, S7 | Foundations F1–F10: theme, `ui/AppButtons.kt`, StateBlock, EditorStatus rule, PageHeader, spacing tokens, PaperDialog, dead code; the shared buttons (AlmanacButton, PlainButton, EditorPrimaryButton, EditorOutlinedButton) become thin wrappers over the set | delegated writer (context backstop: the parent's session is long and coordinates the parallel units), worktree `feat/ux-audit-base` | done | d3136b0, e90c708, 304ac82, 19d8953 |
-| A2 | S2–S7 for its files | Pairing, login, account and picker, plus S9 | delegated writer, parallel with A3 and A4 (disjoint surfaces, several minutes each), worktree `feat/ux-audit-pair` | pending | — |
-| A3 | S2–S7 for its files | Calendar, album, ledger panel, waiting sheet | delegated writer, parallel, worktree `feat/ux-audit-cal` | pending | — |
-| A4 | S2–S7 for its files | Day surfaces (surprises/*, ideas) | delegated writer, parallel, worktree `feat/ux-audit-day` | pending | — |
+| A2 | S2–S7 for its files | Pairing, login, account and picker, plus S9 | delegated writer, parallel with A3 and A4 (disjoint surfaces, several minutes each), worktree `feat/ux-audit-pair` | in progress (from 6ad335f) | — |
+| A3 | S2–S7 for its files | Calendar, album, ledger panel, waiting sheet | delegated writer, parallel, worktree `feat/ux-audit-cal` | in progress (from 6ad335f) | — |
+| A4 | S2–S7 for its files | Day surfaces (surprises/*, ideas) | delegated writer, parallel, worktree `feat/ux-audit-day` | in progress (from 6ad335f) | — |
 | A5 | S1 F10 guard, all | Merge A2–A4, the `TextButton(`/`AlertDialog(` source guard, full suite and assembleDebug once | inline | pending | — |
 | A6 | S0–S8 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | pending | — |
 
@@ -274,3 +274,4 @@ So "ready for the phone pass" means:
   - **EditorStatus** takes `placement: StatusPlacement?`, which defaults to null: no gap of its own, so today's six callers keep their spacing. `UNDER_CONTROL` brings 8 dp above it, `ABOVE_ACTIONS` 8 dp under it.
   - **A Primary with busy and enabled = false** shows busy. A disabled Secondary or Destructive gets the outlineVariant line and muted words.
   - **For A2–A4:** `AlmanacButton` callers that pass `enabled = false` while working now show the disabled look until they switch to `busy` (SignOutDialog, LedgerPage). `Actualizando…` (CalendarScreen) is `labelSmall`, now the tracked overline.
+- **L7** (2026-12-13) A1 merged into feat/ux-app as 6ad335f. The only conflict was in this document's log, where A1's entry became L6. The `android/` tree equals A1's head, where the full run gave 1014 tests, 0 failures, and assembleDebug built. A1's judgment calls are accepted: busy callers switch in A2–A4, EditorStatus placement defaults to none, the role remap, and Destructive has no busy of its own. A2, A3 and A4 started together from 6ad335f, in worktrees `audit-pair`, `audit-cal` and `audit-day`.
