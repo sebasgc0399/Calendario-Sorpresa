@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.notifications
 
+import android.graphics.BlurMaskFilter
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
@@ -44,20 +44,30 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -79,7 +89,10 @@ import com.calendariosorpresas.app.surprises.fetchSurprise
 import com.calendariosorpresas.app.surprises.glyph
 import com.calendariosorpresas.app.ui.almanac.Haptic
 import com.calendariosorpresas.app.ui.almanac.Haptics
+import com.calendariosorpresas.app.ui.almanac.PencilAsset
+import com.calendariosorpresas.app.ui.almanac.PencilPen
 import com.calendariosorpresas.app.ui.almanac.rememberHaptics
+import com.calendariosorpresas.app.ui.almanac.rememberPencilPaths
 import com.calendariosorpresas.app.ui.almanac.scaledDelay
 import com.calendariosorpresas.app.ui.almanac.tornTop
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -93,6 +106,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.ceil
 
 private const val TAG = "WaitingSurprise"
 
@@ -208,9 +222,6 @@ internal fun waitingSheetDue(
 
 /** The sheet's motion (sorpresa SPEC §1 and "Dismissing", the celebration's D1-D3): Material 3's own springs and thresholds. */
 private object SheetMotion {
-    /** E0: the page alone, so the person sees where they are, before the sheet rises. */
-    const val ENTRY_WAIT_MS = 350L
-
     /** A drag past it closes the sheet on release (dp). */
     const val THRESHOLD_DP = 56f
 
@@ -329,6 +340,18 @@ private class SheetMover(private val scope: CoroutineScope, private val haptics:
     /** The scrim's share of its ink. */
     val scrim = Animatable(0f)
 
+    /** The pad's fold `f` (E2): 0 flat, 1 the board's rest picture, up to 1.068 as the spring overshoots. */
+    val fold = Animatable(0f)
+
+    /** The special day's circle drawn so far (E3), 0 to 1 of its length. */
+    val circle = Animatable(0f)
+
+    /** Whether the circle closed with its `CONFIRM`: once. */
+    private var closed = false
+
+    /** Whether «Abrir la sorpresa» took the sheet ([commit]): the entry stops where it is. */
+    private var committed = false
+
     /** Whether it started to rise: until then (E0) the page alone takes touches. */
     var risen by mutableStateOf(false)
         private set
@@ -344,14 +367,61 @@ private class SheetMover(private val scope: CoroutineScope, private val haptics:
     /** The place a drag holds, from its first move to its release. */
     private var dragged: Float? = null
 
-    /** E0, then E1: the scrim and the sheet each on its own, so a drag that takes the sheet leaves the scrim rising. */
-    suspend fun rise() {
-        scaledDelay(SheetMotion.ENTRY_WAIT_MS)
+    /**
+     * The [entry], in one coroutine timed from its start (sorpresa §1): E0,
+     * then E1, the scrim and the sheet each on its own, so a drag that takes
+     * the sheet leaves the scrim rising; then, from 833 ms, E2's peel and, on a
+     * special day, E3's circle. The sheet counts as seen ([onSeen]) at the
+     * peel's start on a normal day and at the circle's close on a special one;
+     * one put away before that moment plays in full next time. At rest
+     * ([AvisoEntry.AT_REST]) the corner and the circle are there from the start.
+     */
+    suspend fun rise(entry: AvisoEntry, onSeen: () -> Unit) {
+        if (entry == AvisoEntry.AT_REST) {
+            fold.snapTo(1f)
+            circle.snapTo(1f)
+        }
+        scaledDelay(AvisoEntryTimes.RISE_WAIT_MS)
         risen = true
         coroutineScope {
             launch { scrim.animateTo(1f, SheetMotion.scrim) }
             launch { place.animateTo(0f, SheetMotion.show) }
+            if (entry == AvisoEntry.AT_REST) return@coroutineScope
+            scaledDelay(AvisoEntryTimes.PEEL_WAIT_MS)
+            if (leaving || committed) return@coroutineScope
+            if (entry == AvisoEntry.PEEL) onSeen()
+            launch { fold.animateTo(1f, AvisoEntryTimes.peel.spring()) }
+            if (entry == AvisoEntry.PEEL_AND_CIRCLE) {
+                launch {
+                    circle.animateTo(1f, AvisoEntryTimes.circle.tween()) { close(entry, onSeen) }
+                    // At scale 0 the draw may end before any frame reads it.
+                    close(entry, onSeen)
+                }
+            }
         }
+    }
+
+    /** E3's close: the special day's `CONFIRM`, once, and the sheet seen ([circleConfirms]). */
+    private fun close(entry: AvisoEntry, onSeen: () -> Unit) {
+        if (closed || !circleConfirms(entry, circle.value, tapped = committed, leaving = leaving)) return
+        closed = true
+        onSeen()
+        haptics.perform(Haptic.CONFIRM)
+    }
+
+    /**
+     * «Abrir la sorpresa» during the entry: the finger is never blocked. The
+     * corner and the circle snap to their rest, with no circle haptic (the
+     * touch has its own), and the sheet counts as seen ([onSeen]).
+     */
+    fun commit(onSeen: () -> Unit) {
+        if (committed) return
+        committed = true
+        scope.launch {
+            fold.snapTo(1f)
+            circle.snapTo(1f)
+        }
+        onSeen()
     }
 
     /** Down and away (X2, or D3 from a drag's [velocity] in travels a second), then [then] runs, even if the sheet leaves the page meanwhile. */
@@ -446,15 +516,19 @@ private class SheetDrag(private val mover: SheetMover, private val onClosed: () 
  * A [special] day's number is in the accent. It is option (b) of the
  * partner's question 42: it announces the surprise and opens it on request.
  *
- * Static for now (T5 D1): the pad shows the board's rest picture; the peel,
- * the special day's circle, the press and the flight into the day's header
- * are D2's.
+ * Its entry (sorpresa §1, §3), chosen once: the first sheet of the day peels
+ * the pad's corner, and on a [special] day draws the pencil circle with its
+ * `CONFIRM`; once the device has it as seen that day ([avisoSeen]) it rises
+ * at rest. [onAvisoSeen] writes that device flag at the peel's start, or the
+ * circle's close.
  */
 @Composable
 fun WaitingSurpriseSheet(
     waiting: WaitingSurprise,
     calendarTitle: String,
     special: Boolean,
+    avisoSeen: Boolean,
+    onAvisoSeen: () -> Unit,
     onLater: () -> Unit,
     onOpen: (CalendarDay) -> Unit,
     modifier: Modifier = Modifier,
@@ -463,11 +537,14 @@ fun WaitingSurpriseSheet(
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val later by rememberUpdatedState(onLater)
+    val seen by rememberUpdatedState(onAvisoSeen)
     val mover = remember(scope, haptics) { SheetMover(scope, haptics) }
     val drag = remember(mover) { SheetDrag(mover) { later() } }
     val edge = with(density) { TornDepth.toPx() }
+    // Chosen once at the entry (§3): a flag written meanwhile does not turn this sheet's peel off.
+    val entry = remember { avisoEntry(special, avisoSeen) }
     SideEffect { mover.pxPerDp = density.density }
-    LaunchedEffect(mover) { mover.rise() }
+    LaunchedEffect(mover) { mover.rise(entry) { seen() } }
     // While it leaves, the sheet keeps the back: a quick second back stays in the app, and
     // after «Abrir la sorpresa» the day still opens.
     BackHandler(enabled = sheetBack(mover.risen, mover.leaving) != SheetBack.PASS) {
@@ -520,7 +597,14 @@ fun WaitingSurpriseSheet(
                         .size(36.dp, 4.dp)
                         .background(LocalPalette.current.muted.copy(alpha = 0.4f), RoundedCornerShape(2.dp)),
                 )
-                WaitingPad(waiting.day, waiting.surprise.type, special, Modifier.padding(top = 28.dp))
+                WaitingPad(
+                    day = waiting.day,
+                    type = waiting.surprise.type,
+                    special = special,
+                    fold = { mover.fold.value },
+                    circle = { mover.circle.value },
+                    modifier = Modifier.padding(top = 28.dp),
+                )
                 Text(
                     text = SHEET_TITLE,
                     style = MaterialTheme.typography.headlineLarge.copy(fontSize = 30.sp, lineHeight = 33.sp),
@@ -542,7 +626,10 @@ fun WaitingSurpriseSheet(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 24.dp)) {
                 AlmanacButton(
                     text = "Abrir la sorpresa",
-                    onClick = { mover.leave { onOpen(waiting.day) } },
+                    onClick = {
+                        mover.commit { seen() }
+                        mover.leave { onOpen(waiting.day) }
+                    },
                     modifier = Modifier.heightIn(min = 54.dp),
                 )
                 TextButton(
@@ -559,34 +646,79 @@ fun WaitingSurpriseSheet(
     }
 }
 
-/** Where board Abrir-Aviso folds the pad's corner: the fold runs from 46 % down its right edge to 52 % along its foot. */
-private const val FOLD_X = 0.52f
-private const val FOLD_Y = 0.46f
-
-/** The top sheet without its folded corner. */
-private val FoldedSheet = GenericShape { size, _ ->
-    moveTo(0f, 0f)
-    lineTo(size.width, 0f)
-    lineTo(size.width, size.height * FOLD_Y)
-    lineTo(size.width * FOLD_X, size.height)
-    lineTo(0f, size.height)
+/** A closed polygon through [points]. */
+private fun polygon(points: List<Offset>) = Path().apply {
+    points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }
     close()
 }
 
+/** A pre-blurred texture and where its top-left corner sits. */
+private class BakedShadow(val image: ImageBitmap, val topLeft: Offset)
+
 /**
- * The day's pad at rest, as board Abrir-Aviso draws it (148 dp wide): the
- * binding strip with its two rings; the red sheet beneath with the [type]'s
- * glyph; the top sheet with the weekday in capitals and the 72 dp number, its
- * corner folded back over the glyph. Drawing only, hidden from TalkBack: the
- * sentence says the day. Its words keep their size at any font scale, as the
- * pad does. The fold's shadow and its motion are D2's.
+ * The flap's shadow (sorpresa, "Flap shadow"), the [flap] triangle filled in
+ * [color] and blurred [blur] px once into a bitmap: `Modifier.blur` does
+ * nothing below API 31 (minSdk is 26), and a bitmap's software canvas blurs
+ * with a mask filter on every API.
+ */
+private fun bakeFlapShadow(flap: List<Offset>, color: Color, blur: Float): BakedShadow {
+    val margin = ceil(blur * 3f)
+    val left = flap.minOf { it.x } - margin
+    val top = flap.minOf { it.y } - margin
+    val width = ceil(flap.maxOf { it.x } + margin - left).toInt().coerceAtLeast(1)
+    val height = ceil(flap.maxOf { it.y } + margin - top).toInt().coerceAtLeast(1)
+    val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color.toArgb()
+        if (blur > 0f) maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+    }
+    val path = android.graphics.Path().apply {
+        flap.forEachIndexed { i, p -> if (i == 0) moveTo(p.x - left, p.y - top) else lineTo(p.x - left, p.y - top) }
+        close()
+    }
+    android.graphics.Canvas(bitmap).drawPath(path, paint)
+    return BakedShadow(bitmap.asImageBitmap(), Offset(left, top))
+}
+
+/** The pad's top sheet and its number, kept from layout so the special day's circle finds the number in draw. */
+private class PadPlaces {
+    var sheet: LayoutCoordinates? = null
+    var number: LayoutCoordinates? = null
+
+    /** The number's box in the top sheet, once both are placed. */
+    fun numberBox(): Rect? {
+        val sheet = sheet?.takeIf { it.isAttached } ?: return null
+        val number = number?.takeIf { it.isAttached } ?: return null
+        return sheet.localBoundingBoxOf(number, clipBounds = false)
+    }
+}
+
+/**
+ * The day's pad, as board Abrir-Aviso draws it (148 dp wide): the binding
+ * strip with its two rings; the red sheet beneath with the [type]'s glyph; the
+ * top sheet with the weekday in capitals and the 72 dp number, its corner
+ * folded to [fold] (E2, [peel]) over the glyph, the flap's shadow under it;
+ * on a [special] day the pencil circle round the number, drawn to [circle]
+ * (E3). Drawing only, hidden from TalkBack: the sentence says the day. Its
+ * words keep their size at any font scale, as the pad does.
  */
 @Composable
-private fun WaitingPad(day: CalendarDay, type: SurpriseType?, special: Boolean, modifier: Modifier = Modifier) {
+private fun WaitingPad(
+    day: CalendarDay,
+    type: SurpriseType?,
+    special: Boolean,
+    fold: () -> Float,
+    circle: () -> Float,
+    modifier: Modifier = Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
     val tones = palette.almanac
     val density = LocalDensity.current
+    val places = remember { PadPlaces() }
+    val pen = remember { PencilPen() }
+    val circlePaths = if (special) rememberPencilPaths(PencilAsset.SPECIAL_CIRCLE) else null
+    val shadow = flapShadow(palette.isDark, colors.onBackground)
     Column(modifier.width(148.dp).clearAndSetSemantics {}) {
         Box(
             Modifier
@@ -617,7 +749,27 @@ private fun WaitingPad(day: CalendarDay, type: SurpriseType?, special: Boolean, 
             Column(
                 Modifier
                     .matchParentSize()
-                    .clip(FoldedSheet)
+                    // E2: the top sheet without its corner, folded to f.
+                    .drawWithContent {
+                        clipPath(polygon(peel(fold(), size.width, size.height).sheet)) { this@drawWithContent.drawContent() }
+                    }
+                    .onPlaced { places.sheet = it }
+                    .drawWithContent {
+                        drawContent()
+                        val paths = circlePaths ?: return@drawWithContent
+                        val drawn = circle()
+                        val box = places.numberBox()
+                        if (drawn <= 0f || box == null) return@drawWithContent
+                        // E3: the circle's box is the number's, grown by 17 dp aside, 10 above and 6 below.
+                        inset(
+                            left = box.left - 17.dp.toPx(),
+                            top = box.top - 10.dp.toPx(),
+                            right = size.width - box.right - 17.dp.toPx(),
+                            bottom = size.height - box.bottom - 6.dp.toPx(),
+                        ) {
+                            pen.draw(this, paths, colors.tertiary, alpha = 0.92f) { drawn }
+                        }
+                    }
                     .background(tones.sheet)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
@@ -637,6 +789,7 @@ private fun WaitingPad(day: CalendarDay, type: SurpriseType?, special: Boolean, 
                         style = MaterialTheme.typography.displayLarge.copy(fontSize = 72.dp.toSp(), lineHeight = 72.dp.toSp()),
                         color = if (special) colors.tertiary else colors.primary,
                         maxLines = 1,
+                        modifier = Modifier.onPlaced { places.number = it },
                     )
                 }
             }
@@ -647,23 +800,29 @@ private fun WaitingPad(day: CalendarDay, type: SurpriseType?, special: Boolean, 
             Box(
                 Modifier
                     .matchParentSize()
-                    .drawBehind {
+                    .drawWithCache {
                         val w = size.width
                         val h = size.height
-                        val flap = Path().apply {
-                            moveTo(w, h * FOLD_Y)
-                            lineTo(w * FOLD_X, h)
-                            lineTo(w * FOLD_X, h * FOLD_Y)
-                            close()
+                        // Baked once at f = 1; the fold's transform scales it about the crease's corner.
+                        val baked = bakeFlapShadow(peel(1f, w, h).flap, shadow, blur = 2.dp.toPx())
+                        val offset = Offset(-1.dp.toPx(), 2.dp.toPx())
+                        onDrawBehind {
+                            val f = fold()
+                            if (f <= 0f) return@onDrawBehind
+                            val folded = peel(f, w, h)
+                            withTransform({
+                                translate(offset.x, offset.y)
+                                scale(f, f, pivot = folded.creaseEnd)
+                            }) { drawImage(baked.image, baked.topLeft) }
+                            val brush = Brush.linearGradient(
+                                0f to crease,
+                                0.45f to middle,
+                                1f to tip,
+                                start = folded.creaseEnd,
+                                end = folded.tipEnd,
+                            )
+                            drawPath(polygon(folded.flap), brush)
                         }
-                        val brush = Brush.linearGradient(
-                            0f to crease,
-                            0.45f to middle,
-                            1f to tip,
-                            start = Offset(w, h),
-                            end = Offset(w * FOLD_X, h * FOLD_Y),
-                        )
-                        drawPath(flap, brush)
                     },
             )
         }

@@ -793,10 +793,15 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             sheet = {
                 // «¡Tienes una sorpresa!» in this window, over the page (sheetShows).
                 if (opening != null && sheetShows != null) {
+                    val calendarId = opening.calendar.id
+                    val date = sheetShows.day.date
                     WaitingSurpriseSheet(
                         waiting = sheetShows,
                         calendarTitle = opening.calendar.title,
-                        special = specialDayOn(sheetShows.day.date) != null,
+                        special = specialDayOn(date) != null,
+                        // The short variant (sorpresa §3): this device has seen the sheet's entry that day.
+                        avisoSeen = openedDays.isAvisoSeen(user.uid, calendarId, date),
+                        onAvisoSeen = { openedDays.markAvisoSeen(user.uid, calendarId, date) },
                         onLater = { waiting.dismissed = true },
                         onOpen = { day ->
                             waiting.dismissed = true
