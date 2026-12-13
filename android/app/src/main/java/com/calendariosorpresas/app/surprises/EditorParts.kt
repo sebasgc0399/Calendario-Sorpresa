@@ -5,6 +5,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.ui.PrimaryButton
+import com.calendariosorpresas.app.ui.RETRY_TEXT
 import com.calendariosorpresas.app.ui.SecondaryButton
 import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -67,8 +69,8 @@ private val LabelInset = 12.dp
 
 /**
  * The boards' filled button, now the set's Primary (UX batch F2): [compact]
- * is the dialogs' 44-high one («Listo»), in a 48 touch target; otherwise it
- * is full width, at least 52 high.
+ * is 44 high in a 48 touch target («Enviar»); otherwise it is full width, at
+ * least 52 high. [busy] while its tap works: the busy look, taking no other.
  */
 @Composable
 internal fun EditorPrimaryButton(
@@ -76,9 +78,10 @@ internal fun EditorPrimaryButton(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    busy: Boolean = false,
     onClick: () -> Unit,
 ) {
-    PrimaryButton(text = text, onClick = onClick, modifier = modifier, enabled = enabled, compact = compact)
+    PrimaryButton(text = text, onClick = onClick, modifier = modifier, enabled = enabled, busy = busy, compact = compact)
 }
 
 /** The boards' outlined button, now the set's compact Secondary (F2): as wide as its words, 44 drawn in a 48 target. */
@@ -138,6 +141,31 @@ internal fun EditorStatus(
             modifier = Modifier.size(22.dp),
         )
         Text(text, style = MaterialTheme.typography.bodyLarge, color = if (failed) scheme.error else scheme.onSurface)
+    }
+}
+
+/**
+ * A failure that can be tried again (UX batch K10): [text] as a failed
+ * [EditorStatus] at its [placement], with «Reintentar», a compact Secondary,
+ * under it ([Spacing.TextToControl]); [retryEnabled] false while a retry runs.
+ */
+@Composable
+internal fun RetryStatus(
+    text: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    retryEnabled: Boolean = true,
+    placement: StatusPlacement? = null,
+) {
+    Column(modifier) {
+        EditorStatus(text, failed = true, placement = placement)
+        SecondaryButton(
+            text = RETRY_TEXT,
+            onClick = onRetry,
+            enabled = retryEnabled,
+            compact = true,
+            modifier = Modifier.padding(top = Spacing.TextToControl),
+        )
     }
 }
 

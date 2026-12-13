@@ -9,18 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,18 +36,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.account.PaperDialog
+import com.calendariosorpresas.app.ui.PrimaryButton
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
@@ -161,7 +153,7 @@ internal fun VoucherTicket(surprise: Surprise, isRecipient: Boolean, dayNumber: 
     )
     val announce = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Ticket(surprise, look, isRecipient, dayNumber, announce)
+        Ticket(surprise, look, dayNumber, announce)
         look.status?.let { status ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -171,7 +163,7 @@ internal fun VoucherTicket(surprise: Surprise, isRecipient: Boolean, dayNumber: 
                 StatusDot(look.stamp)
                 Text(
                     text = status,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.75.sp),
+                    style = MaterialTheme.typography.bodyLarge,
                     modifier = announce,
                 )
             }
@@ -179,7 +171,7 @@ internal fun VoucherTicket(surprise: Surprise, isRecipient: Boolean, dayNumber: 
         look.hint?.let {
             Text(
                 text = it,
-                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.85.sp),
+                style = MaterialTheme.typography.bodySmall,
                 color = LocalPalette.current.muted,
                 modifier = Modifier.padding(start = 20.dp),
             )
@@ -189,7 +181,7 @@ internal fun VoucherTicket(surprise: Surprise, isRecipient: Boolean, dayNumber: 
 
 /** The ticket: paper with a primary stub (greyed once expired), its stamp beside «VALE POR». */
 @Composable
-private fun Ticket(surprise: Surprise, look: VoucherLook, isRecipient: Boolean, dayNumber: Int?, announce: Modifier) {
+private fun Ticket(surprise: Surprise, look: VoucherLook, dayNumber: Int?, announce: Modifier) {
     val palette = LocalPalette.current
     val tones = palette.almanac
     val primary = MaterialTheme.colorScheme.primary
@@ -234,7 +226,7 @@ private fun Ticket(surprise: Surprise, look: VoucherLook, isRecipient: Boolean, 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "VALE POR",
-                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 11.sp, letterSpacing = 2.4.sp),
+                    style = MaterialTheme.typography.labelSmall,
                     color = if (expired) palette.muted else primary,
                     modifier = Modifier.weight(1f),
                 )
@@ -245,10 +237,9 @@ private fun Ticket(surprise: Surprise, look: VoucherLook, isRecipient: Boolean, 
                 }
             }
             if (surprise.title.isNotBlank()) {
-                val size = if (isRecipient) 26.sp else 24.sp
                 Text(
                     text = surprise.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = size, lineHeight = size * 1.15f),
+                    style = MaterialTheme.typography.headlineSmall,
                     color = if (expired) palette.muted else MaterialTheme.colorScheme.onSurface,
                     textDecoration = TextDecoration.LineThrough.takeIf { expired },
                 )
@@ -256,14 +247,14 @@ private fun Ticket(surprise: Surprise, look: VoucherLook, isRecipient: Boolean, 
             if (surprise.body.isNotBlank()) {
                 Text(
                     text = surprise.body,
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.3.sp),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
             look.ticketLine?.let {
                 Text(
                     text = it,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 16.9.sp),
+                    style = MaterialTheme.typography.bodySmall,
                     color = palette.muted,
                     // The builder's ticket line is the state: heard when it changes.
                     modifier = if (look.status == null) announce.padding(top = 4.dp) else Modifier.padding(top = 4.dp),
@@ -322,62 +313,39 @@ internal fun RedeemVoucherButton(calendarId: String, dayId: String, onRedeemed: 
     val scope = rememberCoroutineScope()
     var status by remember(calendarId, dayId) { mutableStateOf(RedeemStatus.Idle) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(
-            enabled = status != RedeemStatus.Saving,
+    Column {
+        PrimaryButton(
+            text = "Marcar como canjeado",
             onClick = { status = RedeemStatus.Confirming },
-            shape = RoundedCornerShape(6.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp),
-        ) {
-            Text("Marcar como canjeado", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 21.6.sp))
-        }
+            busy = status == RedeemStatus.Saving,
+        )
         if (status == RedeemStatus.Failed) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(
-                    painter = painterResource(R.drawable.armar_alert),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = "No se pudo marcar. Revisa tu conexión e inténtalo de nuevo; un vale vencido ya no se puede canjear.",
-                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.2.sp),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
+            EditorStatus(
+                "No se pudo marcar. Revisa tu conexión e inténtalo de nuevo; un vale vencido ya no se puede canjear.",
+                failed = true,
+                placement = StatusPlacement.UNDER_CONTROL,
+            )
         }
     }
 
     if (status == RedeemStatus.Confirming) {
-        AlertDialog(
+        PaperDialog(
+            title = "¿Marcar el vale como canjeado?",
+            text = "Lo verán los dos, y no se puede deshacer.",
+            confirmText = "Marcar",
+            onConfirm = {
+                status = RedeemStatus.Saving
+                scope.launch {
+                    try {
+                        onRedeemed(redeemVoucher(calendarId, dayId))
+                        status = RedeemStatus.Idle
+                    } catch (e: FirebaseFirestoreException) {
+                        Log.w("RedeemVoucher", "Could not redeem $dayId", e)
+                        status = RedeemStatus.Failed
+                    }
+                }
+            },
             onDismissRequest = { status = RedeemStatus.Idle },
-            title = { Text("¿Marcar el vale como canjeado?") },
-            text = { Text("Lo verán los dos, y no se puede deshacer.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        status = RedeemStatus.Saving
-                        scope.launch {
-                            try {
-                                onRedeemed(redeemVoucher(calendarId, dayId))
-                                status = RedeemStatus.Idle
-                            } catch (e: FirebaseFirestoreException) {
-                                Log.w("RedeemVoucher", "Could not redeem $dayId", e)
-                                status = RedeemStatus.Failed
-                            }
-                        }
-                    },
-                ) { Text("Marcar", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { status = RedeemStatus.Idle },
-                    colors = ButtonDefaults.textButtonColors(contentColor = LocalPalette.current.muted),
-                ) { Text("Cancelar") }
-            },
         )
     }
 }

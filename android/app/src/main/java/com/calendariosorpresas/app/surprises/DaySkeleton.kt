@@ -15,9 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +36,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.ui.RETRY_TEXT
+import com.calendariosorpresas.app.ui.SecondaryButton
 import com.calendariosorpresas.app.ui.almanac.StandardEasing
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
 import com.calendariosorpresas.app.ui.almanac.scaledDelay
@@ -158,11 +157,11 @@ internal fun DayContentSlot(
     }
 }
 
-/** W5: the board's error row (Abrir-Estados): [text] and «Reintentar». */
+/** W5: the board's error row (Abrir-Estados): [text] and «Reintentar», a compact Secondary. */
 @Composable
 private fun SlotError(text: String, onRetry: () -> Unit) {
     StateLine(StateTile.FAILED, text) {
-        TextButton(onClick = onRetry) { Text("Reintentar", style = MaterialTheme.typography.labelLarge) }
+        SecondaryButton(text = RETRY_TEXT, onClick = onRetry, compact = true)
     }
 }
 
