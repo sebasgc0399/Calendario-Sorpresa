@@ -98,7 +98,9 @@ import com.calendariosorpresas.app.couple.buildBlockedNotice
 import com.calendariosorpresas.app.couple.debtCardMarks
 import com.calendariosorpresas.app.couple.debtXDates
 import com.calendariosorpresas.app.couple.rememberLedgerWatch
-import com.calendariosorpresas.app.notifications.WaitingSurpriseWindow
+import com.calendariosorpresas.app.notifications.WaitingSurpriseSheet
+import com.calendariosorpresas.app.notifications.rememberWaitingSurprise
+import com.calendariosorpresas.app.notifications.waitingSheetDue
 import com.calendariosorpresas.app.surprises.DayScreen
 import com.calendariosorpresas.app.surprises.SurpriseType
 import com.calendariosorpresas.app.surprises.glyph
@@ -514,13 +516,27 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             marks.play(effect, clock, later, clock.now() + PENCIL_READ_MS)
         }
     }
-    // While the album, the open day (from its open's first frame until the back
-    // has landed: DayDestination) or another window over the page (the waiting
-    // surprise's sheet takes the window's focus) covers it, the new pencil marks
-    // hold and stay new (x-lapiz §1, L28). The queue runs on under the album,
-    // whose early return leaves the effect above in place.
-    val pageCovered = albumShown || openDay != null || dayHost.coversPage || !LocalWindowInfo.current.isWindowFocused
-    SideEffect { marks.covered = pageCovered }
+    // The surprise waiting for the recipient (front C, requirement 7), searched again on each
+    // reload. As before, the album takes the page and the search with it: back from the
+    // album, it searches again, and a sheet put away comes back.
+    val opening = shown[Role.RECIPIENT]
+    val waiting = if (albumShown) null else rememberWaitingSurprise(opening)
+    // Its sheet, in this window: once the ritual is over (decision 1, variant A; `ended` is
+    // true from the first frame when the ritual does not play) and while no day covers the page.
+    val dayCovers = openDay != null || dayHost.coversPage
+    val sheetShows = waiting?.let { waitingSheetDue(it.found, it.dismissed, ritual.ended, dayCovers) }
+    // While the album, the open day (from its open's first frame until the back has landed:
+    // DayDestination), the waiting sheet (from the moment it is due until it has gone) or
+    // another window over the page covers it, the new pencil marks hold and stay new
+    // (x-lapiz §1, L28). The queue runs on under the album, whose early return leaves the
+    // effect above in place.
+    val covered = pageCovered(
+        album = albumShown,
+        day = dayCovers,
+        sheet = sheetShows != null,
+        windowFocused = LocalWindowInfo.current.isWindowFocused,
+    )
+    SideEffect { marks.covered = covered }
     val touch = rememberCoroutineScope()
     // The page's writes that wait on the server live here, above the album and the day's
     // host, with the scope they run in: an open day or the album removes the page and
@@ -549,7 +565,13 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
 
     // The page, under the day's host (DayDestination) below; its grid's cells fly with [flights].
     val mainPage: @Composable (DayFlights) -> Unit = { flights ->
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(
+            // Under the waiting sheet the page is hidden from TalkBack (sorpresa SPEC, Compose mapping).
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (sheetShows != null) Modifier.clearAndSetSemantics {} else Modifier),
+            color = MaterialTheme.colorScheme.background,
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -759,22 +781,39 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             onLanded = dayLanded,
             onBack = closeDay,
             modifier = modifier.fillMaxSize(),
+            // While the sheet is up, its day's cell holds no flight keys (sorpresa SPEC.md:179-182).
+            sheetDay = opening?.let { o -> sheetShows?.let { OpenDayKey(o.calendar.id, it.day.id, isBuilder = false) } },
+            sheet = {
+                // «¡Tienes una sorpresa!» in this window, over the page (sheetShows).
+                if (opening != null && sheetShows != null) {
+                    WaitingSurpriseSheet(
+                        waiting = sheetShows,
+                        calendarTitle = opening.calendar.title,
+                        special = specialDayOn(sheetShows.day.date) != null,
+                        onLater = { waiting.dismissed = true },
+                        onOpen = { day ->
+                            waiting.dismissed = true
+                            roleAfterCover = Role.RECIPIENT
+                            openSource = DaySource.SHEET
+                            openDayKey = encodeOpenDay(OpenDayKey(opening.calendar.id, day.id, isBuilder = false))
+                        },
+                    )
+                }
+            },
             main = mainPage,
             day = dayPage,
         )
-
-        // The half-screen window when a surprise is waiting (front C, requirement 7).
-        // T5: it rises once the ritual is over (decision 1, variant A): wait for
-        // `ritual.ended`, true from the first frame when the ritual does not play.
-        shown[Role.RECIPIENT]?.let { opening ->
-            WaitingSurpriseWindow(opening) { day ->
-                roleAfterCover = Role.RECIPIENT
-                openSource = DaySource.SHEET
-                openDayKey = encodeOpenDay(OpenDayKey(opening.calendar.id, day.id, isBuilder = false))
-            }
-        }
     }
 }
+
+/**
+ * Whether the page is covered, so its new pencil marks hold (x-lapiz §1, L28):
+ * by the [album], a [day] over it, the waiting [sheet] (in the page's own
+ * window it takes no focus, so it counts itself), or another window
+ * ([windowFocused] false: the notification shade, a dialog).
+ */
+internal fun pageCovered(album: Boolean, day: Boolean, sheet: Boolean, windowFocused: Boolean): Boolean =
+    album || day || sheet || !windowFocused
 
 /**
  * The current instant, refreshed at each minute boundary, so the countdown and

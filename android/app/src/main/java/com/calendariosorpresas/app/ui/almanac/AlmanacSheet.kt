@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.ui.theme.AlmanacType
@@ -53,6 +54,29 @@ private val TornEdge = GenericShape { size, _ ->
     lineTo(size.width, 0f)
     tornEdgePoints.forEach { (x, y) -> lineTo(size.width * x / 100f, size.height * y / 100f) }
     close()
+}
+
+/** A torn sheet's upper edge, as board Abrir-Aviso draws the waiting sheet's (x and y in hundredths of the strip). */
+private val tornTopPoints = listOf(
+    0 to 40, 4 to 70, 9 to 20, 14 to 60, 19 to 10, 25 to 55, 31 to 25, 36 to 70, 42 to 15, 48 to 60,
+    53 to 30, 59 to 75, 65 to 20, 70 to 55, 76 to 10, 82 to 60, 87 to 30, 93 to 70, 97 to 25, 100 to 50,
+)
+
+private val TornTop = GenericShape { size, _ ->
+    moveTo(0f, size.height)
+    tornTopPoints.forEach { (x, y) -> lineTo(size.width * x / 100f, size.height * y / 100f) }
+    lineTo(size.width, size.height)
+    close()
+}
+
+/**
+ * The element's top torn [depth] deep in [paper] (board Abrir-Aviso's sheet):
+ * drawn above the element, so it takes no room and no touches, and 1 dp into
+ * it, so no seam shows between them.
+ */
+fun Modifier.tornTop(paper: Color, depth: Dp = 10.dp): Modifier = drawBehind {
+    val outline = TornTop.createOutline(Size(size.width, (depth + 1.dp).toPx()), layoutDirection, this)
+    translate(top = -depth.toPx()) { drawOutline(outline, paper) }
 }
 
 private val RingShadow = Color.Black.copy(alpha = 0.35f)
