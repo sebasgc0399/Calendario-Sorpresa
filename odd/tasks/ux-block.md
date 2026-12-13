@@ -545,9 +545,9 @@ brackets. She can change any of them later.
 |---|---|---|---|---|---|
 | T1 | S1 | U1 data: U1.1–U1.5 and L115's addition 1 (the shared read: the sheet hands over its read; the read starts at the touch-down, including the deferred tap; the cache for revisits; BuilderDay's parallel reads; the conversation doesn't wait on markSeen except the send gate) | writer A (feat/ux-open) | in progress | — |
 | T2 | S1 | U1 motion: U1.6–U1.12 per abrir-dia §4 W0–W6 (skeleton, breath, the 8 s timeout and «Reintentar», CONFIRM and `opened` at "content in", the sheet path max(R+462, t_ready+200), TalkBack, «Quitar animaciones») | writer A after T1 (feat/ux-open) | in progress | — |
-| T3 | S2, S3, S5 | U2 data: birthdays per member, U2.6 anniversaries, the month rule (one calendar per builder per month, deterministic id, existence by get, eager creation 12 months ahead), specialDayOn and the countdown read the stored dates, 29 Feb on 28 Feb | writer B | written, verifying | 273fecb (feat/ux-data) |
+| T3 | S2, S3, S5 | U2 data: birthdays per member, U2.6 anniversaries, the month rule (one calendar per builder per month, deterministic id, existence by get, eager creation 12 months ahead), specialDayOn and the countdown read the stored dates, 29 Feb on 28 Feb | writer B | corrected, rechecking | 273fecb, ca97928 (feat/ux-data) |
 | T4 | S2, S3 | U2 picker: selector-cumple SPEC; the «Tu cumpleaños» and anniversary rows in «Tu cuenta» | writer C | done (L9) | 208469f..d02b392 (feat/ux-picker), merged 31483cb |
-| T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | written, verifying | 7f460f2 (feat/ux-data) |
+| T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | corrected, rechecking | 7f460f2, 73c15e6 (feat/ux-data) |
 | T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | after T4 and T5 | open | — |
 | T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | with T6 | open | — |
 | T8 | S6 | U4 engine: SoundPool, the switch, the tick, the tear, the result (the five OGGs into res/raw) | writer D | done (L5) | d0a5290, 42ddbed, 28c2422 (feat/ux-sounds) |
@@ -709,3 +709,35 @@ brackets. She can change any of them later.
      - Checked against the app: `calendarId(month, builderUid) = "$month-$builderUid"` (Occasions.kt:126), and `YearMonth.toString()` gives "2026-12". They match.
      - The old christmas-2026-test* calendars stay in the cloud as extras until the user's wipe.
   3. **Front D is merged to main** as a415bea. android/ and functions/ are byte-identical to `feat/almanaque` 723a45c. The 26 phone checks stay in this block's batched pass. Main's worktree is `D:/Project/calendario-sorpresas-main`.
+- **L11** (2026-12-12) The seam run, writer B's verifier, and the correction.
+  - **The seam run on `feat/ux-app` after the sound and picker merges:** 720 tests, 0 failures, `assembleDebug` OK. That is 636 + 23 + 61.
+  - **The verifier on e67fca2..7f460f2, against 3ca0f7a:**
+    - S2 MET. S3 NOT MET. S4 and S5 PARTLY MET (pairing waits for T6, and memberEmails was known and pending).
+    - Its probes: 14 in scratch; 712 tests, 0 failures.
+  - **Blocker 1: no calendar was ever created.**
+    - `calendarExists(id)` was a `get(Source.SERVER)` on a calendar that doesn't exist yet. The rule `request.auth.uid in resource.data.memberUids` (rules:246) errors on a null resource, so the get is denied. Every month failed, the failure was swallowed (CalendarRepository.kt:315-321), and both builders were left on «Ya están unidos, pero no se pudieron crear los calendarios.».
+    - The contract's own guidance, "check existence with a get", is denied by its own rules.
+    - Spot check: rules:246 read at 3ca0f7a.
+  - **Advisories, with what was done:**
+    1. Offline with an expired token, `getIdToken` could crash «Invitar». Fixed.
+    2. inviterName came from the local displayName. It now comes from the token's claims. Fixed.
+    3. The withdraw runs before the join. That follows the contract; kept.
+    4. Existence was by id only, while S3 says builder + month. Fixed with blocker 1.
+    5. Moving a birthday after its calendar exists gives a second birthday calendar within 12 months. Product nuance; kept.
+    6. The code input refuses `-`, `.` and Crockford's aliases. Not asked for; kept.
+    7. The Partner.kt stub. Replaced.
+    8. Special-day marks show late, until the ledger's first snapshot. Kept.
+    9. The stopgaps write only shapes the rules accept. OK.
+  - **The correction, by the parent, inline:**
+    - ca97928 `fix(calendar): decide a month's calendar from the server's list, not a get`. `calendarExists` is gone. `plansToCreate` skips any month the builder's calendars already hold, under any id (S3). The listing is the server's complete list (`verdict.mayWrite`), as at e67fca2.
+    - 73c15e6 `feat(couple): store each member's own email and show the partner's`:
+      - `memberEmails` on the create and the join (3ca0f7a);
+      - `Couple.memberEmails`;
+      - «Tu pareja: …» reads `partnerEmailOf(memberEmails, myUid)`;
+      - inviterName comes from the token's claims;
+      - inviting catches `FirebaseException`.
+  - **Tests:**
+    - RED: unresolved references and wrong arity (`scratchpad/ux-b-fix/red.log`).
+    - GREEN: InvitesTest 27, MonthRuleTest 21, CoupleDataTest 15, AccountTextTest 11.
+    - Full run: 700 tests, 0 failures, `assembleDebug` OK.
+  - **Next:** one recheck limited to blocker 1, memberEmails and advisories 1 and 2. It is the same verifier.
