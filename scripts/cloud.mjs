@@ -46,10 +46,12 @@ export function storageBucket() {
   return `gs://${requireEnv('FIREBASE_STORAGE_BUCKET')}`
 }
 
-// These days of the test builder's calendar hold a test photo instead of a
-// written message: day 1 is open all month and day 24 stays locked until
-// Christmas Eve, so check:lock can prove the Storage lock on both sides.
-export const TEST_PHOTO_DAYS = [1, 24]
+// This day of the test builder's calendar holds a test photo instead of a
+// written message, locked until Christmas Eve, so check:lock can prove the
+// Storage lock before a date. After a date, check:lock reads the file of any
+// unlocked day: the calendar is born the day the seed first runs, so no fixed
+// early day is sure to hold one.
+export const TEST_PHOTO_DAYS = [24]
 export const testPhotoPath = (calendarId, day) =>
   `calendars/${calendarId}/surprises/${String(day).padStart(2, '0')}/seed-photo.png`
 
