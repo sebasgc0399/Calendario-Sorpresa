@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -52,7 +53,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -60,6 +65,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.account.AlmanacButton
@@ -70,6 +76,9 @@ import com.calendariosorpresas.app.surprises.SurpriseResult
 import com.calendariosorpresas.app.surprises.SurpriseType
 import com.calendariosorpresas.app.surprises.fetchSurprise
 import com.calendariosorpresas.app.surprises.glyph
+import com.calendariosorpresas.app.ui.almanac.Haptic
+import com.calendariosorpresas.app.ui.almanac.Haptics
+import com.calendariosorpresas.app.ui.almanac.rememberHaptics
 import com.calendariosorpresas.app.ui.almanac.scaledDelay
 import com.calendariosorpresas.app.ui.almanac.tornTop
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -192,6 +201,12 @@ private object SheetMotion {
     /** E0: the page alone, so the person sees where they are, before the sheet rises. */
     const val ENTRY_WAIT_MS = 350L
 
+    /** A drag past it closes the sheet on release (dp). */
+    const val THRESHOLD_DP = 56f
+
+    /** A fling faster than this (dp/s) goes its own way, wherever the sheet is. */
+    const val FLING_DP = 125f
+
     /** The scrim's ink at rest. */
     const val SCRIM_ALPHA = 0.52f
 
@@ -204,8 +219,42 @@ private object SheetMotion {
     /** X2, M3's hide spec. */
     val hide: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 3800f, visibilityThreshold = SETTLED)
 
+    /** D3, M3's drag-settle spec, from the finger's speed. */
+    val settle: AnimationSpec<Float> = spring(dampingRatio = 0.9f, stiffness = 700f, visibilityThreshold = SETTLED)
+
     /** The scrim's, both ways. */
     val scrim: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 1600f)
+}
+
+/**
+ * Whether a drag let go [offsetDp] below the sheet's rest at [velocityDpPerS]
+ * (down positive) closes it (D3): a fling faster than 125 dp/s goes its own
+ * way; slower, past 56 dp it closes.
+ */
+internal fun dragCloses(offsetDp: Float, velocityDpPerS: Float): Boolean = when {
+    velocityDpPerS > SheetMotion.FLING_DP -> true
+    velocityDpPerS < -SheetMotion.FLING_DP -> false
+    else -> offsetDp > SheetMotion.THRESHOLD_DP
+}
+
+/** Which way a drag crossed the 56 dp threshold (D2). */
+internal enum class SheetCrossing {
+    /** Past it: a release now closes the sheet. */
+    DOWN,
+
+    /** Back above it. */
+    UP,
+}
+
+/** The threshold a drag from [fromDp] to [toDp] below the sheet's rest crossed, if any. */
+internal fun sheetCrossing(fromDp: Float, toDp: Float): SheetCrossing? {
+    val wasPast = fromDp > SheetMotion.THRESHOLD_DP
+    val isPast = toDp > SheetMotion.THRESHOLD_DP
+    return when {
+        !wasPast && isPast -> SheetCrossing.DOWN
+        wasPast && !isPast -> SheetCrossing.UP
+        else -> null
+    }
 }
 
 private val spanish = Locale.forLanguageTag("es")
@@ -231,9 +280,12 @@ private val TornDepth = 10.dp
 /** The page left above the sheet at most, its torn edge and a scrim to tap. */
 private val TopRoom = TornDepth + 48.dp
 
-/** The sheet's place and its scrim, moved by time and by its buttons. */
+/**
+ * The sheet's place and its scrim, moved by time, by a drag (through its
+ * content's scroll) and by its buttons.
+ */
 @Stable
-private class SheetMover(private val scope: CoroutineScope) {
+private class SheetMover(private val scope: CoroutineScope, private val haptics: Haptics) {
     /** 0 at rest, 1 all the way below the page, its torn edge too. */
     val place = Animatable(1f).apply { updateBounds(lowerBound = 0f) }
 
@@ -248,7 +300,14 @@ private class SheetMover(private val scope: CoroutineScope) {
     var leaving by mutableStateOf(false)
         private set
 
-    /** E0, then E1: the scrim and the sheet each on its own. */
+    /** Its travel in px, its torn edge included, and the px in a dp; set from layout. */
+    var travel = 0f
+    var pxPerDp = 1f
+
+    /** The place a drag holds, from its first move to its release. */
+    private var dragged: Float? = null
+
+    /** E0, then E1: the scrim and the sheet each on its own, so a drag that takes the sheet leaves the scrim rising. */
     suspend fun rise() {
         scaledDelay(SheetMotion.ENTRY_WAIT_MS)
         risen = true
@@ -258,20 +317,83 @@ private class SheetMover(private val scope: CoroutineScope) {
         }
     }
 
-    /** Down and away (X2), then [then] runs, even if the sheet leaves the page meanwhile. */
-    fun leave(then: () -> Unit) {
+    /** Down and away (X2, or D3 from a drag's [velocity] in travels a second), then [then] runs, even if the sheet leaves the page meanwhile. */
+    fun leave(spec: AnimationSpec<Float> = SheetMotion.hide, velocity: Float = 0f, then: () -> Unit) {
         if (leaving) return
         leaving = true
+        dragged = null
         scope.launch {
             try {
                 coroutineScope {
                     launch { scrim.animateTo(0f, SheetMotion.scrim) }
-                    place.animateTo(1f, SheetMotion.hide)
+                    place.animateTo(1f, spec, velocity)
                 }
             } finally {
                 then()
             }
         }
+    }
+
+    /** Moves the sheet [dy] px with the finger (down positive), never above its rest (D1); returns what it took. */
+    fun drag(dy: Float): Float {
+        if (dy == 0f || !risen || leaving || travel <= 0f) return 0f
+        val from = (dragged ?: place.value) * travel
+        val to = (from + dy).coerceAtLeast(0f)
+        val now = to / travel
+        dragged = now
+        // In order, before a release's settle: each move lands where the finger was.
+        scope.launch { place.snapTo(now) }
+        sheetCrossing(from / pxPerDp, to / pxPerDp)?.let { crossing ->
+            // D2: the scrim answers the threshold, with its haptic.
+            haptics.perform(if (crossing == SheetCrossing.DOWN) Haptic.THRESHOLD_ON else Haptic.THRESHOLD_OFF)
+            scope.launch { scrim.animateTo(if (crossing == SheetCrossing.DOWN) 0f else 1f, SheetMotion.scrim) }
+        }
+        return to - from
+    }
+
+    /** Whether a drag holds the sheet below its rest. */
+    val pulled: Boolean get() = (dragged ?: 0f) > 0f
+
+    /** A drag let go at [velocity] px/s (down positive): it closes, then [onClosed] runs, or it settles back (D3). */
+    fun release(velocity: Float, onClosed: () -> Unit) {
+        val at = dragged ?: place.value
+        dragged = null
+        if (!risen || leaving || travel <= 0f) return
+        val perTravel = velocity / travel
+        if (dragCloses(at * travel / pxPerDp, velocity / pxPerDp)) {
+            leave(SheetMotion.settle, perTravel, onClosed)
+        } else {
+            scope.launch {
+                launch { scrim.animateTo(1f, SheetMotion.scrim) }
+                place.animateTo(0f, SheetMotion.settle, perTravel)
+            }
+        }
+    }
+}
+
+/**
+ * The drag on the sheet, through its content's scroll (as Material 3's sheet
+ * does): what the content does not take moves the sheet, and a sheet pulled
+ * down comes back up before the content scrolls.
+ */
+private class SheetDrag(private val mover: SheetMover, private val onClosed: () -> Unit) : NestedScrollConnection {
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+        if (source == NestedScrollSource.UserInput && available.y < 0f && mover.pulled) Offset(0f, mover.drag(available.y)) else Offset.Zero
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        if (source == NestedScrollSource.UserInput) Offset(0f, mover.drag(available.y)) else Offset.Zero
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        if (!mover.pulled) return Velocity.Zero
+        mover.release(available.y, onClosed)
+        return available
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        // A fling down that the content, at its top, leaves: the sheet takes it.
+        if (available.y <= 0f) return Velocity.Zero
+        mover.release(available.y, onClosed)
+        return available
     }
 }
 
@@ -280,8 +402,8 @@ private class SheetMover(private val scope: CoroutineScope) {
  * (board Abrir-Aviso, sorpresa SPEC), for [waiting] on [calendarTitle]: the
  * scrim, the torn sheet with the day's pad at rest, «Abrir la sorpresa» and
  * «Más tarde». Compose it while it is due ([waitingSheetDue]): the page shows
- * alone for 350 ms, then the sheet rises. «Más tarde», a tap on the scrim or
- * back send it away, then [onLater] runs; «Abrir la sorpresa»
+ * alone for 350 ms, then the sheet rises. «Más tarde», a tap on the scrim,
+ * back, or a drag down send it away, then [onLater] runs; «Abrir la sorpresa»
  * sends it away, then [onOpen] opens the day (it writes no seen mark). The
  * page under it holds its pencil marks and hides from TalkBack (the caller's).
  * A [special] day's number is in the accent. It is option (b) of the
@@ -302,9 +424,12 @@ fun WaitingSurpriseSheet(
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
     val later by rememberUpdatedState(onLater)
-    val mover = remember(scope) { SheetMover(scope) }
+    val mover = remember(scope, haptics) { SheetMover(scope, haptics) }
+    val drag = remember(mover) { SheetDrag(mover) { later() } }
     val edge = with(density) { TornDepth.toPx() }
+    SideEffect { mover.pxPerDp = density.density }
     LaunchedEffect(mover) { mover.rise() }
     BackHandler(enabled = mover.risen && !mover.leaving) { mover.leave(then = later) }
 
@@ -335,10 +460,12 @@ fun WaitingSurpriseSheet(
                 .align(Alignment.BottomCenter)
                 .padding(top = TopRoom)
                 .fillMaxWidth()
+                .onSizeChanged { mover.travel = it.height + edge }
                 .graphicsLayer { translationY = mover.place.value * (size.height + edge) }
                 .tornTop(colors.background, TornDepth)
                 .background(colors.background)
                 .semantics { paneTitle = SHEET_TITLE }
+                .nestedScroll(drag)
                 // At a large font the sheet grows up to the page, then scrolls.
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = SheetHeight)

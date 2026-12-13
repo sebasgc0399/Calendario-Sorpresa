@@ -6,7 +6,9 @@ import com.calendariosorpresas.app.calendar.opensAt
 import com.calendariosorpresas.app.surprises.Surprise
 import com.calendariosorpresas.app.surprises.SurpriseType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneId
@@ -30,6 +32,29 @@ class WaitingSheetTest {
         assertNull(waitingSheetDue(waiting, dismissed = false, ritualEnded = false, dayCovers = false))
         // A day over the page (a restored one, or opening and leaving): the sheet would draw over it.
         assertNull(waitingSheetDue(waiting, dismissed = false, ritualEnded = true, dayCovers = true))
+    }
+
+    @Test
+    fun `a drag closes the sheet on a fling down, or past 56 dp without a fling up (M3's thresholds)`() {
+        // Faster than 125 dp/s down: it closes wherever it is.
+        assertTrue(dragCloses(offsetDp = 10f, velocityDpPerS = 126f))
+        // Faster than 125 dp/s up: it stays, even past the threshold.
+        assertFalse(dragCloses(offsetDp = 200f, velocityDpPerS = -126f))
+        // Slower: the position decides.
+        assertTrue(dragCloses(offsetDp = 57f, velocityDpPerS = 125f))
+        assertTrue(dragCloses(offsetDp = 57f, velocityDpPerS = -125f))
+        assertFalse(dragCloses(offsetDp = 56f, velocityDpPerS = 0f))
+        assertFalse(dragCloses(offsetDp = 0f, velocityDpPerS = 125f))
+    }
+
+    @Test
+    fun `the drag crosses the 56 dp threshold down and back up, and only at the crossing`() {
+        assertEquals(SheetCrossing.DOWN, sheetCrossing(fromDp = 50f, toDp = 60f))
+        assertEquals(SheetCrossing.DOWN, sheetCrossing(fromDp = 56f, toDp = 56.5f))
+        assertEquals(SheetCrossing.UP, sheetCrossing(fromDp = 60f, toDp = 56f))
+        assertNull(sheetCrossing(fromDp = 60f, toDp = 90f))
+        assertNull(sheetCrossing(fromDp = 0f, toDp = 30f))
+        assertNull(sheetCrossing(fromDp = 56f, toDp = 0f))
     }
 
     @Test
