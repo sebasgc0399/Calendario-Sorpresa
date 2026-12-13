@@ -160,6 +160,45 @@ class DayGestureTest {
         assertEquals(emptyList<Pair<Float, DayStage>>(), seeker.seeks)
     }
 
+    /** The day partway home, where a cancel's way back stood when a new back stopped it. */
+    private fun partway() = RecordingSeeker(currentState = day, targetState = DayStage.Main).apply {
+        fraction = 0.2f
+        gestureDay = tenth
+    }
+
+    @Test
+    fun `a back cancelled while the day is partway home brings it back, edge progress or not`() {
+        // The verifier's A1: a back during a cancel's way back stops it; an EDGE_NONE long press, or a swipe cancelled
+        // before its first progress, then left the day half-receded until the next back.
+        listOf(cancelledAfter(edge(0.3f, BackEventCompat.EDGE_NONE)), cancelledAfter()).forEach { progress ->
+            val seeker = partway()
+            val outcome = followCancelled(seeker, progress)
+            assertEquals(listOf(0.2f), outcome.cancels)
+            assertEquals(0, outcome.commits)
+            assertEquals(emptyList<Pair<Float, DayStage>>(), seeker.seeks)
+            // Still the gesture's day until it is back at rest: its corners, edge and flight keys stay.
+            assertEquals(tenth, seeker.gestureDay)
+        }
+    }
+
+    @Test
+    fun `a back with no edge progress that commits from partway home finishes as the gesture it continues`() {
+        val seeker = partway()
+        val outcome = follow(seeker, emptyFlow())
+        assertEquals(1, outcome.commits)
+        assertEquals(tenth, seeker.gestureDay)
+    }
+
+    @Test
+    fun `a back cancelled during the open's flight leaves the open alone`() {
+        // The host heads for the day: no back moved it toward the page, so there is nothing to bring back.
+        val seeker = RecordingSeeker(currentState = DayStage.Main, targetState = day).apply { fraction = 0.4f }
+        val outcome = followCancelled(seeker, cancelledAfter(edge(0.3f, BackEventCompat.EDGE_NONE)))
+        assertEquals(emptyList<Float>(), outcome.cancels)
+        assertEquals(emptyList<Pair<Float, DayStage>>(), seeker.seeks)
+        assertNull(seeker.gestureDay)
+    }
+
     @Test
     fun `without animations the day stays still under the finger, the lift cuts and a cancel moves nothing`() {
         // abrir-dia, "Quitar animaciones": a seek is not an animation, so there is none.

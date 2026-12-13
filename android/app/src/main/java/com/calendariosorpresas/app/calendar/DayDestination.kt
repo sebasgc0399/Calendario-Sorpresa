@@ -246,9 +246,12 @@ internal fun followsFinger(event: BackEventCompat): Boolean = event.swipeEdge !=
  * move to the page continues the gesture linearly (B5); or it cancels
  * ([progress] is cancelled): the day is never closed, and [onCancel] brings it
  * back from the fraction the finger left (B5x) in a scope that outlives this
- * one. With «Quitar animaciones» ([follow] false) nothing seeks: the day stays
- * still under the finger, the commit cuts and a cancel moves nothing. Once
- * [stillOpen] is false another back has closed the day: nothing more here.
+ * one. A back that starts during a cancel's way back finds the day partway
+ * home ([partwayHome]): it stays the gesture's day, and a cancel brings it
+ * back even with no edge progress of its own. With «Quitar animaciones»
+ * ([follow] false) nothing seeks: the day stays still under the finger, the
+ * commit cuts and a cancel moves nothing. Once [stillOpen] is false another
+ * back has closed the day: nothing more here.
  */
 internal suspend fun followBack(
     seeker: StageSeeker,
@@ -259,7 +262,7 @@ internal suspend fun followBack(
     onCommit: () -> Unit,
     onCancel: (from: Float) -> Unit,
 ) {
-    seeker.gestureDay = null
+    if (!partwayHome(seeker)) seeker.gestureDay = null
     try {
         progress.collect { event ->
             if (!follow || !followsFinger(event) || !stillOpen()) return@collect
@@ -267,11 +270,20 @@ internal suspend fun followBack(
             seeker.seekTo(event.progress.coerceIn(0f, 1f), DayStage.Main)
         }
     } catch (cancelled: CancellationException) {
-        if (seeker.gestureDay != null && stillOpen()) onCancel(seeker.fraction)
+        // Partway home, by this back's finger or by a way back it stopped: never leave the day half-receded.
+        if (partwayHome(seeker) && stillOpen()) onCancel(seeker.fraction)
         throw cancelled
     }
     if (stillOpen()) onCommit()
 }
+
+/**
+ * Whether a back left the day partway home: [seeker] stands between the day
+ * and the page, heading for the page. An open in flight heads for the day
+ * instead, and a day at rest stands on it: neither has anything to bring back.
+ */
+internal fun partwayHome(seeker: StageMover): Boolean =
+    seeker.currentState is DayStage.Day && seeker.targetState == DayStage.Main
 
 /**
  * A cancelled gesture's way back to [day] (abrir-dia B5x, as navigation-
