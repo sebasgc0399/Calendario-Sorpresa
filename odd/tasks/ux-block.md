@@ -547,6 +547,7 @@ brackets. She can change any of them later.
 | T2 | S1 | U1 motion: U1.6–U1.12 per abrir-dia §4 W0–W6 (skeleton, breath, the 8 s timeout and «Reintentar», CONFIRM and `opened` at "content in", the sheet path max(R+462, t_ready+200), TalkBack, «Quitar animaciones») | writer A after T1 (feat/ux-open) | in progress | — |
 | T3 | S2, S3, S5 | U2 data: birthdays per member, U2.6 anniversaries, the month rule (one calendar per builder per month, deterministic id, existence by get, eager creation 12 months ahead), specialDayOn and the countdown read the stored dates, 29 Feb on 28 Feb | writer B | done (L12) | 273fecb, ca97928 (feat/ux-data), merged 0cc10a4 |
 | T4 | S2, S3 | U2 picker: selector-cumple SPEC; the «Tu cumpleaños» and anniversary rows in «Tu cuenta» | writer C | done (L9) | 208469f..d02b392 (feat/ux-picker), merged 31483cb |
+| T4b | S2, S3 | U2.5/U2.6 in «Tu cuenta»: the date rows before «Avisos» (A19, the T40 icon), the «Tu cumpleaños» and «Aniversario» pages with the picker, «Agregar aniversario», «Quitar» | writer E (feat/ux-account) | in progress | — |
 | T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | done (L12) | 7f460f2, 73c15e6 (feat/ux-data), merged 0cc10a4 |
 | T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | writer F (feat/ux-pair) | in progress | — |
 | T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | writer F with T6 | in progress | — |
@@ -753,7 +754,7 @@ brackets. She can change any of them later.
     - `ownEmail` throws for an account with no email; a Google account always has one.
   - **The parent fixed the contract doc in 2328808.** ux-contract.md:70 now says that existence comes from the server's complete listing, by builder and month, and to never `get` a calendar that may not exist.
   - **0cc10a4 merges `feat/ux-data`.** The seam run gives 784 tests, 0 failures, and `assembleDebug` OK. That is 720 + 64.
-  - **T4b's icon (Video Studio T40, decided by «Asistente UX y UI"):**
+  - **T4b's icon (Video Studio T40, decided by «Asistente UX y UI»):**
     - 24 dp, stroke 1.8, round caps and joins, no fill;
     - in a 24 viewBox: the sheet is a rect at 3.5,3.5, 17 × 17.5, rx 1.5; the band's edge is a line at y 8.5; the rings are bars at y 6, x 7.5–9 and 15–16.5;
     - «Agregar aniversario» adds a «+», 5.5 dp, centred at (12, 14.75).
