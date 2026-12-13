@@ -813,3 +813,10 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - Accepted as advisories; none blocks front D. 2 and 1 lead the phone pass.
   - Verifier scratch: `C:/Users/fuelc/AppData/Local/Temp/tmp.xb6nTMELGU/` and `scratchpad/d2-recheck/`.
   - Next: the APK from ae25f9c's build (the seam run's `assembleDebug`), apksigner, then one batched phone pass (`scratchpad/phone-pass.md`).
+- **L120** (2026-12-12) The phone pass did not run.
+  - From 21:36 to 22:35 the user was on the phone the whole time: a WhatsApp call, then chats, Shazam and the Assistant. The worker stopped as its brief said, without tapping or bringing the app to the front.
+  - The APK from ae25f9c is installed (lastUpdateTime 2026-12-12 21:35:16).
+  - Checks 1–26 and the reachability probe are NOT REACHED. Evidence: `scratchpad/phone-pass/status-final.txt`.
+  - **Decision.** Front D's checks join the UX block's single batched phone pass, following the user's rule: «cuando hayan avanzado bastante ahi si prueban todo lo que necesiten». That pass runs only once the user has handed the phone over, not just when it is awake.
+  - The code side is complete: L119's closing verifier found no blockers, and the fresh rerun gave 636 tests, 0 failures. Advisories 2 and 1 lead that pass.
+  - Merging to main is the parent's call.

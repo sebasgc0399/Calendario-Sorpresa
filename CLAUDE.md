@@ -203,6 +203,81 @@ verbatim, with each question in brackets.
 Nothing of hers is open. The developer sets `debtAmount` from the console
 (S19 of `odd/tasks/front-a-calendar.md`).
 
+### Ticket #7 answers (2026-12-12)
+
+The partner did not answer these. The user handed them to Claude, verbatim:
+"Sabes que mi pareja esta saturada de preguntas, ayudame con las
+recomendaciones y decisiones de todas las preguntas, que cofia en tu criterio
+que en el peor de los cambios si ella nota algo que no le gusta lo dira y se
+cambia". Each answer below is Claude's decision, with each question in
+brackets. She can change any of them later.
+
+- **66** [the texts of the AI ideas when building a day: «Otras ideas»,
+  «Escribiendo…», «Escribe aquí, o toca una idea.», «No llegaron ideas nuevas.
+  Revisa tu conexión.», «Solo llegaron 2 ideas nuevas. Revisa tu conexión.» /
+  «Solo llegó 1 idea nueva…», «Por hoy no hay más ideas nuevas. Mañana
+  vuelven.»]: A. They stay as they are.
+- **67** [the night reminder for a day still to fill, with an idea, hidden
+  from the lock screen: «El día 5 se abre a medianoche y aún está por llenar.
+  Una idea: "…"»]: A. It stays as it is.
+- **68** was a note, not a question. The user: "Sobre la pregunta 68 si va
+  haber respuestas rapidas con la IA, si, eso no cambia, entendido".
+- **69** [the grace month on the debt card: «Si el calendario se crea a menos
+  de 15 días de su mes, o con el mes ya empezado, ese primer mes es de gracia:
+  sus días vacíos no suman X.»]: A. It stays as it is.
+- **70** [the debt sentence: «Mientras tanto, cada día que quede vacío te suma
+  otra X (salvo en un mes de gracia), y cada tres X la deuda crece.»]: A.
+- **71** [an empty day in a grace month: «Este día quedó vacío. Era el mes de
+  gracia: no costó X.»]: A.
+- **72** [the builder's own empty day: «Te costó una X.», and the partner's
+  «A tu pareja le costó una X.»]: A.
+- **73** [a special day in the album: «Día 7 · Navidad» or only «Día 7»]: A.
+  With the name.
+- **74** (TalkBack labels of the players) was decided by the parent before:
+  they stay as they are.
+- **75** [the invite by email]: A. It goes: only the link, the QR and the code.
+- **76** [the couple's own dates]: B. The anniversaries (up to two) are chosen
+  with the same picker as the birthdays, so another couple can use the app.
+  The user's own reason for the birthdays applies: "si esta app la usa alguien
+  mas deberiamos de una vez permitir escoger cualquier fecha".
+- **77** [the app's sounds]: A. On by default, with a switch.
+- **78** [the invite's texts]: A on screen: «Tu invitación»; «Compártela con tu
+  pareja o muéstrale el código.»; «Compartir enlace» and «Copiar código»;
+  «Esperando a tu pareja…»; «Crear otra invitación». The shared message takes
+  B's, because it carries the code when the link does not open the app:
+  «¿Armamos calendarios de sorpresas? Únete aquí: {enlace} (código {código})».
+- **79** [the code's texts]: A: «Tengo una invitación»; «Escribe el código»;
+  «Ese código no sirve. Pídele a tu pareja uno nuevo.»; «Esa invitación es
+  tuya. Compártela con tu pareja.»
+- **80** [joining and the date picker]: A: «{Nombre} te invitó a armar
+  calendarios juntos.»; «¿Cuál es tu cumpleaños?»; «¿En qué mes?» / «¿Qué
+  día?» / «Cambiar»; «Unirme».
+- **81** [the joined couple, the switch and the account row]: A: «¡Ya están
+  juntos!»; «Sonidos de la app» (it tells it apart from the midnight sound);
+  «Tu cumpleaños», like «Tu cuenta».
+- **82** [the special days' circle]: A. No sound; the reward is the note when
+  that day opens.
+- **83** [a 29 February birthday in other years]: A. On 28 February, inside
+  the same month.
+- **84** [the link's page when the phone does not open the app]: B: «Abrir
+  invitación» and «Si no se abre, escribe este código en la app.», because the
+  page shows exactly when the app did not open.
+- **85** [the row that adds an anniversary in «Tu cuenta»]: A: «Agregar
+  aniversario», like the «Aniversario» label the app already uses.
+- **86** [the button that deletes an anniversary, on the picker's result
+  sheet]: A: «Quitar», short, next to «Cambiar».
+- **87** [P2's line when the code no longer works: expired, revoked or used]:
+  «Esta invitación ya no sirve.»; the «Crear otra invitación» button below says
+  what to do, and it keeps 79 A's «no sirve».
+- **88** [already in a couple: P3, P4, or a link opened by someone who is]:
+  «Ya tienes pareja en la app.», closed with «Listo»; it matches «No se pudo
+  comprobar si ya tienes pareja.».
+- **89** [P3 cannot check the code, offline, with «Reintentar»]: «No se pudo
+  comprobar el código. Revisa tu conexión e inténtalo de nuevo.», like the
+  app's other connection errors.
+- **90** [the login screen's line when a link brought a code]: «Entra para
+  aceptar la invitación.», the same verb as «Entrar con Google» below it.
+
 ## Stack
 
 The user chooses the stack: propose changes, never make them on your own.

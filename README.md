@@ -90,7 +90,9 @@ zone of the machine that runs it, counting down to the 24th:
 - `calendars/christmas-2026-test`: the test builder builds it for the test
   recipient. Days 1 to 24 hold a test surprise; days 25 to 29 are empty, for the
   builder to fill. Days 1 and 24 hold a test photo (a small PNG in Storage)
-  instead of a written message. Day 22 holds a voucher lasting until the end of
+  instead of a written message. Days 13 to 16 hold files from
+  `scripts/fixtures`, to try the album and the players on a phone: 3 photos, an
+  audio, a video, and 15 photos (the most a surprise holds). Day 22 holds a voucher lasting until the end of
   2027 and day 23 a challenge due by December 30. Days 30 and 31 hold two more
   vouchers for check:lock's redemption probes: day 30's expires when day 31
   opens, and day 31's lasts until the end of 2027. Every test surprise opens at
@@ -106,7 +108,7 @@ zone of the machine that runs it, counting down to the 24th:
   machine in the zone of its first run.
 - `calendars/christmas-2026-test-swapped`: the same month with the roles
   swapped (the test recipient builds it for the test builder), with a few
-  surprises (days 1, 4, 8, 15 and 24).
+  surprises (days 1, 4, 8, 15 and 24). Day 15 holds the test video.
 
 `npm run check:lock` signs in with the test accounts and checks:
 
@@ -145,11 +147,13 @@ zone of the machine that runs it, counting down to the 24th:
   photos in its list, but not 16, not an empty list, not the same photo twice,
   not a photo of another day or another calendar, and not something that is not
   a path; the last write puts back the test photo. A day of another type takes
-  no photos. After December 24 no test photo day is ahead, and that part skips.
+  no photos (SKIP while the next day to open is itself a photo, as day 13 is).
+  After December 24 no test photo day is ahead, and that part skips.
 - Deadlines, on the test voucher and challenge of days still ahead: the builder
   sets `expiresAt` (voucher) and `dueAt` (challenge) a month after the day
   opens, but not before it opens nor as text, and writes the seed's value back;
-  a message day takes neither. Redeeming, once a test voucher's day has opened
+  a message day takes neither (SKIP while the next day to open holds files,
+  December 13 to 16). Redeeming, once a test voucher's day has opened
   (SKIP before December 22, with that reason: a voucher opens with its day): the
   recipient marks it seen if needed, and the builder redeems a voucher not
   expired, once, then is denied a second time; from December 31 the builder

@@ -10,7 +10,9 @@
 // a seen surprise. A day already past stays as it is: the rules let no day get a
 // surprise after its midnight, nor move or delete it, nor delete its surprise.
 // Each test surprise opens at its day's unlockAt, as the rules require.
-// TEST_PHOTO_DAYS of TEST_CALENDAR_ID get a test photo in Storage.
+// TEST_PHOTO_DAYS of TEST_CALENDAR_ID get a test photo in Storage, and a few
+// days get an album, an audio or a video (testMedia, below).
+import { readFileSync } from 'node:fs'
 import { deleteApp, initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
 import {
@@ -56,6 +58,13 @@ const TEST_PHOTO = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsMtgHGtb0Ai+hcEKLFP9WgQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQELgtJZPDibSgqywAAAABJRU5ErkJggg==',
   'base64',
 )
+// The files in scripts/fixtures, made from ffmpeg's test patterns: five
+// 640x480 JPEG photos, a 12-second AAC audio of three tones, and a 6-second
+// portrait MP4 video with sound.
+const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
+const ALBUM_PHOTOS = [1, 2, 3, 4, 5].map((number) => fixture(`test-photo-${number}.jpg`))
+const TEST_AUDIO = fixture('test-audio.m4a')
+const TEST_VIDEO = fixture('test-video.mp4')
 
 const app = initializeApp(firebaseConfig())
 const auth = getAuth(app)
@@ -131,9 +140,57 @@ const TEST_LATE_VOUCHER_DAYS = [30, 31]
 const TEST_VOUCHERS = { 22: AFTER_2027, 30: unlockAt(31), 31: AFTER_2027 }
 const TEST_CHALLENGES = { 23: unlockAt(31) }
 
+// The files of a test surprise: each one with its Storage path, its content type
+// and its bytes. A day's files live in its own folder (storage.rules).
+const surpriseFile = (calendarId, day, name) => `calendars/${calendarId}/surprises/${String(day).padStart(2, '0')}/${name}`
+const testPhoto = (day) => ({
+  type: 'photo',
+  files: [{ path: testPhotoPath(day), contentType: 'image/png', bytes: TEST_PHOTO }],
+})
+const album = (calendarId, day, count) => ({
+  type: 'photo',
+  files: Array.from({ length: count }, (_, index) => ({
+    path: surpriseFile(calendarId, day, `seed-photo-${index + 1}.jpg`),
+    contentType: 'image/jpeg',
+    bytes: ALBUM_PHOTOS[index % ALBUM_PHOTOS.length],
+  })),
+})
+const audio = (calendarId, day) => ({
+  type: 'audio',
+  files: [{ path: surpriseFile(calendarId, day, 'seed-audio.m4a'), contentType: 'audio/mp4', bytes: TEST_AUDIO }],
+})
+const video = (calendarId, day) => ({
+  type: 'video',
+  files: [{ path: surpriseFile(calendarId, day, 'seed-video.mp4'), contentType: 'video/mp4', bytes: TEST_VIDEO }],
+})
+
+// The days of each test calendar that hold files, to try the album and the
+// players on a phone. TEST_PHOTO_DAYS keep their single photo for check:lock;
+// days 13 to 16 hold 3 photos, an audio, a video and the most photos a surprise
+// holds (15, firestore.rules). In the swapped calendar, day 15 holds the video
+// too, for the other test account.
+const testMedia = {
+  [TEST_CALENDAR_ID]: {
+    ...Object.fromEntries(TEST_PHOTO_DAYS.map((day) => [day, testPhoto(day)])),
+    13: album(TEST_CALENDAR_ID, 13, 3),
+    14: audio(TEST_CALENDAR_ID, 14),
+    15: video(TEST_CALENDAR_ID, 15),
+    16: album(TEST_CALENDAR_ID, 16, 15),
+  },
+  [TEST_SWAPPED_CALENDAR_ID]: {
+    15: video(TEST_SWAPPED_CALENDAR_ID, 15),
+  },
+}
+
+const MEDIA_BODIES = {
+  photo: (day, count) => `${count > 1 ? 'Fotos' : 'Foto'} de prueba del día ${day}.`,
+  audio: (day) => `Audio de prueba del día ${day}.`,
+  video: (day) => `Video de prueba del día ${day}.`,
+}
+
 // The test surprise of [day], opening at [opensAt]: the day's own unlockAt, as
-// the rules require.
-function testSurprise(day, opensAt, photoDays, withDeadlines) {
+// the rules require. [media] is the day's entry in testMedia, if any.
+function testSurprise(day, opensAt, media, withDeadlines) {
   const text = { unlockAt: opensAt, title: `Sorpresa del día ${day}` }
   if (withDeadlines && TEST_VOUCHERS[day]) {
     return { ...text, type: 'voucher', body: `Vale de prueba del día ${day}.`, expiresAt: TEST_VOUCHERS[day] }
@@ -141,24 +198,29 @@ function testSurprise(day, opensAt, photoDays, withDeadlines) {
   if (withDeadlines && TEST_CHALLENGES[day]) {
     return { ...text, type: 'challenge', body: `Reto de prueba del día ${day}.`, dueAt: TEST_CHALLENGES[day] }
   }
-  if (!photoDays.includes(day)) {
+  if (!media) {
     return { ...text, type: 'message', body: `Mensaje de prueba. Aquí va la sorpresa real del día ${day}.` }
   }
+  const paths = media.files.map((file) => file.path)
   return {
     ...text,
-    type: 'photo',
-    body: `Foto de prueba del día ${day}.`,
-    // A photo surprise lists up to 15 photos; the test one holds a single photo.
-    photos: [testPhotoPath(day)],
+    type: media.type,
+    body: MEDIA_BODIES[media.type](day, paths.length),
+    // A photo surprise lists its photos (1 to 15); a video or an audio names
+    // its one file in media, as the app writes it.
+    ...(media.type === 'photo'
+      ? { photos: paths }
+      : { media: { path: paths[0], contentType: media.files[0].contentType } }),
   }
 }
 
 // Writes the calendar, a day document for every day of the month, and a test
 // surprise for each day in surpriseDays; the other days stay empty. The days in
-// photoDays get a photo surprise, and its file goes to Storage after the
-// surprise exists (storage.rules reads the surprise's type). withDeadlines adds
-// the test vouchers and challenge.
-async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays, photoDays = [], withDeadlines = false }) {
+// the calendar's testMedia get a photo, audio or video surprise, and their files
+// go to Storage after the surprise exists (storage.rules reads the surprise's
+// type). withDeadlines adds the test vouchers and challenge.
+async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays, withDeadlines = false }) {
+  const media = testMedia[id] ?? {}
   // The calendar goes first: the rules for days and surprises read it.
   await setDoc(doc(db, 'calendars', id), {
     occasion: 'christmas',
@@ -184,6 +246,8 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
   )
   const keptPast = []
   const emptyPast = []
+  // The type of each day's surprise once this run is done.
+  const types = new Map()
   for (let day = 1; day <= DAYS_IN_MONTH; day++) {
     const dayId = String(day).padStart(2, '0')
     const stored = storedDays.get(dayId)
@@ -197,30 +261,42 @@ async function seedCalendar({ id, title, builderUid, recipientUid, surpriseDays,
     if (!surpriseDays.includes(day)) continue
     const surprise = doc(db, 'calendars', id, 'surprises', dayId)
     if (!past) {
-      await writeSurprise(surprise, testSurprise(day, stored?.unlockAt ?? unlockAt(day), photoDays, withDeadlines))
-    } else if ((await getDoc(surprise)).exists()) {
-      keptPast.push(day)
+      const written = testSurprise(day, stored?.unlockAt ?? unlockAt(day), media[day], withDeadlines)
+      await writeSurprise(surprise, written)
+      types.set(day, written.type)
     } else {
-      emptyPast.push(day)
+      const kept = await getDoc(surprise)
+      if (kept.exists()) {
+        keptPast.push(day)
+        types.set(day, kept.data().type)
+      } else {
+        emptyPast.push(day)
+      }
     }
   }
-  // storage.rules never overwrites a surprise file, and the test photo never
-  // changes: upload it only when it is missing. A past day left without its
-  // surprise gets no photo either: storage.rules reads the surprise's type.
-  for (const day of photoDays.filter((photoDay) => !emptyPast.includes(photoDay))) {
-    const photo = storageRef(storage, testPhotoPath(day))
-    const exists = await getMetadata(photo).then(
+  // storage.rules never overwrites a surprise file, and the test files never
+  // change: upload each one only when it is missing. storage.rules reads the
+  // surprise's type, so a day gets its files only when its surprise has the
+  // type they belong to: never a past day left empty, nor one that kept the
+  // message it got before it held files.
+  const mediaDays = Object.keys(media)
+    .map(Number)
+    .filter((day) => types.get(day) === media[day].type)
+  for (const file of mediaDays.flatMap((day) => media[day].files)) {
+    const fileRef = storageRef(storage, file.path)
+    const exists = await getMetadata(fileRef).then(
       () => true,
       (error) => {
         if (error.code === 'storage/object-not-found') return false
         throw error
       },
     )
-    if (!exists) await uploadBytes(photo, TEST_PHOTO, { contentType: 'image/png' })
+    if (!exists) await uploadBytes(fileRef, file.bytes, { contentType: file.contentType })
   }
+  const mediaLabel = mediaDays.map((day) => `${day} ${media[day].type}`).join(', ')
   console.log(
     `Seeded calendars/${id}: ${DAYS_IN_MONTH} days, ${surpriseDays.length} surprises` +
-      `${photoDays.length ? ` (photos on days ${photoDays.join(', ')})` : ''}, zone ${TIME_ZONE}.` +
+      `${mediaLabel ? ` (files on days ${mediaLabel})` : ''}, zone ${TIME_ZONE}.` +
       `${keptPast.length ? ` Days already past keep their surprise as it was: ${keptPast.join(', ')}.` : ''}` +
       `${emptyPast.length ? ` Days already past without a surprise stay empty: ${emptyPast.join(', ')}.` : ''}`,
   )
@@ -240,7 +316,6 @@ await seedCalendar({
   builderUid,
   recipientUid,
   surpriseDays: [...Array.from({ length: TEST_LAST_SURPRISE_DAY }, (_, index) => index + 1), ...TEST_LATE_VOUCHER_DAYS],
-  photoDays: TEST_PHOTO_DAYS,
   withDeadlines: true,
 })
 
