@@ -261,7 +261,8 @@ await expectWrite(
 // distinct and ascending. Each allowed change is put back as the seed left it.
 {
   const coupleRef = doc(db, couplePath)
-  const partnerUid = (await getDoc(coupleRef)).data().memberUids.find((uid) => uid !== recipientUid)
+  const stored = (await getDoc(coupleRef)).data()
+  const partnerUid = stored.memberUids.find((uid) => uid !== recipientUid)
   const ownBirthday = `birthdays.${recipientUid}`
   await expectWrite('the recipient changes their own birthday', () => updateDoc(coupleRef, { [ownBirthday]: '--02-29' }), 'allowed')
   await expectWrite('the recipient puts their birthday back', () => updateDoc(coupleRef, { [ownBirthday]: TEST_RECIPIENT_BIRTHDAY }), 'allowed')
@@ -290,7 +291,8 @@ await expectWrite(
   }
   await expectWrite(
     'the recipient cannot change the anniversaries and the debt\'s amount together',
-    () => updateDoc(coupleRef, { anniversaries: ['--01-01'], debtAmount: 1 }),
+    // An amount other than the stored one, so the write is a real change.
+    () => updateDoc(coupleRef, { anniversaries: ['--01-01'], debtAmount: stored.debtAmount === 1 ? 2 : 1 }),
     'denied',
   )
 }

@@ -121,13 +121,15 @@ service cloud.firestore {
 
       // A new invitation, or none (U3.1): while nobody has joined, the creator
       // changes or removes the pending code, and the old invite goes in the same
-      // batch, so a revoked code stops working at once.
+      // batch, so a revoked code stops working at once. An old code whose invite
+      // now belongs to another couple (deleted on its own, then made again by
+      // someone else) no longer opens this one, so it need not go.
       function changesInvite() {
         let old = resource.data.get('inviteCode', null);
         return resource.data.createdBy == request.auth.uid
           && resource.data.memberUids.size() == 1
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['inviteCode'])
-          && (old == null || !existsAfter(inviteDoc(old)))
+          && (old == null || !existsAfter(inviteDoc(old)) || getAfter(inviteDoc(old)).data.coupleId != coupleId)
           && (!('inviteCode' in request.resource.data) || namesOwnInvite(request.resource.data.inviteCode));
       }
 
