@@ -7,6 +7,7 @@ import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
@@ -209,6 +210,38 @@ class DayFlightTest {
         assertEquals(1.5f, GestureBack.EDGE_DP)
         assertEquals(0.05f, GestureBack.EDGE_IN_FRACTION)
         assertEquals(Timing(90, 450, AccelerateEasing), GestureBack.dayExit) // B3
+    }
+
+    private fun Timing.at(ms: Int, from: Float, to: Float): Float =
+        TargetBasedAnimation(tween<Float>(), Float.VectorConverter, from, to).getValueFromNanos(ms * 1_000_000L)
+
+    @Test
+    fun `the gesture's day is at 0,95, 0,79 and 0,72 at p 0,1, 0,3 and 0,6, and leaves over tau 450 to 540`() {
+        // abrir-dia SPEC.md:197, 211: STD in tau, so the grid's outer columns show from about p 0.3.
+        assertEquals(0.95f, GestureBack.recede.at(75, 1f, GestureBack.DAY_SCALE), 0.005f)
+        assertEquals(0.79f, GestureBack.recede.at(225, 1f, GestureBack.DAY_SCALE), 0.005f)
+        assertEquals(0.72f, GestureBack.recede.at(450, 1f, GestureBack.DAY_SCALE), 0.005f)
+        assertEquals(0.7f, GestureBack.recede.at(750, 1f, GestureBack.DAY_SCALE), 1e-4f)
+        // The corners on the same curve: 28 dp at tau 750.
+        assertEquals(28f, GestureBack.recede.at(750, 0f, GestureBack.CORNER_DP), 1e-4f)
+        // B3: whole until tau 450, gone at 540 (SPEC.md:190, 199).
+        assertEquals(1f, GestureBack.dayExit.at(450, 1f, 0f), 1e-6f)
+        assertTrue(GestureBack.dayExit.at(495, 1f, 0f) in 0.01f..0.99f)
+        assertEquals(0f, GestureBack.dayExit.at(540, 1f, 0f), 1e-6f)
+    }
+
+    @Test
+    fun `the receding day's edge comes in over the first 5 percent and its edge and shadow are the preview's`() {
+        // SPEC.md:188: "edge in over the first 5 %" of 750 ms; the preview's grey ring and soft shadow
+        // (abrir-dia/assets/anim.js:311, 403): 0 0 0 1.5px rgba(128, 128, 128, 0.9), 0 10px 28px rgba(0, 0, 0, 0.14).
+        assertEquals(Timing(38, 0, LinearEasing), GestureBack.edgeIn)
+        assertEquals(1f, GestureBack.edgeIn.at(38, 0f, 1f), 1e-6f)
+        assertEquals(Color(0xFF808080), GestureBack.EDGE_GREY)
+        assertEquals(0.9f, GestureBack.EDGE_ALPHA)
+        assertEquals(Color.Black, GestureBack.SHADOW_COLOR)
+        assertEquals(0.14f, GestureBack.SHADOW_ALPHA)
+        assertEquals(10f, GestureBack.SHADOW_OFFSET_DP)
+        assertEquals(28f, GestureBack.SHADOW_BLUR_DP)
     }
 
     @Test
