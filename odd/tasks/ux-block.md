@@ -597,3 +597,16 @@ brackets. She can change any of them later.
   | D | T8 | `D:/Project/calendario-sorpresas-ux-sounds` | `feat/ux-sounds` | `scratchpad/ux-d-brief.md` | the new `sound/*`, five res/raw OGGs, NoticeSettings, NoticeSoundAction, AccountAction, AccountText, Roulette, RouletteMotion, MediaViews, Ritual, RitualMotion, MainActivity, and their tests |
 
   - **New task T4b:** wire the picker into «Tu cuenta» («Tu cumpleaños» row, plus the anniversary rows using B's settings functions). It runs on the merged result, with T6.
+- **L5** (2026-12-12) Writer D's T8 is done, on `feat/ux-sounds`.
+  - **The commits:**
+    - d0a5290 `feat(sound): add the app's sound engine behind its switch and gate`. S6 U4.1–U4.3; S7 77 A and 81 A. One SoundPool (4 streams, sonification) with all five loaded at start and an unloaded sound skipped; the gate `soundPlays`; the app-wide `MediaPlaying` set by `MediaViews`' players; `appSounds` on by default; `AppSoundsRow`.
+    - 42ddbed `feat(sound): play the roulette's tick and result and the ritual's tear`. U4.4 events 1, 2 and 4, plus U4.5 and U4.6.
+    - 28c2422 `feat(account): show the app sounds switch in this phone's notices`, by the parent, inline. `NoticesPage` (`account/AccountPages.kt`) was outside D's surfaces. The row sits under the midnight choices and above the footnote «Solo cambia en este celular: tu pareja elige en el suyo.», which covers both. compileDebugKotlin OK.
+  - **Tests:** RED with 49 unresolved references. GREEN: `SoundGateTest` 9, `MediaPlayingTest` 5, `NoticeSettingsTest` 5, `TickSoundTest` 4, `RouletteMotionTest` 20, `HapticsTest` 6. Full run: 659 tests, 0 failures, `assembleDebug` OK.
+  - **The OGGs' sha256 match:** fc2d63f8, e082001b, 86d7c653, 76515e70, c3f00c4d.
+  - **Departures:**
+    1. The sound ticks always use the haptic's below-34 rule of 50 ms (`SegmentTicker(sdk = O)`). On API 34 and up the haptic never skips a crossing; it turns into a "frequent tick" instead.
+    2. The ritual has no haptic, so the tear plays at the lift's end, and a touch that already ended the ritual stops it.
+    3. "Peg index" is read as the boundary crossed (`crossedPeg`).
+    4. The reveal and the pairing are loaded but don't play anywhere yet. They are T9.
+  - **Risk:** item 6 (audio timing; the phone checks). No unit verifier: it joins the UX block's feature-end verifier.
