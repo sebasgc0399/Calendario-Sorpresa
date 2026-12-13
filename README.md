@@ -95,9 +95,11 @@ calendar per builder per month), so the app finds it and plans no second
 December.
 
 - `calendars/2026-12-<test builder's uid>`: the test builder builds it for the test
-  recipient. Days 1 to 24 hold a test surprise; days 25 to 29 are empty, for the
-  builder to fill. Days 1 and 24 hold a test photo (a small PNG in Storage)
-  instead of a written message. Days 13 to 16 hold files from
+  recipient. Days 1 to 24 hold a test surprise, except the days that had already
+  opened when the seed first ran: the rules refuse a surprise on a past day, so
+  those stay empty for good. Days 25 to 29 are empty, for the builder to fill.
+  Day 24 holds a test photo (a small PNG in Storage) instead of a written
+  message. Days 13 to 16 hold files from
   `scripts/fixtures`, to try the album and the players on a phone: 3 photos, an
   audio, a video, and 15 photos (the most a surprise holds). Day 22 holds a voucher lasting until the end of
   2027 and day 23 a challenge due by December 30. Days 30 and 31 hold two more
@@ -227,9 +229,10 @@ December.
   for the test days left empty, a debtor can neither fill nor open a day, and
   the seed settles their debts.
 
-A last section checks Storage on the test photos: the recipient downloads the
-photo of day 1, but cannot download the photo of day 24 nor get a download link
-to it before its date, and the builder downloads it. The builder cannot delete
+A last section checks Storage: the recipient downloads the first file of an
+unlocked day (SKIP while no unlocked day holds one), but cannot download the
+photo of day 24 nor get a download link to it before its date, and the builder
+downloads it. The builder cannot delete
 that photo (its surprise lists it), but adds a spare photo to the day and
 deletes it. After December 24 no test photo is locked, and that part prints SKIP.
 Then the proof of the test challenge (day 23, due by December 30), as the

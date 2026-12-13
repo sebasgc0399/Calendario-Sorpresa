@@ -202,13 +202,19 @@ const ENYE_TEXT = 'ñ'.repeat(1000)
 await expectRead('without signing in, the calendar is denied', calendarPath, 'denied')
 await expectRead('without signing in, the test couple is denied', couplePath, 'denied')
 
+// The days that hold a surprise, as the builder lists them. The day's number
+// does not say it: a test calendar first seeded mid-month keeps the days that
+// had already opened empty for good (the rules refuse a surprise on a past day).
+await signInAs(auth, 'TEST_BUILDER')
+const surpriseIds = new Set((await getDocs(collection(db, calendarPath, 'surprises'))).docs.map((found) => found.id))
+
 // As the test recipient: the lock, the seen mark, the reactions, their couple.
 await signInAs(auth, 'TEST_RECIPIENT')
 const days = await getDocs(collection(db, calendarPath, 'days'))
 const now = Date.now()
 // Only the days that hold a surprise prove the lock: reading a missing surprise
 // is denied to the recipient for another reason (it has no unlockAt).
-const withSurprise = days.docs.filter((day) => day.data().number <= TEST_LAST_SURPRISE_DAY)
+const withSurprise = days.docs.filter((day) => day.data().number <= TEST_LAST_SURPRISE_DAY && surpriseIds.has(day.id))
 const openDays = withSurprise.filter((day) => day.data().unlockAt.toMillis() <= now)
 const openDay = openDays[0]
 const lockedDay = withSurprise.find((day) => day.data().unlockAt.toMillis() > now)
@@ -218,6 +224,8 @@ results.push({ label: `the recipient reads the grid (${days.size} days)`, ok: da
 
 if (openDay) {
   await expectRead(`the recipient opens day ${openDay.data().number}, already unlocked`, `${calendarPath}/surprises/${openDay.id}`, 'allowed')
+} else {
+  skipped.push('the recipient opens a day and marks it seen: no day with a surprise has opened yet')
 }
 if (lockedDay) {
   const number = lockedDay.data().number
@@ -1066,9 +1074,9 @@ try {
   await deleteScratchCalendars()
 }
 
-// Storage: a day's files follow the same lock (storage.rules). The seed puts a
-// test photo behind TEST_PHOTO_DAYS; this section reads them, and the builder
-// adds and deletes one spare file.
+// Storage: a day's files follow the same lock (storage.rules). This section
+// reads a file of an unlocked day and the test photo behind TEST_PHOTO_DAYS,
+// and the builder adds and deletes one spare file.
 async function expectDownload(label, download, expected) {
   try {
     await download()
@@ -1079,17 +1087,28 @@ async function expectDownload(label, download, expected) {
   }
 }
 
-// As the test recipient: the open photo, and the locked one with both ways the app reads a file.
+// As the test recipient: the first file of an unlocked day, whatever its type,
+// and the locked test photo with both ways the app reads a file.
 await signInAs(auth, 'TEST_RECIPIENT')
+let openFile
+for (const day of openDays) {
+  const surprise = (await getDoc(doc(db, calendarPath, 'surprises', day.id))).data()
+  const path = surprise?.photos?.[0] ?? surprise?.media?.path
+  if (path) {
+    openFile = { number: day.data().number, ref: storageRef(storage, path) }
+    break
+  }
+}
 const photoDays = []
 for (const number of TEST_PHOTO_DAYS) {
   const day = await getDoc(doc(db, calendarPath, 'days', String(number).padStart(2, '0')))
   photoDays.push({ number, photo: storageRef(storage, testPhotoPath(TEST_CALENDAR_ID, number)), locked: day.data().unlockAt.toMillis() > Date.now() })
 }
-const openPhoto = photoDays.find((day) => !day.locked)
 const lockedPhoto = photoDays.find((day) => day.locked)
-if (openPhoto) {
-  await expectDownload(`the recipient downloads the photo of day ${openPhoto.number}, already unlocked`, () => getBytes(openPhoto.photo), 'allowed')
+if (openFile) {
+  await expectDownload(`the recipient downloads the file of day ${openFile.number}, already unlocked`, () => getBytes(openFile.ref), 'allowed')
+} else {
+  skipped.push('the Storage lock after a date: no unlocked day holds a file yet')
 }
 if (lockedPhoto) {
   const number = lockedPhoto.number
