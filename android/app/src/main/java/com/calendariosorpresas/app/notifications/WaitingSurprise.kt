@@ -192,10 +192,19 @@ private class LoadIdentity(private val loaded: LoadedCalendar) {
 /**
  * The surprise whose sheet is up: the one [found], not [dismissed], once the
  * daily ritual has [ritualEnded] (decision 1, variant A), while no day
- * [dayCovers] the page (the sheet draws over the page's window, a day included).
+ * [dayCovers] the page (the sheet draws over the page's window, a day included)
+ * and while its day is not among the [openedDayIds] the page has read (null:
+ * not read yet). A search that went out before a grid open can end after the
+ * back; the back reads the opened days again, so the day just read raises no sheet.
  */
-internal fun waitingSheetDue(found: WaitingSurprise?, dismissed: Boolean, ritualEnded: Boolean, dayCovers: Boolean): WaitingSurprise? =
-    found?.takeIf { !dismissed && ritualEnded && !dayCovers }
+internal fun waitingSheetDue(
+    found: WaitingSurprise?,
+    dismissed: Boolean,
+    ritualEnded: Boolean,
+    dayCovers: Boolean,
+    openedDayIds: Set<String>?,
+): WaitingSurprise? =
+    found?.takeIf { !dismissed && ritualEnded && !dayCovers && it.day.id !in openedDayIds.orEmpty() }
 
 /** The sheet's motion (sorpresa SPEC §1 and "Dismissing", the celebration's D1-D3): Material 3's own springs and thresholds. */
 private object SheetMotion {

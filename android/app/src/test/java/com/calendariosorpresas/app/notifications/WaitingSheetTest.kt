@@ -24,15 +24,28 @@ class WaitingSheetTest {
 
     @Test
     fun `the sheet is up once found, after the ritual, while no day covers the page and until it is put away`() {
-        assertEquals(waiting, waitingSheetDue(waiting, dismissed = false, ritualEnded = true, dayCovers = false))
+        val none = emptySet<String>()
+        assertEquals(waiting, waitingSheetDue(waiting, dismissed = false, ritualEnded = true, dayCovers = false, openedDayIds = none))
+        // The opened days not read yet, or other days opened: the sheet still comes.
+        assertEquals(waiting, waitingSheetDue(waiting, dismissed = false, ritualEnded = true, dayCovers = false, openedDayIds = null))
+        assertEquals(
+            waiting,
+            waitingSheetDue(waiting, dismissed = false, ritualEnded = true, dayCovers = false, openedDayIds = setOf(dayId(8))),
+        )
         // Nothing found yet, or nothing waiting.
-        assertNull(waitingSheetDue(null, dismissed = false, ritualEnded = true, dayCovers = false))
+        assertNull(waitingSheetDue(null, dismissed = false, ritualEnded = true, dayCovers = false, openedDayIds = none))
         // «Más tarde», the scrim, back, a drag, or the day opened from it.
-        assertNull(waitingSheetDue(waiting, dismissed = true, ritualEnded = true, dayCovers = false))
+        assertNull(waitingSheetDue(waiting, dismissed = true, ritualEnded = true, dayCovers = false, openedDayIds = none))
         // Decision 1, variant A: it waits for the daily ritual, even when the search ends first.
-        assertNull(waitingSheetDue(waiting, dismissed = false, ritualEnded = false, dayCovers = false))
+        assertNull(waitingSheetDue(waiting, dismissed = false, ritualEnded = false, dayCovers = false, openedDayIds = none))
         // A day over the page (a restored one, or opening and leaving): the sheet would draw over it.
-        assertNull(waitingSheetDue(waiting, dismissed = false, ritualEnded = true, dayCovers = true))
+        assertNull(waitingSheetDue(waiting, dismissed = false, ritualEnded = true, dayCovers = true, openedDayIds = none))
+    }
+
+    @Test
+    fun `a found day already opened, as the back reads them again, raises no sheet`() {
+        // A search that went out before a grid open and ends after the back: the day was just read.
+        assertNull(waitingSheetDue(waiting, dismissed = false, ritualEnded = true, dayCovers = false, openedDayIds = setOf(dayId(9))))
     }
 
     @Test

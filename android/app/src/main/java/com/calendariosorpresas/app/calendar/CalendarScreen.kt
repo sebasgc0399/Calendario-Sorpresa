@@ -531,7 +531,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // Its sheet, in this window: once the ritual is over (decision 1, variant A; `ended` is
     // true from the first frame when the ritual does not play) and while no day covers the page.
     val dayCovers = openDay != null || dayHost.coversPage
-    val sheetShows = waiting?.let { waitingSheetDue(it.found, it.dismissed, ritual.ended, dayCovers) }
+    val sheetShows = waiting?.let { waitingSheetDue(it.found, it.dismissed, ritual.ended, dayCovers, openedDayIds) }
     // While the album, the open day (from its open's first frame until the back has landed:
     // DayDestination), the waiting sheet (from the moment it is due until it has gone) or
     // another window over the page covers it, the new pencil marks hold and stay new
