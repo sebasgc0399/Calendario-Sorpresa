@@ -7,7 +7,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +70,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
@@ -82,6 +88,7 @@ import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.account.AlmanacButton
 import com.calendariosorpresas.app.calendar.CalendarDay
 import com.calendariosorpresas.app.calendar.LoadedCalendar
+import com.calendariosorpresas.app.calendar.cellPressEnd
 import com.calendariosorpresas.app.surprises.Surprise
 import com.calendariosorpresas.app.surprises.SurpriseResult
 import com.calendariosorpresas.app.surprises.SurpriseType
@@ -280,7 +287,7 @@ internal fun sheetCrossing(fromDp: Float, toDp: Float): SheetCrossing? {
 
 /** What a back does to the sheet. */
 internal enum class SheetBack {
-    /** Before it rises (E0): the back is not the sheet's. */
+    /** Before it rises (E0), or once handed off to its day: the back is not the sheet's. */
     PASS,
 
     /** Risen: it sends the sheet away, as «Más tarde» does. */
@@ -290,8 +297,13 @@ internal enum class SheetBack {
     HOLD,
 }
 
-/** What a back does to a sheet that has [risen], or is [leaving]. */
-internal fun sheetBack(risen: Boolean, leaving: Boolean): SheetBack = when {
+/**
+ * What a back does to a sheet that has [risen], or is [leaving], or was
+ * [handedOff] to its day by «Abrir la sorpresa»: then the day covers it (H3),
+ * and the back is the day's.
+ */
+internal fun sheetBack(risen: Boolean, leaving: Boolean, handedOff: Boolean): SheetBack = when {
+    handedOff -> SheetBack.PASS
     leaving -> SheetBack.HOLD
     risen -> SheetBack.LEAVE
     else -> SheetBack.PASS
@@ -349,8 +361,9 @@ private class SheetMover(private val scope: CoroutineScope, private val haptics:
     /** Whether the circle closed with its `CONFIRM`: once. */
     private var closed = false
 
-    /** Whether «Abrir la sorpresa» took the sheet ([commit]): the entry stops where it is. */
-    private var committed = false
+    /** Whether «Abrir la sorpresa» handed the sheet to its day ([handOff]): it stays as it is, under the day. */
+    var handedOff by mutableStateOf(false)
+        private set
 
     /** Whether it started to rise: until then (E0) the page alone takes touches. */
     var risen by mutableStateOf(false)
@@ -388,7 +401,7 @@ private class SheetMover(private val scope: CoroutineScope, private val haptics:
             launch { place.animateTo(0f, SheetMotion.show) }
             if (entry == AvisoEntry.AT_REST) return@coroutineScope
             scaledDelay(AvisoEntryTimes.PEEL_WAIT_MS)
-            if (leaving || committed) return@coroutineScope
+            if (leaving || handedOff) return@coroutineScope
             if (entry == AvisoEntry.PEEL) onSeen()
             launch { fold.animateTo(1f, AvisoEntryTimes.peel.spring()) }
             if (entry == AvisoEntry.PEEL_AND_CIRCLE) {
@@ -403,30 +416,34 @@ private class SheetMover(private val scope: CoroutineScope, private val haptics:
 
     /** E3's close: the special day's `CONFIRM`, once, and the sheet seen ([circleConfirms]). */
     private fun close(entry: AvisoEntry, onSeen: () -> Unit) {
-        if (closed || !circleConfirms(entry, circle.value, tapped = committed, leaving = leaving)) return
+        if (closed || !circleConfirms(entry, circle.value, tapped = handedOff, leaving = leaving)) return
         closed = true
         onSeen()
         haptics.perform(Haptic.CONFIRM)
     }
 
     /**
-     * «Abrir la sorpresa» during the entry: the finger is never blocked. The
-     * corner and the circle snap to their rest, with no circle haptic (the
-     * touch has its own), and the sheet counts as seen ([onSeen]).
+     * «Abrir la sorpresa» (H2's commit), once, unless the sheet is already
+     * leaving: the sheet does not travel, the day covers it. During the entry
+     * the finger is never blocked: the corner and the circle snap to their
+     * rest, with no circle haptic (the touch has its own), and the sheet
+     * counts as seen ([onSeen]). True when it hands off now.
      */
-    fun commit(onSeen: () -> Unit) {
-        if (committed) return
-        committed = true
+    fun handOff(onSeen: () -> Unit): Boolean {
+        if (handedOff || leaving) return false
+        handedOff = true
+        dragged = null
         scope.launch {
             fold.snapTo(1f)
             circle.snapTo(1f)
         }
         onSeen()
+        return true
     }
 
     /** Down and away (X2, or D3 from a drag's [velocity] in travels a second), then [then] runs, even if the sheet leaves the page meanwhile. */
     fun leave(spec: AnimationSpec<Float> = SheetMotion.hide, velocity: Float = 0f, then: () -> Unit) {
-        if (leaving) return
+        if (leaving || handedOff) return
         leaving = true
         dragged = null
         scope.launch {
@@ -443,7 +460,7 @@ private class SheetMover(private val scope: CoroutineScope, private val haptics:
 
     /** Moves the sheet [dy] px with the finger (down positive), never above its rest (D1); returns what it took. */
     fun drag(dy: Float): Float {
-        if (dy == 0f || !risen || leaving || travel <= 0f) return 0f
+        if (dy == 0f || !risen || leaving || handedOff || travel <= 0f) return 0f
         val from = (dragged ?: place.value) * travel
         val to = (from + dy).coerceAtLeast(0f)
         val now = to / travel
@@ -465,7 +482,7 @@ private class SheetMover(private val scope: CoroutineScope, private val haptics:
     fun release(velocity: Float, onClosed: () -> Unit) {
         val at = dragged ?: place.value
         dragged = null
-        if (!risen || leaving || travel <= 0f) return
+        if (!risen || leaving || handedOff || travel <= 0f) return
         val perTravel = velocity / travel
         if (dragCloses(at * travel / pxPerDp, velocity / pxPerDp)) {
             leave(SheetMotion.settle, perTravel, onClosed)
@@ -510,11 +527,15 @@ private class SheetDrag(private val mover: SheetMover, private val onClosed: () 
  * scrim, the torn sheet with the day's pad at rest, «Abrir la sorpresa» and
  * «Más tarde». Compose it while it is due ([waitingSheetDue]): the page shows
  * alone for 350 ms, then the sheet rises. «Más tarde», a tap on the scrim,
- * back, or a drag down send it away, then [onLater] runs; «Abrir la sorpresa»
- * sends it away, then [onOpen] opens the day (it writes no seen mark). The
- * page under it holds its pencil marks and hides from TalkBack (the caller's).
- * A [special] day's number is in the accent. It is option (b) of the
- * partner's question 42: it announces the surprise and opens it on request.
+ * back, or a drag down send it away, then [onLater] runs. «Abrir la sorpresa»
+ * presses to 0.96 from the touch-down and, at a lift inside, hands the sheet
+ * off: [onOpen] opens the day (it writes no seen mark), which covers the sheet
+ * where it stands while the pad's number and glyph ([numberModifier],
+ * [glyphModifier]: the caller's shared bounds) fly into the day's header
+ * (sorpresa §2); the caller keeps the sheet composed until the day covers it.
+ * The page under it holds its pencil marks and hides from TalkBack (the
+ * caller's). A [special] day's number is in the accent. It is option (b) of
+ * the partner's question 42: it announces the surprise and opens it on request.
  *
  * Its entry (sorpresa §1, §3), chosen once: the first sheet of the day peels
  * the pad's corner, and on a [special] day draws the pencil circle with its
@@ -532,6 +553,8 @@ fun WaitingSurpriseSheet(
     onLater: () -> Unit,
     onOpen: (CalendarDay) -> Unit,
     modifier: Modifier = Modifier,
+    numberModifier: Modifier = Modifier,
+    glyphModifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -545,10 +568,19 @@ fun WaitingSurpriseSheet(
     val entry = remember { avisoEntry(special, avisoSeen) }
     SideEffect { mover.pxPerDp = density.density }
     LaunchedEffect(mover) { mover.rise(entry) { seen() } }
-    // While it leaves, the sheet keeps the back: a quick second back stays in the app, and
-    // after «Abrir la sorpresa» the day still opens.
-    BackHandler(enabled = sheetBack(mover.risen, mover.leaving) != SheetBack.PASS) {
-        if (sheetBack(mover.risen, mover.leaving) == SheetBack.LEAVE) mover.leave(then = later)
+    // While it leaves, the sheet keeps the back: a quick second back stays in the app. Handed
+    // off, the back is the day's (its gesture included).
+    BackHandler(enabled = sheetBack(mover.risen, mover.leaving, mover.handedOff) != SheetBack.PASS) {
+        if (sheetBack(mover.risen, mover.leaving, mover.handedOff) == SheetBack.LEAVE) mover.leave(then = later)
+    }
+    // «Abrir la sorpresa»'s press, read from the touch-down as a cell's (H1, H2): its scale and haptics.
+    val press = remember { MutableInteractionSource() }
+    val pressScale = remember { Animatable(1f) }
+    LaunchedEffect(press) {
+        press.interactions.collect { interaction ->
+            sheetPressHaptic(interaction)?.let(haptics::perform)
+            sheetPress(interaction)?.let { step -> launch { pressScale.animateTo(step.scale, step.spec()) } }
+        }
     }
 
     val colors = MaterialTheme.colorScheme
@@ -604,6 +636,8 @@ fun WaitingSurpriseSheet(
                     fold = { mover.fold.value },
                     circle = { mover.circle.value },
                     modifier = Modifier.padding(top = 28.dp),
+                    numberModifier = numberModifier,
+                    glyphModifier = glyphModifier,
                 )
                 Text(
                     text = SHEET_TITLE,
@@ -626,11 +660,31 @@ fun WaitingSurpriseSheet(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 24.dp)) {
                 AlmanacButton(
                     text = "Abrir la sorpresa",
-                    onClick = {
-                        mover.commit { seen() }
-                        mover.leave { onOpen(waiting.day) }
-                    },
-                    modifier = Modifier.heightIn(min = 54.dp),
+                    // H2's commit, at a lift inside (or TalkBack's and a keyboard's click): the day opens
+                    // straight from the sheet, which stays where it is.
+                    onClick = { if (mover.handOff { seen() }) onOpen(waiting.day) },
+                    modifier = Modifier
+                        .heightIn(min = 54.dp)
+                        .graphicsLayer {
+                            scaleX = pressScale.value
+                            scaleY = pressScale.value
+                        }
+                        // Seen before the sheet's scroll and the click (the Initial pass): pressed from the
+                        // touch-down, released at a lift inside, cancelled once the finger leaves or the sheet
+                        // scrolls. A down a parent already took presses nothing.
+                        .pointerInput(press) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Initial)
+                                val pressing = PressInteraction.Press(down.position)
+                                press.tryEmit(pressing)
+                                var lifted = false
+                                try {
+                                    lifted = waitForUpOrCancellation(PointerEventPass.Initial) != null
+                                } finally {
+                                    press.tryEmit(cellPressEnd(pressing, lifted))
+                                }
+                            }
+                        },
                 )
                 TextButton(
                     onClick = { mover.leave(then = later) },
@@ -699,8 +753,10 @@ private class PadPlaces {
  * top sheet with the weekday in capitals and the 72 dp number, its corner
  * folded to [fold] (E2, [peel]) over the glyph, the flap's shadow under it;
  * on a [special] day the pencil circle round the number, drawn to [circle]
- * (E3). Drawing only, hidden from TalkBack: the sentence says the day. Its
- * words keep their size at any font scale, as the pad does.
+ * (E3). The number and the glyph take [numberModifier] and [glyphModifier]
+ * (the hand-off's flight, H4); the circle stays on the pad. Drawing only,
+ * hidden from TalkBack: the sentence says the day. Its words keep their size
+ * at any font scale, as the pad does.
  */
 @Composable
 private fun WaitingPad(
@@ -710,6 +766,8 @@ private fun WaitingPad(
     fold: () -> Float,
     circle: () -> Float,
     modifier: Modifier = Modifier,
+    numberModifier: Modifier = Modifier,
+    glyphModifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
@@ -743,6 +801,7 @@ private fun WaitingPad(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 12.dp, bottom = 10.dp)
+                        .then(glyphModifier)
                         .size(26.dp),
                 )
             }
@@ -789,7 +848,9 @@ private fun WaitingPad(
                         style = MaterialTheme.typography.displayLarge.copy(fontSize = 72.dp.toSp(), lineHeight = 72.dp.toSp()),
                         color = if (special) colors.tertiary else colors.primary,
                         maxLines = 1,
-                        modifier = Modifier.onPlaced { places.number = it },
+                        modifier = Modifier
+                            .onPlaced { places.number = it }
+                            .then(numberModifier),
                     )
                 }
             }

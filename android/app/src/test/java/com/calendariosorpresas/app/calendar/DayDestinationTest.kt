@@ -1,9 +1,12 @@
 package com.calendariosorpresas.app.calendar
 
+import androidx.compose.ui.MotionDurationScale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -148,6 +151,64 @@ class DayDestinationTest {
         reopen.join()
         assertEquals(listOf(day, day), landed)
         assertEquals(day, mover.currentState)
+    }
+
+    /** The screen's animator scale at a hundredth: H6's 462 ms wait takes about 5. */
+    private val quick = object : MotionDurationScale {
+        override val scaleFactor = 0.01f
+    }
+
+    @Test
+    fun `the sheet's day lands at R + 462 while its move still runs, and only once`() = runBlocking(quick) {
+        val mover = HeldMover()
+        val landed = mutableListOf<DayStage.Day>()
+        val day = DayStage.Day(tenth, DaySource.SHEET)
+        val open = launch(start = CoroutineStart.UNDISPATCHED) { driveStage(mover, day, animate = true) { landed += it } }
+        assertEquals(emptyList<DayStage.Day>(), landed)
+        // H6: the flight's 0.1 % point, before H5's content has finished rising (R + 500).
+        withTimeout(2_000) { while (landed.isEmpty()) delay(1) }
+        assertEquals(DayStage.Main, mover.currentState)
+        mover.finish()
+        open.join()
+        assertEquals(listOf(day), landed)
+        assertEquals(listOf("animate"), mover.moves)
+    }
+
+    @Test
+    fun `a back during the hand-off overtakes it, so the sheet's day never lands`() = runBlocking(quick) {
+        val mover = HeldMover()
+        val landed = mutableListOf<DayStage.Day>()
+        val open = launch(start = CoroutineStart.UNDISPATCHED) {
+            driveStage(mover, DayStage.Day(tenth, DaySource.SHEET), animate = true) { landed += it }
+        }
+        open.cancel()
+        open.join()
+        // Well past the landing's scaled 5 ms.
+        delay(50)
+        assertEquals(emptyList<DayStage.Day>(), landed)
+    }
+
+    @Test
+    fun `with «Quitar animaciones» the sheet's day snaps in and lands at once`() = runBlocking {
+        val mover = HeldMover()
+        val landed = mutableListOf<DayStage.Day>()
+        val day = DayStage.Day(tenth, DaySource.SHEET)
+        driveStage(mover, day, animate = false) { landed += it }
+        assertEquals(listOf(day), landed)
+        assertEquals(listOf("snap"), mover.moves)
+    }
+
+    @Test
+    fun `a day opened from the grid still lands only once its move has run, at any animator scale`() = runBlocking(quick) {
+        val mover = HeldMover()
+        val landed = mutableListOf<DayStage.Day>()
+        val day = DayStage.Day(tenth, DaySource.GRID)
+        val open = launch(start = CoroutineStart.UNDISPATCHED) { driveStage(mover, day, animate = true) { landed += it } }
+        delay(50)
+        assertEquals(emptyList<DayStage.Day>(), landed)
+        mover.finish()
+        open.join()
+        assertEquals(listOf(day), landed)
     }
 
     @Test

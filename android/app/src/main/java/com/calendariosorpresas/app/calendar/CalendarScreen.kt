@@ -532,6 +532,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // true from the first frame when the ritual does not play) and while no day covers the page.
     val dayCovers = openDay != null || dayHost.coversPage
     val sheetShows = waiting?.let { waitingSheetDue(it.found, it.dismissed, ritual.ended, dayCovers, openedDayIds) }
+    // The sheet «Abrir la sorpresa» handed to its day: drawn on under the day until the page is gone.
+    var handedOff by remember(user.uid) { mutableStateOf<WaitingSurprise?>(null) }
     // While the album, the open day (from its open's first frame until the back has landed:
     // DayDestination), the waiting sheet (from the moment it is due until it has gone) or
     // another window over the page covers it, the new pencil marks hold and stay new
@@ -767,6 +769,8 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 knownType = knownType,
                 numberModifier = flights.flies(DayFlightKey.number(key.calendarId, day.date), fades = outlined),
                 glyphModifier = flights.flies(DayFlightKey.glyph(key.calendarId, day.date)),
+                // From the sheet, the content rises once the day covers it (sorpresa H5).
+                contentModifier = flights.rises(),
             )
         }
     }
@@ -790,25 +794,31 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             modifier = modifier.fillMaxSize(),
             // While the sheet is up, its day's cell holds no flight keys (sorpresa SPEC.md:179-182).
             sheetDay = opening?.let { o -> sheetShows?.let { OpenDayKey(o.calendar.id, it.day.id, isBuilder = false) } },
-            sheet = {
-                // «¡Tienes una sorpresa!» in this window, over the page (sheetShows).
-                if (opening != null && sheetShows != null) {
+            sheet = { flights, handingOff ->
+                // «¡Tienes una sorpresa!» in this window, over the page (sheetShows). Handed off, it
+                // stays as it is under the day that covers it until the page is gone (sorpresa H3).
+                val shown = sheetShows ?: handedOff.takeIf { handingOff }
+                if (opening != null && shown != null) {
                     val calendarId = opening.calendar.id
-                    val date = sheetShows.day.date
+                    val date = shown.day.date
                     WaitingSurpriseSheet(
-                        waiting = sheetShows,
+                        waiting = shown,
                         calendarTitle = opening.calendar.title,
                         special = specialDayOn(date) != null,
                         // The short variant (sorpresa §3): this device has seen the sheet's entry that day.
                         avisoSeen = openedDays.isAvisoSeen(user.uid, calendarId, date),
                         onAvisoSeen = { openedDays.markAvisoSeen(user.uid, calendarId, date) },
-                        onLater = { waiting.dismissed = true },
+                        onLater = { waiting?.dismissed = true },
                         onOpen = { day ->
-                            waiting.dismissed = true
+                            handedOff = shown
+                            waiting?.dismissed = true
                             roleAfterCover = Role.RECIPIENT
                             openSource = DaySource.SHEET
-                            openDayKey = encodeOpenDay(OpenDayKey(opening.calendar.id, day.id, isBuilder = false))
+                            openDayKey = encodeOpenDay(OpenDayKey(calendarId, day.id, isBuilder = false))
                         },
+                        // H4: the pad's number and glyph fly into the day's header.
+                        numberModifier = flights.pad(DayFlightKey.number(calendarId, date)),
+                        glyphModifier = flights.pad(DayFlightKey.glyph(calendarId, date)),
                     )
                 }
             },

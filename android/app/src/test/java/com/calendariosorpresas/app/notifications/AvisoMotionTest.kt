@@ -1,15 +1,25 @@
 package com.calendariosorpresas.app.notifications
 
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import com.calendariosorpresas.app.calendar.PressStep
+import com.calendariosorpresas.app.calendar.cellPressEnd
+import com.calendariosorpresas.app.ui.almanac.Haptic
 import com.calendariosorpresas.app.ui.almanac.PencilEasing
+import com.calendariosorpresas.app.ui.almanac.SheetHandOff
 import com.calendariosorpresas.app.ui.almanac.scaledMillis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The waiting sheet's entry (sorpresa SPEC §1 and §3): the corner's peel, the special day's circle, and the short variant. */
+/**
+ * The waiting sheet's own motion (sorpresa SPEC §1 to §3): the corner's peel,
+ * the special day's circle, the short variant, and the press on «Abrir la
+ * sorpresa» that starts the hand-off.
+ */
 class AvisoMotionTest {
 
     private fun assertPoints(expected: List<Offset>, actual: List<Offset>) {
@@ -94,5 +104,29 @@ class AvisoMotionTest {
         val ink = Color(0xFF2B1A1D)
         assertEquals(ink.copy(alpha = 0.28f), flapShadow(isDark = false, ink = ink))
         assertEquals(Color.Black.copy(alpha = 0.28f), flapShadow(isDark = true, ink = Color(0xFFF2F0EC)))
+    }
+
+    private val press = PressInteraction.Press(Offset.Zero)
+
+    @Test
+    fun `«Abrir la sorpresa» presses to 0_96 from the touch-down and springs back on the lift or a cancel`() {
+        // H1: STD over 100 ms, held while the finger stays.
+        assertEquals(PressStep(SheetHandOff.PRESS_SCALE, press = SheetHandOff.press), sheetPress(press))
+        // H2: the lift inside, the commit point; a cancel springs back the same way and commits nothing.
+        assertEquals(PressStep(1f, settle = SheetHandOff.pressRelease), sheetPress(PressInteraction.Release(press)))
+        assertEquals(PressStep(1f, settle = SheetHandOff.pressRelease), sheetPress(PressInteraction.Cancel(press)))
+    }
+
+    @Test
+    fun `the press gives VIRTUAL_KEY at the touch-down and VIRTUAL_KEY_RELEASE at a lift inside, and a lift outside nothing`() {
+        assertEquals(Haptic.PRESS, sheetPressHaptic(press))
+        // H2, the commit point: the button's click comes with this lift.
+        val lifted = cellPressEnd(press, lifted = true)
+        assertTrue(lifted is PressInteraction.Release)
+        assertEquals(Haptic.RELEASE, sheetPressHaptic(lifted))
+        // The finger slid off the button, or the sheet scrolled: a cancel, with no haptic and no click.
+        val outside = cellPressEnd(press, lifted = false)
+        assertTrue(outside is PressInteraction.Cancel)
+        assertNull(sheetPressHaptic(outside))
     }
 }

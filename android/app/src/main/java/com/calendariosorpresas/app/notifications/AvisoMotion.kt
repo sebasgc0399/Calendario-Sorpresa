@@ -1,16 +1,23 @@
 package com.calendariosorpresas.app.notifications
 
+import androidx.compose.foundation.interaction.Interaction
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import com.calendariosorpresas.app.calendar.PressStep
+import com.calendariosorpresas.app.calendar.cellPressHaptic
+import com.calendariosorpresas.app.ui.almanac.Haptic
 import com.calendariosorpresas.app.ui.almanac.PencilEasing
+import com.calendariosorpresas.app.ui.almanac.SheetHandOff
 import com.calendariosorpresas.app.ui.almanac.SpringMotion
 import com.calendariosorpresas.app.ui.almanac.Timing
 
 /*
  * The waiting sheet's own motion (board Abrir-Aviso; Video Studio's
  * `storyboards/almanaque/sorpresa/SPEC.md`): the pad's corner peel (E2), the
- * special day's pencil circle (E3) and the short variant of a sheet already
- * seen that day (§3), as data and rules the sheet draws from. Every value
+ * special day's pencil circle (E3), the short variant of a sheet already
+ * seen that day (§3), and the press on «Abrir la sorpresa» that starts the
+ * hand-off (§2, H1-H2), as data and rules the sheet draws from. Every value
  * names its row; the waits go through `scaledDelay`, so «Quitar animaciones»
  * shows the sheet at rest at once.
  */
@@ -101,3 +108,17 @@ internal fun avisoEntry(special: Boolean, seenThatDay: Boolean): AvisoEntry = wh
  */
 internal fun circleConfirms(entry: AvisoEntry, progress: Float, tapped: Boolean, leaving: Boolean): Boolean =
     entry == AvisoEntry.PEEL_AND_CIRCLE && progress >= AvisoEntryTimes.CIRCLE_CLOSE && !tapped && !leaving
+
+/**
+ * «Abrir la sorpresa» on each [interaction] of its press, read from the
+ * touch-down (sorpresa H1, H2): down to 0.96 on STD over 100 ms, held while
+ * the finger stays; back on the lift's spring, and on a cancel's the same.
+ */
+internal fun sheetPress(interaction: Interaction): PressStep? = when (interaction) {
+    is PressInteraction.Press -> PressStep(SheetHandOff.PRESS_SCALE, press = SheetHandOff.press)
+    is PressInteraction.Release, is PressInteraction.Cancel -> PressStep(1f, settle = SheetHandOff.pressRelease)
+    else -> null
+}
+
+/** The press's haptic (sorpresa, "Haptics"): `VIRTUAL_KEY` at the touch-down, `VIRTUAL_KEY_RELEASE` at a lift inside, as a cell that opens. */
+internal fun sheetPressHaptic(interaction: Interaction): Haptic? = cellPressHaptic(interaction, opens = true)

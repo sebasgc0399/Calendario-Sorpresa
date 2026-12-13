@@ -58,12 +58,18 @@ class WaitingSheetTest {
 
     @Test
     fun `back sends the risen sheet away, and while it leaves the sheet keeps the back and does nothing`() {
-        assertEquals(SheetBack.LEAVE, sheetBack(risen = true, leaving = false))
-        // During its exit a quick second back stays in the app, and «Abrir la sorpresa» still opens the day.
-        assertEquals(SheetBack.HOLD, sheetBack(risen = true, leaving = true))
-        assertEquals(SheetBack.HOLD, sheetBack(risen = false, leaving = true))
+        assertEquals(SheetBack.LEAVE, sheetBack(risen = true, leaving = false, handedOff = false))
+        // During its exit a quick second back stays in the app.
+        assertEquals(SheetBack.HOLD, sheetBack(risen = true, leaving = true, handedOff = false))
+        assertEquals(SheetBack.HOLD, sheetBack(risen = false, leaving = true, handedOff = false))
         // Before it rises (E0), the back is not the sheet's.
-        assertEquals(SheetBack.PASS, sheetBack(risen = false, leaving = false))
+        assertEquals(SheetBack.PASS, sheetBack(risen = false, leaving = false, handedOff = false))
+    }
+
+    @Test
+    fun `once «Abrir la sorpresa» hands the sheet off, the back is the day's`() {
+        // The day covers the sheet (H3): its back, or its gesture's, takes the day home.
+        assertEquals(SheetBack.PASS, sheetBack(risen = true, leaving = false, handedOff = true))
     }
 
     @Test

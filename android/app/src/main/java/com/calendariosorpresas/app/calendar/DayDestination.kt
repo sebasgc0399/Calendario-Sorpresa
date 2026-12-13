@@ -3,6 +3,7 @@ package com.calendariosorpresas.app.calendar
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ContentTransform
@@ -58,6 +59,7 @@ import com.calendariosorpresas.app.ui.almanac.SheetHandOff
 import com.calendariosorpresas.app.ui.almanac.SpringMotion
 import com.calendariosorpresas.app.ui.almanac.Timing
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
+import com.calendariosorpresas.app.ui.almanac.scaledDelay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -160,9 +162,22 @@ internal interface StageMover {
  * runs it in an effect keyed on [to], so a newer target cancels a move still
  * running: a back during the open's flight, or a reopen during the back's
  * tail. An overtaken move never lands (the album's overtaken leave, L31).
+ * The sheet's hand-off lands at its flight's 0.1 % point, R + 462 (sorpresa
+ * H6), while its content still rises; every other move, once it has run.
  */
 internal suspend fun driveStage(mover: StageMover, to: DayStage, animate: Boolean, landed: (DayStage.Day) -> Unit) {
-    when (dayMove(mover.currentState, mover.targetState, to, animate)) {
+    val move = dayMove(mover.currentState, mover.targetState, to, animate)
+    if (move == DayMove.ANIMATE && to is DayStage.Day && handsOff(to)) {
+        coroutineScope {
+            launch {
+                scaledDelay(SheetHandOff.LANDED_MS)
+                landed(to)
+            }
+            mover.animateTo(to)
+        }
+        return
+    }
+    when (move) {
         DayMove.STAY -> Unit
         DayMove.SNAP -> mover.snapTo(to)
         DayMove.ANIMATE -> mover.animateTo(to)
@@ -399,7 +414,8 @@ internal fun dayOnScreen(current: DayStage, target: DayStage): DayStage = if (cu
  * The numbers of a move to a stage: the arriving stage's [enter] (a fade, and
  * a rise of [riseDp] when not 0), the leaving stage's [exit] (a fade) and, on
  * a back gesture, its [recede] to [recedeScale], and the number's and glyph's
- * [path]; null: a cut, no recession, or no flight.
+ * [path]; null: a cut, no recession, or no flight. A move that [holdsPage]
+ * keeps the leaving page as it is, under the arriving day, until the move ends.
  */
 internal data class StageMotion(
     val enter: Timing?,
@@ -408,13 +424,27 @@ internal data class StageMotion(
     val path: DayPath?,
     val recede: Timing? = null,
     val recedeScale: Float = 1f,
+    val holdsPage: Boolean = false,
 )
+
+/** Whether [stage] is the day the waiting sheet hands off to (sorpresa §2): its content rises after the cover (H5). */
+internal fun handsOff(stage: DayStage): Boolean = stage is DayStage.Day && stage.source == DaySource.SHEET
+
+/**
+ * Whether the waiting sheet stays drawn on the page, under the day that
+ * covers it (sorpresa H3), while the host goes to [to]: only on the way to
+ * the sheet's day. A back gesture taking that day home ([gestureDay]), or any
+ * back, brings the page back without it.
+ */
+internal fun sheetHandingOff(to: DayStage, gestureDay: OpenDayKey?): Boolean = handsOff(backHeading(to, gestureDay))
 
 /**
  * How the host moves to [to]. An open (abrir-dia §1): Main fades out in 90 ms
  * (O4) and the day rises 24 dp and fades in from R + 100 (O5) while the
- * number flies 400 ms on the arc (O3); the sheet's day takes the sheet's path
- * (sorpresa H4). The back, by the arrow or a 3-button or keyboard back
+ * number flies 400 ms on the arc (O3). The sheet's day (sorpresa §2) covers
+ * Main, its scrim and the sheet in 200 ms on ACC, which stay as they are
+ * until the move ends (H3), while the number and the glyph fly on the
+ * sheet's spring (H4). The back, by the arrow or a 3-button or keyboard back
  * (abrir-dia §3), is a fade-through: the day fades out in 90 ms (A2), Main
  * fades in from 90 ms over 210 (A4), and the number goes home on the same arc
  * in 300 ms, decelerating (A3). The back [gesture] (§2), seeked by the finger:
@@ -423,12 +453,11 @@ internal data class StageMotion(
  * home on the landing's arc (B2).
  */
 internal fun stageMotion(to: DayStage, gesture: Boolean = false): StageMotion = when (to) {
-    is DayStage.Day -> StageMotion(
-        enter = GridOpen.dayEnter,
-        exit = GridOpen.mainExit,
-        riseDp = GridOpen.RISE_DP,
-        path = if (to.source == DaySource.SHEET) DayPath.SHEET else DayPath.OPEN,
-    )
+    is DayStage.Day -> if (handsOff(to)) {
+        StageMotion(enter = SheetHandOff.cover, exit = null, riseDp = 0f, path = DayPath.SHEET, holdsPage = true)
+    } else {
+        StageMotion(enter = GridOpen.dayEnter, exit = GridOpen.mainExit, riseDp = GridOpen.RISE_DP, path = DayPath.OPEN)
+    }
     DayStage.Main -> if (gesture) {
         StageMotion(
             enter = null,
@@ -456,7 +485,8 @@ internal fun landingConfirms(day: DayStage.Day, date: LocalDate, person: String,
  * number or a glyph (abrir-dia O3 and "A seen day"), flown on the arc of the
  * path the host takes ([stageMotion]); with «Quitar animaciones» nothing
  * flies. On the page, [cell] gives the keys only to the cell of [cellDay]
- * ([cellFlightDay]).
+ * ([cellFlightDay]), and [pad] to the waiting sheet's pad. On the day the
+ * sheet [handsOff] to, [rises] lifts its content after the cover.
  */
 @Stable
 internal class DayFlights(
@@ -465,6 +495,7 @@ internal class DayFlights(
     private val bounds: BoundsTransform,
     private val enabled: Boolean,
     val cellDay: OpenDayKey?,
+    private val handsOff: Boolean = false,
 ) {
     /**
      * [key]'s shared bounds, its content scaled to them. One glyph shows on the
@@ -492,6 +523,45 @@ internal class DayFlights(
     @Composable
     fun cell(day: OpenDayKey, key: DayFlightKey, fades: Boolean = false): Modifier =
         if (day == cellDay) flies(key, fades) else Modifier
+
+    /**
+     * The waiting sheet's pad number or glyph, [key]'s source in the hand-off
+     * (sorpresa H4): it flies on the sheet's spring above the header's, which
+     * stands from the start, and fades out over it on the tint's 250 ms, so a
+     * special day's number turns accent → primary and the glyph paper → primary.
+     */
+    @Composable
+    fun pad(key: DayFlightKey): Modifier {
+        if (!enabled) return Modifier
+        return with(shared) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key),
+                animatedVisibilityScope = visibility,
+                enter = fadeIn(snap()),
+                exit = fadeOut(SheetHandOff.tint.tween()),
+                boundsTransform = bounds,
+                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
+                zIndexInOverlay = 1f,
+            )
+        }
+    }
+
+    /**
+     * The content of the day the sheet hands off to (sorpresa H5): it fades in
+     * and rises 24 dp once the cover is opaque, R + 200 to R + 500, on STD;
+     * nothing on any other open.
+     */
+    @Composable
+    fun rises(): Modifier {
+        if (!enabled || !handsOff) return Modifier
+        val rise = with(LocalDensity.current) { SheetHandOff.RISE_DP.dp.roundToPx() }
+        return with(visibility) {
+            Modifier.animateEnterExit(
+                enter = fadeIn(SheetHandOff.content.tween()) + slideInVertically(SheetHandOff.content.tween()) { rise },
+                exit = ExitTransition.None,
+            )
+        }
+    }
 }
 
 /** The page's saved state while a day covers it, under this key. */
@@ -512,9 +582,12 @@ private const val MAIN_PAGE = "main"
  * and the write's answer with it. CalendarScreen holds them for «Ya me pagó»
  * and the builder's colors.
  *
- * [sheet]: the waiting sheet's slot over the page (unit D1 brings it into
- * this window), in the same shared-transition scope; while it is up with
- * [sheetDay], that day's cell holds no keys.
+ * [sheet]: the waiting sheet's slot over the page, part of the page's stage
+ * (given the page's [DayFlights], for its pad's flight), so the day the sheet
+ * opens covers it (sorpresa H3); while it is up with [sheetDay], that day's
+ * cell holds no keys. Its `handingOff` is true while the host goes to the
+ * sheet's day ([sheetHandingOff]): the slot keeps the sheet drawn as it is
+ * until the page is gone.
  */
 @Composable
 internal fun DayDestination(
@@ -524,7 +597,7 @@ internal fun DayDestination(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     sheetDay: OpenDayKey? = null,
-    sheet: @Composable SharedTransitionScope.() -> Unit = {},
+    sheet: @Composable (flights: DayFlights, handingOff: Boolean) -> Unit = { _, _ -> },
     main: @Composable (DayFlights) -> Unit,
     day: @Composable (DayStage.Day, DayFlights) -> Unit,
 ) {
@@ -575,34 +648,45 @@ internal fun DayDestination(
         current = dayOnScreen(host.currentState, host.targetState),
         sheetDay = sheetDay,
     )
+    val handingOff = sheetHandingOff(to, host.gestureDay)
     SharedTransitionLayout(modifier) {
         transition.AnimatedContent(
             transitionSpec = { stageTransform(targetState, host.gesture, animate, density) },
             contentKey = ::stageKey,
         ) { stage ->
             val shared = this@SharedTransitionLayout
-            val flights = remember(this, cellDay, animate) { DayFlights(shared, this, bounds, animate, cellDay) }
+            val handsOff = handsOff(stage)
+            val flights = remember(this, cellDay, animate, handsOff) { DayFlights(shared, this, bounds, animate, cellDay, handsOff) }
             Box(
                 Modifier
                     .fillMaxSize()
                     .leaving(!takesTouches(stage, to)),
             ) {
                 when (stage) {
-                    DayStage.Main -> saved.SaveableStateProvider(MAIN_PAGE) { main(flights) }
+                    DayStage.Main -> {
+                        saved.SaveableStateProvider(MAIN_PAGE) { main(flights) }
+                        // Over the page and under the day that covers it (H3).
+                        sheet(flights, handingOff)
+                    }
                     is DayStage.Day -> Receding(recedes = animate && host.gesture) { day(stage, flights) }
                 }
             }
         }
-        sheet()
     }
 }
 
 /**
  * [stageMotion] as the AnimatedContent's transform: the day always over the
  * page; on a back [gesture] the day also shrinks, pivot at its centre (B1);
- * cuts with «Quitar animaciones».
+ * the sheet's hand-off keeps the page, its sheet and its scrim as they are
+ * under the day until the move ends (H3); cuts with «Quitar animaciones».
  */
-private fun stageTransform(to: DayStage, gesture: Boolean, animate: Boolean, density: Density): ContentTransform {
+private fun AnimatedContentTransitionScope<DayStage>.stageTransform(
+    to: DayStage,
+    gesture: Boolean,
+    animate: Boolean,
+    density: Density,
+): ContentTransform {
     val motion = stageMotion(to, gesture).takeIf { animate }
     val rise = with(density) { (motion?.riseDp ?: 0f).dp.roundToPx() }
     val enter = motion?.enter?.let { timing ->
@@ -610,7 +694,10 @@ private fun stageTransform(to: DayStage, gesture: Boolean, animate: Boolean, den
         if (rise == 0) fade else fade + slideInVertically(timing.tween()) { rise }
     } ?: EnterTransition.None
     val fade = motion?.exit?.let { fadeOut(it.tween()) } ?: ExitTransition.None
-    val exit = motion?.let { m -> m.recede?.let { fade + scaleOut(it.tween(), targetScale = m.recedeScale) } } ?: fade
+    val exit = when {
+        motion?.holdsPage == true -> ExitTransition.KeepUntilTransitionsFinished
+        else -> motion?.let { m -> m.recede?.let { fade + scaleOut(it.tween(), targetScale = m.recedeScale) } } ?: fade
+    }
     return ContentTransform(enter, exit, if (to is DayStage.Main) -1f else 1f, null)
 }
 
