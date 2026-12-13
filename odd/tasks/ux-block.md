@@ -660,3 +660,13 @@ brackets. She can change any of them later.
   - **Assess** (base e67fca2, committed-only, escalated item 1): high, review_due, 17 paths, 1958 lines. RDD is off, so an independent verifier stands in.
   - **Risk:** items 1 (stored shapes), 2 (the invite and join writes under the rules), 3 (shapes the rules, the seed and functions/ read) and 6 (no JVM test reaches the real batches).
   - **Next:** an independent verifier on e67fca2..7f460f2, with the brief at `C:/Users/fuelc/AppData/Local/Temp/claude/s/414259280602/scratchpad/ux-b-verify-brief.md`.
+- **L8** (2026-12-12) L7's open point 2 is decided: «Tu pareja: …» stays, backed by a new `memberEmails` map.
+  - **«Asistente UX y UI», verbatim in part:** "U3.9 relies on it. With a link that can be forwarded, the inviter's only way to notice that the wrong person joined is to see who their partner is, and after 75 A nothing else shows the inviter who joined (P5 shows only the sheet filling in)." The assistant asked for no new text; the line stays as it is today.
+  - **The shape:**
+    - the create batch adds `memberEmails: { <me>: token email }`;
+    - the join adds `"memberEmails.<me>": token email`;
+    - settings updates never touch the map;
+    - the rule checks `memberEmails[auth.uid] == auth.token.email` and changes no other entry.
+  - **Who does what:**
+    - The parent owns the rule and the seed, and was asked. If the parent objects, the line is removed instead.
+    - On the app side, «Tu cuenta» reads `memberEmails[partnerUid]` from the couple listener it already has, and the line stays hidden until the partner joins. This goes in a follow-up commit on `feat/ux-data` after the verifier.
