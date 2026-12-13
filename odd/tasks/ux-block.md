@@ -549,10 +549,10 @@ brackets. She can change any of them later.
 | T4 | S2, S3 | U2 picker: selector-cumple SPEC; the «Tu cumpleaños» and anniversary rows in «Tu cuenta» | writer C | done (L9) | 208469f..d02b392 (feat/ux-picker), merged 31483cb |
 | T4b | S2, S3 | U2.5/U2.6 in «Tu cuenta»: the date rows before «Avisos» (A19, the T40 icon), the «Tu cumpleaños» and «Aniversario» pages with the picker, «Agregar aniversario», «Quitar» | writer E (feat/ux-account) | done (L14) | c47794f, merged 634a101 |
 | T5 | S4, S5 | U3 data: invites/{CODE}, the couple create batch, a new code and revoke, the join batch, refusing a joiner who is already in a couple, refusing your own code, removing invitedEmail (75 A) | writer B after T3 | done (L12) | 7f460f2, 73c15e6 (feat/ux-data), merged 0cc10a4 |
-| T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | writer F (feat/ux-pair) | correcting (L22) | 17c1d2c, b4754da, 5b7e329 |
-| T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | writer F with T6 | correcting (L22) | b8f24a6 |
+| T6 | S4, S7 | U3 screens: P1–P5 (with P1 corrected), the ZXing core QR (a new dependency, item 5), the share link, P5 on both phones | writer F (feat/ux-pair) | done (L23), end verifier | 17c1d2c, b4754da, 5b7e329, 8cc489c, merged 40cf5bf |
+| T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | writer F with T6 | done (L23), end verifier | b8f24a6, 8cc489c, merged 40cf5bf |
 | T8 | S6 | U4 engine: SoundPool, the switch, the tick, the tear, the result (the five OGGs into res/raw) | writer D | done (L5) | d0a5290, 42ddbed, 28c2422 (feat/ux-sounds) |
-| T9 | S6 | U4 tail: the reveal with T2's CONFIRM, the pairing chime with T6's P5 | inline (parent), after T2 and T6 | reveal done (L21), chime open | 94ed88d |
+| T9 | S6 | U4 tail: the reveal with T2's CONFIRM, the pairing chime with T6's P5 | inline (parent), after T2 and T6 | done (L23), end verifier | 94ed88d, 7231b6e |
 
 ## Log
 
@@ -943,3 +943,26 @@ brackets. She can change any of them later.
     - `singleTop` with a sender that starts without NEW_TASK;
     - QR legibility;
     - departures 4 and 7 against the boards.
+- **L23** (2026-12-13) Writer F's correction batch is committed as 8cc489c: B1, texts 87–90, P5 J1–J7 with A1–A3, and advisories 1, 6 and 7. The writer's run gives 852 tests and 0 failures.
+  - **Departure.** It added `readCachedInvite` to CoupleRepository.kt, a cache-only read, for advisory 7. I accept it.
+  - **Scoped recheck, 859/0 with 7 probes:** B1, advisory 7 and advisory 1 are FIXED. There are no blockers and no regressions in U3.1–U3.9 or S5.
+  - **New advisories, for the phone pass:**
+    - N1: offline, «Unirme» holds back until the connection returns, because a batch commit waits for the server, and nothing on screen says why.
+    - N2: a rotation during the join can show «Ya tienes pareja en la app.» until the calendars arrive.
+    - N3: the «código» match takes the next 8 letters of ordinary words and misses «código:».
+    - N4: CoupleRepository.kt gained a read.
+  - **Merged** into `feat/ux-app` as 40cf5bf.
+  - **The writer reported two points back:**
+    - CalendarScreen swapped CoupleSetup out once the partner's calendars showed, which cut P5 and dropped the cold-start P5.
+    - J7's calendar fade-in is CalendarScreen's switch, which is a cut.
+  - **7231b6e, written inline:**
+    - P5's landing (J4) now gives CONFIRM and then `AppSound.PAIRING` (`togetherLanded(confirm, chime)`). This completes T9.
+    - CalendarScreen keeps the pairing screen up while `holdsPairingScreen(due, held, released)` holds:
+      - `due` is `PairedMoments.playsOnStart` for the ledger's couple;
+      - `held` is set at P5's t0 through CoupleSetup's new `onMoment`;
+      - `released` is set at onPaired, or when CoupleSetup can't load over calendars that already show (`onUnavailable`).
+    - Under the hold, the page's ritual and the waiting sheet wait, and the page doesn't scroll.
+    - The run gives 952 tests and 0 failures. RED and GREEN are in `scratchpad/t9/red-chime.log` and `green-chime.log`.
+  - **J7's calendar fade-in stays a cut, as a departure.** onPaired has to reload so the calendars get created, so «Cargando…» comes between P5's fade-out and the calendar. This goes to the phone pass and to UX.
+  - **The parent's contract note (b929971):** the rules compare `memberEmails[uid]` with the token's email case-sensitively. `ownEmail` writes `FirebaseUser.email` exactly, so nothing changes.
+  - **The feature-end verifier** is launched on 7231b6e. Its brief is `scratchpad/ux-end-verify-brief.md`, and it covers T4, T4b, T8, 8cc489c's P5 and texts, 1bbf691, 94ed88d, 7231b6e and the seams.
