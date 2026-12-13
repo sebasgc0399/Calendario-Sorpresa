@@ -300,7 +300,8 @@ brackets. She can change any of them later.
   «Girando…».
 - **101** [the day editor's placeholder while no idea line shows, as on a day
   that already holds its surprise]: «Escribe aquí.». The approved «Escribe
-  aquí, o toca una idea.» comes back as soon as one idea line shows.
+  aquí, o toca una idea.» comes back as soon as one idea line shows or starts
+  being written, so it doesn't flicker during «Otras ideas».
 
 ## Stack
 
