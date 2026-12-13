@@ -24,4 +24,34 @@ class NoticeSettingsTest {
         setMidnightSound(preferences, true)
         assertTrue(midnightSoundOn(preferences))
     }
+
+    @Test
+    fun `the app's sounds are on until the person turns them off`() {
+        assertTrue(appSoundsOn(MemoryPreferences()))
+    }
+
+    @Test
+    fun `the app's sounds are kept on the phone under their own key`() {
+        val preferences = MemoryPreferences()
+
+        setAppSounds(preferences, false)
+        assertFalse(appSoundsOn(preferences))
+        assertEquals(false, preferences.values["appSounds"])
+
+        setAppSounds(preferences, true)
+        assertTrue(appSoundsOn(preferences))
+    }
+
+    @Test
+    fun `the app's sounds and the midnight notice are chosen apart`() {
+        val preferences = MemoryPreferences()
+
+        setAppSounds(preferences, false)
+        assertTrue(midnightSoundOn(preferences))
+
+        setMidnightSound(preferences, false)
+        setAppSounds(preferences, true)
+        assertFalse(midnightSoundOn(preferences))
+        assertTrue(appSoundsOn(preferences))
+    }
 }

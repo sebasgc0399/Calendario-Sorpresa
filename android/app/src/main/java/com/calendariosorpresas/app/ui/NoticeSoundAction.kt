@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,7 +37,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.notifications.appSoundsOn
 import com.calendariosorpresas.app.notifications.midnightSoundOn
+import com.calendariosorpresas.app.notifications.setAppSounds
 import com.calendariosorpresas.app.notifications.setMidnightSound
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 
@@ -51,6 +55,9 @@ internal const val NOTICES_FOOTNOTE = "Solo cambia en este celular: tu pareja el
 
 /** A choice's name: [on] is with sound. */
 internal fun noticeSoundLabel(on: Boolean): String = if (on) "Con sonido" else "En silencio"
+
+/** The app sounds' switch (answer 81 A: it tells them apart from the midnight sound). */
+internal const val APP_SOUNDS_LABEL = "Sonidos de la app"
 
 /**
  * Whether the midnight notice sounds on this phone ([on]), read when first
@@ -78,6 +85,69 @@ class MidnightSound internal constructor(private val context: Context) {
 fun rememberMidnightSound(): MidnightSound {
     val context = LocalContext.current.applicationContext
     return remember(context) { MidnightSound(context) }
+}
+
+/**
+ * Whether the app's own sounds play on this phone ([on], U4.3), read when
+ * first remembered; [choose] saves a choice at once, and it applies from the
+ * next sound.
+ */
+@Stable
+class AppSoundsSwitch internal constructor(private val context: Context) {
+    var on by mutableStateOf(appSoundsOn(context))
+        private set
+
+    fun choose(sounds: Boolean) {
+        on = sounds
+        setAppSounds(context, sounds)
+    }
+}
+
+/** This phone's [AppSoundsSwitch]. */
+@Composable
+fun rememberAppSoundsSwitch(): AppSoundsSwitch {
+    val context = LocalContext.current.applicationContext
+    return remember(context) { AppSoundsSwitch(context) }
+}
+
+/**
+ * The row «Sonidos de la app» in «Avisos en este celular» (U4.3, answer 81 A):
+ * an outlined card like the midnight sound's choices, with a switch. The
+ * whole card is the switch for TalkBack; a tap saves the choice at once. It
+ * reads the saved choice each time it comes on screen.
+ */
+@Composable
+fun AppSoundsRow(modifier: Modifier = Modifier) {
+    val sounds = rememberAppSoundsSwitch()
+    AppSoundsRow(on = sounds.on, onChoose = sounds::choose, modifier = modifier)
+}
+
+/** [AppSoundsRow] with its state: [on], and [onChoose] called with the new choice. */
+@Composable
+fun AppSoundsRow(on: Boolean, onChoose: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val palette = LocalPalette.current
+    val shape = RoundedCornerShape(6.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clip(shape)
+            .border(1.dp, palette.muted.copy(alpha = 0.55f), shape)
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChoose)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = APP_SOUNDS_LABEL,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        // onCheckedChange = null: the whole card is the switch.
+        Switch(checked = on, onCheckedChange = null)
+    }
 }
 
 /**

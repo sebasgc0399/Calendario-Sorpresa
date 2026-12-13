@@ -17,6 +17,7 @@ import com.calendariosorpresas.app.auth.LoginScreen
 import com.calendariosorpresas.app.auth.rememberCurrentUser
 import com.calendariosorpresas.app.calendar.CalendarScreen
 import com.calendariosorpresas.app.notifications.NoticeSetup
+import com.calendariosorpresas.app.sound.AppSounds
 import com.calendariosorpresas.app.ui.theme.AppFrameTheme
 
 // The navigation bar scrims of androidx.activity's enableEdgeToEdge() defaults
@@ -27,6 +28,8 @@ private val DarkScrim = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // U4.1: the app's five sounds load at its start, once per process.
+        AppSounds.load(this)
         showBarsFor(darkPalette = false)
         setContent {
             // The Scaffold paints the strips behind the system bars with the
