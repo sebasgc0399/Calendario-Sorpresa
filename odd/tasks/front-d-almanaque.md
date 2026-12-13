@@ -647,3 +647,17 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - A gap is left in B1: a search still running at the grid open and finishing after the back could raise the sheet for the day just read. With the recheck.
   - Merged `feat/almanaque-t5c2` (C2 with its A1 fix): 84f794f, clean.
   - The seam check (the full run on the merge) and the recheck limited to B1 and B2 are running.
+- **L107** (2026-12-12) D1 and C2 closed on this branch.
+  - The seam check on 84f794f: `:app:testDebugUnitTest :app:assembleDebug`, 605 tests (590 + 15), 0 failures, BUILD SUCCESSFUL (`scratchpad/merge-c2/full.log`).
+  - **The recheck, limited to D1's blockers: B1 FIXED, B2 FIXED.**
+    - B1: `opensFoundDay` reads the open key, so it covers the grid (`CalendarScreen.kt:690-691`), the sheet (:802-805) and a restore (:248).
+      - The match is exact on calendar, day and role.
+      - Opening another day only hides the sheet; the builder's tab is unaffected; dismissal stays per calendar; a calendar switch resets `found`.
+      - The pencil queue now resumes after back.
+    - B2: `sheetScrim` is black at 0.52 on Negro, Verde, Gris and Rojo, and the ink at 0.52 on the light palettes. The fade still runs from 0, and `accountScrim` is unchanged.
+    - `WaitingSheetPageTest` 3/3, `WaitingSheetTest` 7/7.
+  - **The writer's gap is an advisory.**
+    - The search's `opens` query goes out before any tap, and the day writes `opens/{dayId}` only after its read and transaction.
+    - Only a search that outlasts the day's read, the transaction, the reading and the back would raise the sheet for the day just read.
+    - Cheap close: `waitingSheetDue` skips a found day already in `openedDayIds`, which the back re-reads. Folded into D2 as its first item.
+  - Next: D2 (the peel, the circle, the press and the hand-off), brief `scratchpad/d2-brief.md`, by D1's writer, which knows the sheet's code.
