@@ -874,3 +874,22 @@ brackets. She can change any of them later.
   - 90 (the login line when a link brought a code): «Entra para aceptar la invitación.»
 
   These texts extend S7. They replace F's three `*_PLACEHOLDER` constants and the login line «Tengo una invitación». «Tengo una invitación» stays as P3's button on the unpaired home (79 A). The change goes into F's correction batch, after its verifier.
+- **L18** (2026-12-12) Video Studio wrote P5's spec: `D:/Project/hyperframes-lab/video-studio/projects/calendario-sorpresas/storyboards/almanaque/emparejar/SPEC.md`. The board is copied to `.../almanaque/_ref/Entrar-Espera.dc.html`. «Asistente UX y UI» was copied.
+  - **Timeline.** t0 is the moment the paired state reaches the screen. All steps use STD, DEC and ACC.
+    - J1 (inviter only): the waiting copy fades out, 90 ms ACC.
+    - J2: the partner's sheet fills in over 300 ms STD, its outline goes from dashed to solid, its opacity from 0.85 to 1, and it stays tilted +2°.
+    - J3 (t0+100): the number fills in #B3123A and the caps turn #6A5B5E, over 200 ms STD.
+    - J4 (t0+300): CONFIRM fires, together with the chime's first note. This is T9's point. The chime's B5 comes at +385 and its E6 at +470.
+    - J5 (t0+300): «¡Ya están juntos!» fades in over 210 ms DEC, in the place of the board's heading (Alfa Slab 24, left-aligned), as a polite live region.
+    - J6: hold.
+    - J7 (t0+2000): a fade-through to the calendar, out 90 ms ACC, in 210 ms DEC from +90.
+    - «Quitar animaciones»: everything cuts at t0, CONFIRM and the chime fire then, and the calendar comes at t0+1700.
+  - **Compared with writer F's build:**
+    - kept: the 300 ms fill, CONFIRM at the fill's end, and the 2 s total;
+    - changed: the words, from a 400 ms fade to 210 ms DEC at the landing;
+    - new: J1 and the cut when animation is off.
+  - **Assumptions, for «Asistente UX y UI» to confirm:**
+    - A1: a back during the hold starts J7 at once.
+    - A2: when the app is in the background, t0 is the next resume, and P5 plays once.
+    - A3: the joiner's phone shows the same pair with the sides swapped. It enters from P4 through the fade-through, with no J1.
+  - **Where this goes:** F's correction batch builds the motion; T9 adds the chime at J4.
