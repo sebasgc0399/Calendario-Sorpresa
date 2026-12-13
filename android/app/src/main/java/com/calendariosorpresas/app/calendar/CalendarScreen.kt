@@ -747,7 +747,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
             // The type the grid already read for this day and role, so the header shows it
             // before the day's own read. The recipient's reading holds only opened days.
             val reading = loadedFills.of(FillSource(key.calendarId, key.isBuilder))
-            val knownType = reading?.fills?.get(day.id)?.type ?: sheetDayType(key, opening?.calendar?.id, waiting?.found)
+            val knownType = reading?.fills?.get(day.id)?.type ?: sheetDayType(key, openSource, opening?.calendar?.id, waiting?.found)
             // As the grid draws it: an outlined number («Por llenar», «Sorteado») fades into the
             // header's solid ink (judge Q1); the recipient opens no outlined day.
             val outlined = key.isBuilder && dayToday != null &&
@@ -833,12 +833,11 @@ internal fun opensFoundDay(open: OpenDayKey?, sheetCalendarId: String?, found: W
 /**
  * The type the waiting sheet's pad showed for the day it opens, for that
  * day's header before its own read: only for the recipient's [key] of the
- * sheet's [found] day on its calendar ([sheetCalendarId]).
+ * sheet's [found] day on its calendar ([sheetCalendarId]), opened from the
+ * sheet ([source]); from the grid or a restore the pad was not its open.
  */
-internal fun sheetDayType(key: OpenDayKey, sheetCalendarId: String?, found: WaitingSurprise?): SurpriseType? =
-    found?.takeIf { sheetCalendarId != null && key == OpenDayKey(sheetCalendarId, it.day.id, isBuilder = false) }
-        ?.surprise
-        ?.type
+internal fun sheetDayType(key: OpenDayKey, source: DaySource, sheetCalendarId: String?, found: WaitingSurprise?): SurpriseType? =
+    found?.takeIf { source == DaySource.SHEET && opensFoundDay(key, sheetCalendarId, it) }?.surprise?.type
 
 /**
  * The current instant, refreshed at each minute boundary, so the countdown and

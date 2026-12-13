@@ -47,12 +47,15 @@ class WaitingSheetPageTest {
     @Test
     fun `a day opened from the sheet knows its type from the sheet, before its own read`() {
         val key = OpenDayKey("cal", dayId(9), isBuilder = false)
-        assertEquals(SurpriseType.AUDIO, sheetDayType(key, sheetCalendarId = "cal", found = waiting))
+        assertEquals(SurpriseType.AUDIO, sheetDayType(key, DaySource.SHEET, sheetCalendarId = "cal", found = waiting))
+        // The found day opened from the grid, or brought back by a restore: the pad was not its open.
+        assertNull(sheetDayType(key, DaySource.GRID, sheetCalendarId = "cal", found = waiting))
+        assertNull(sheetDayType(key, DaySource.RESTORED, sheetCalendarId = "cal", found = waiting))
         // Another day, another calendar, or the builder's day: the sheet knows nothing of them.
-        assertNull(sheetDayType(key.copy(dayId = dayId(8)), sheetCalendarId = "cal", found = waiting))
-        assertNull(sheetDayType(key, sheetCalendarId = "other", found = waiting))
-        assertNull(sheetDayType(key.copy(isBuilder = true), sheetCalendarId = "cal", found = waiting))
-        assertNull(sheetDayType(key, sheetCalendarId = null, found = waiting))
-        assertNull(sheetDayType(key, sheetCalendarId = "cal", found = null))
+        assertNull(sheetDayType(key.copy(dayId = dayId(8)), DaySource.SHEET, sheetCalendarId = "cal", found = waiting))
+        assertNull(sheetDayType(key, DaySource.SHEET, sheetCalendarId = "other", found = waiting))
+        assertNull(sheetDayType(key.copy(isBuilder = true), DaySource.SHEET, sheetCalendarId = "cal", found = waiting))
+        assertNull(sheetDayType(key, DaySource.SHEET, sheetCalendarId = null, found = waiting))
+        assertNull(sheetDayType(key, DaySource.SHEET, sheetCalendarId = "cal", found = null))
     }
 }
