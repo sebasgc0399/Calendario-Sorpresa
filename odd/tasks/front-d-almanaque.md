@@ -751,3 +751,7 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
     - Phone check: another day just after the arrow, and after a short swipe. If the swipe's wait (up to about 700 ms) feels laggy, the fallback is to finish A's tail faster on a queued tap, which is new motion and the user's call.
     - The rule is not in the abrir-dia SPEC. It is an app-side decision for the author (Video Studio).
   - **Next:** build it inline after D2's verifier, together with the polish list (L84).
+- **L115** (2026-12-12) Video Studio agrees with L114 and wrote it into abrir-dia/SPEC.md, "Finger and time", "A tap on another day while the back lands" (:426-438). The rule is now the spec's, not an app-side departure.
+  - A's tail is not shortened for a queued tap: the landing is the author's decision.
+  - Addition 1: B's read starts at B's touch-down (W0), and W1-W6 count from the deferred start. This is **U1's**, because front D has no shared read; the open stays as is until U1.
+  - Addition 2, **front D's, now:** O4 no longer hides B's release spring (spring(0.7f, 400f)) and veil-out (120 ms ACC). They play as the cell's own, so O3 starts from the cell's scale at the landing (0.95 to 1), not from a held 0.95. If the shared bounds ignore the graphicsLayer scale (an open check in the SPEC), there is no difference.
