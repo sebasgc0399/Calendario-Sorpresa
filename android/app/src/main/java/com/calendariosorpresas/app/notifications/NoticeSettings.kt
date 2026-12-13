@@ -13,11 +13,19 @@ private const val KEY_MIDNIGHT_SOUND = "midnightSound"
  * (answer 55: "Each one decides on their own phone"). True until chosen
  * otherwise.
  */
-fun midnightSoundOn(context: Context): Boolean = settings(context).getBoolean(KEY_MIDNIGHT_SOUND, true)
+fun midnightSoundOn(context: Context): Boolean = midnightSoundOn(settings(context))
+
+/** [midnightSoundOn], read from the phone's settings file [preferences]. */
+internal fun midnightSoundOn(preferences: SharedPreferences): Boolean = preferences.getBoolean(KEY_MIDNIGHT_SOUND, true)
 
 /** Saves on this phone whether the midnight notice sounds; it applies from the next notice. */
 fun setMidnightSound(context: Context, on: Boolean) {
-    settings(context).edit { putBoolean(KEY_MIDNIGHT_SOUND, on) }
+    setMidnightSound(settings(context), on)
+}
+
+/** [setMidnightSound], written to the phone's settings file [preferences]. */
+internal fun setMidnightSound(preferences: SharedPreferences, on: Boolean) {
+    preferences.edit { putBoolean(KEY_MIDNIGHT_SOUND, on) }
 }
 
 private fun settings(context: Context): SharedPreferences =

@@ -54,6 +54,8 @@ dependencies {
     // Push notices from the Cloud Functions ("seen" and reactions, front C).
     implementation(libs.firebase.messaging)
     implementation(libs.firebase.storage)
+    // The AI callables (prepareIdeas, otherIdeas, quickReplies in functions/ai.js).
+    implementation(libs.firebase.functions)
     // Playback of a surprise's video or audio, and video compression before upload.
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)

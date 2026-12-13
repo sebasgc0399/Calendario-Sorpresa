@@ -47,13 +47,6 @@ class MessageRulesTest {
     }
 
     @Test
-    fun everyQuickMessageCanBeSent() {
-        assertEquals(5, QUICK_MESSAGES.size)
-        QUICK_MESSAGES.forEach { assertNull(it, messageProblem(it, isFirstReply = false)) }
-        assertEquals("Hola. ${QUICK_MESSAGES[0]}", withQuickMessage("Hola. ", QUICK_MESSAGES[0]))
-    }
-
-    @Test
     fun theConversationIsOpenOnlyThatDay() {
         assertFalse(isConversationOpen(unlockAt, unlockAt.minusSeconds(1)))
         assertTrue(isConversationOpen(unlockAt, unlockAt))

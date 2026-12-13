@@ -1,0 +1,88 @@
+package com.calendariosorpresas.app.surprises.ideas
+
+import com.calendariosorpresas.app.surprises.SurpriseType
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * «Otras ideas» in an editor (otras-ideas SPEC, answer 16): the app stops
+ * waiting after 8 s, but the server may answer up to 150 s later. A late
+ * answer belongs to its own request, never to a newer one.
+ */
+class EditorIdeasStateTest {
+    private val old = listOf("a", "b", "c", "d", "e")
+
+    /** An editor whose otherIdeas calls wait until the test answers them, on a clock the test sets. */
+    private class Editor {
+        var now = 0L
+        val calls = mutableListOf<CompletableDeferred<Int>>()
+        val state = EditorIdeasState(
+            calendarId = "cal",
+            dayId = "12",
+            type = SurpriseType.MESSAGE,
+            clock = { now },
+            callOtherIdeas = { CompletableDeferred<Int>().also { calls += it }.await() },
+        )
+    }
+
+    /**
+     * Runs [steps] after request 1 gave up at 8 s with nothing new and
+     * request 2 started at 9 s; both calls are still out.
+     */
+    private fun afterASecondRequest(steps: suspend (Editor) -> Unit) = runBlocking {
+        val scope = CoroutineScope(coroutineContext + Job())
+        try {
+            val editor = Editor()
+            editor.state.onIdeas(DayIdeas(mapOf(SurpriseType.MESSAGE to old)))
+            editor.state.startOtherIdeas(scope)
+            yield()
+            editor.now = 8_000
+            editor.state.update { it.onTick(editor.now) }
+            assertFalse(editor.state.request!!.isRunning)
+            editor.now = 9_000
+            editor.state.startOtherIdeas(scope)
+            yield()
+            assertEquals(2, editor.calls.size)
+            steps(editor)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aLateFailureOfAnEarlierRequestLeavesTheNewOneRunning() = afterASecondRequest { editor ->
+        editor.calls[0].completeExceptionally(IdeasCallFailed(IdeasFailure.FAILED, null))
+        yield()
+        assertTrue(editor.state.request!!.isRunning)
+        assertNull(editor.state.line)
+        // The new request's own answer still ends it.
+        editor.calls[1].complete(0)
+        yield()
+        assertFalse(editor.state.request!!.isRunning)
+        assertEquals("No llegaron ideas nuevas. Revisa tu conexión.", editor.state.line?.text)
+    }
+
+    @Test
+    fun aLateRefusalOfAnEarlierRequestLeavesTheNewOneRunning() = afterASecondRequest { editor ->
+        editor.calls[0].complete(0)
+        yield()
+        assertTrue(editor.state.request!!.isRunning)
+        assertNull(editor.state.line)
+    }
+
+    @Test
+    fun aLateCountOfAnEarlierRequestIsNotTakenAsTheNewOnes() = afterASecondRequest { editor ->
+        editor.calls[0].complete(3)
+        yield()
+        assertNull(editor.state.request!!.expected)
+    }
+}

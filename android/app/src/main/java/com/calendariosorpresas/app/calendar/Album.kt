@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.calendar
 
 import java.time.Instant
+import java.time.YearMonth
 
 /** A calendar in the album, with the side the user had in it. */
 data class AlbumEntry(val calendar: Calendar, val role: Role)
@@ -24,3 +25,10 @@ fun albumEntries(calendars: UserCalendars, now: Instant): List<AlbumEntry> =
             compareByDescending<AlbumEntry> { it.calendar.month() }
                 .thenBy { roleOrder.indexOf(it.role) },
         )
+
+/**
+ * The album's [entries] under their months (board Album-Lista), in the order
+ * [albumEntries] gave them: the newest month first.
+ */
+fun albumMonths(entries: List<AlbumEntry>): List<Pair<YearMonth, List<AlbumEntry>>> =
+    entries.groupBy { it.calendar.month() }.toList()

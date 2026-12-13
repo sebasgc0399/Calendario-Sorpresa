@@ -1,0 +1,388 @@
+package com.calendariosorpresas.app.surprises
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.ui.theme.LocalPalette
+
+/*
+ * The builder's editor in the Almanaque boards (Armar-Especial, Armar-Mensaje,
+ * Armar-Fotos, Armar-Vale, Armar-Visto): its buttons, status lines, fields and
+ * rules. Every color comes from the palette on screen.
+ */
+
+private val ButtonShape = RoundedCornerShape(6.dp)
+private val FieldShape = RoundedCornerShape(4.dp)
+
+/** Where a field's label sits: from this far in, centered on the top border. */
+private val LabelInset = 12.dp
+
+/**
+ * The boards' filled button: Alfa Slab One on the primary, with a soft shadow
+ * in the primary; disabled, the locked tone with muted text. [compact] is the
+ * dialogs' 44-high one («Listo»); otherwise it is 52 high and full width.
+ */
+@Composable
+internal fun EditorPrimaryButton(
+    text: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val size = if (compact) 16.sp else 18.sp
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = ButtonShape,
+        elevation = null,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = scheme.primary,
+            contentColor = scheme.onPrimary,
+            disabledContainerColor = scheme.surfaceVariant,
+            disabledContentColor = scheme.onSurfaceVariant,
+        ),
+        contentPadding = PaddingValues(horizontal = if (compact) 22.dp else 16.dp),
+        modifier = modifier
+            .then(if (compact) Modifier.height(44.dp) else Modifier.fillMaxWidth().height(52.dp))
+            .shadow(if (enabled) 4.dp else 0.dp, ButtonShape, clip = false, ambientColor = scheme.primary, spotColor = scheme.primary),
+    ) {
+        Text(text, style = MaterialTheme.typography.titleMedium.copy(fontSize = size, lineHeight = size))
+    }
+}
+
+/** The boards' outlined button: ink on no fill, a muted border, Roboto 500 14, at least 44 high. */
+@Composable
+internal fun EditorOutlinedButton(text: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val muted = LocalPalette.current.muted
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = ButtonShape,
+        border = BorderStroke(1.dp, muted.copy(alpha = if (enabled) 0.55f else 0.25f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        modifier = modifier.heightIn(min = 44.dp),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/**
+ * A status line: the pencil check before what went well, the circled «!»
+ * before a failure, in the error color. [announce] reads it out when it
+ * appears or changes.
+ */
+@Composable
+internal fun EditorStatus(text: String, failed: Boolean, modifier: Modifier = Modifier, announce: Boolean = true) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.semantics(mergeDescendants = true) {
+            if (announce) liveRegion = LiveRegionMode.Polite
+        },
+    ) {
+        Icon(
+            painter = painterResource(if (failed) R.drawable.armar_alert else R.drawable.armar_check),
+            contentDescription = null,
+            tint = if (failed) scheme.error else scheme.primary,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = if (failed) scheme.error else scheme.onSurface)
+    }
+}
+
+/** The boards' dashed rule between a day's parts. */
+@Composable
+internal fun DashedRule(modifier: Modifier = Modifier) {
+    val color = LocalPalette.current.muted.copy(alpha = 0.45f)
+    Canvas(modifier.fillMaxWidth().height(1.dp)) {
+        val dash = 3.dp.toPx()
+        drawLine(
+            color = color,
+            start = Offset(0f, size.height / 2),
+            end = Offset(size.width, size.height / 2),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)),
+        )
+    }
+}
+
+/** The line of a ruled [NotebookField]'s text; each rule sits under one. */
+internal val NotebookLine = 28.sp
+
+/**
+ * Where a ruled [NotebookField]'s rules go, down from the top of its paper,
+ * [paperHeight] high: 21 into the first line, which starts [textTop] under the
+ * top (12 at the default font size, [notebookTextTop]), then one every
+ * [NotebookLine], none in the paper's last 4. The text's lines are sp, so the
+ * part inside them is sp too: with a larger font the rules spread with the
+ * lines instead of cutting through the letters.
+ */
+internal fun Density.notebookRules(paperHeight: Float, textTop: Float = 12.dp.toPx()): List<Float> {
+    val rules = mutableListOf<Float>()
+    val end = paperHeight - 4.dp.toPx()
+    val line = NotebookLine.toPx()
+    var y = textTop + 21.sp.toPx()
+    while (y < end) {
+        rules += y
+        y += line
+    }
+    return rules
+}
+
+/** How far a field's label, [labelHeight] px high and centered on the top border, reaches into the paper. */
+internal fun labelHalf(labelHeight: Int): Int = (labelHeight + 1) / 2
+
+/**
+ * Where a [NotebookField]'s text starts under its paper's top: below the
+ * label's lower half ([labelHalf] of [labelHeight] px), by the gap it has at
+ * the default font size, 3 for a [ruled] field (12 under the top) and 5 for
+ * one line (14, where the 52-high field centered its 24-high line). The label
+ * is measured, not computed from its sp: with nonlinear font scaling its line
+ * does not grow as its size does, and with a larger font the label never
+ * prints over the text.
+ */
+internal fun Density.notebookTextTop(labelHeight: Int, ruled: Boolean): Int =
+    labelHalf(labelHeight) + (if (ruled) 3.dp else 5.dp).roundToPx()
+
+/**
+ * A text field on the notebook's paper (boards Armar-Mensaje and Armar-Vale):
+ * its [label] on the top border, which leaves a gap for it; a muted border,
+ * 2 wide in the primary while focused. [ruled] gives it the notebook's rules,
+ * one under each [NotebookLine] ([notebookRules]); otherwise it is one 52-high line. The label is
+ * part of the field, so a screen reader names the field with it.
+ *
+ * It takes a String, as the OutlinedTextField it replaces did, so the editor
+ * keeps its saved strings and cuts a long paste at its limit; the
+ * TextFieldState overload would change that, hence the suppression.
+ */
+@Suppress("DEPRECATION")
+@Composable
+internal fun NotebookField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    ruled: Boolean = false,
+    minLines: Int = 1,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val text = notebookText(ruled)
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = !ruled,
+        minLines = minLines,
+        textStyle = text,
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        interactionSource = interaction,
+        modifier = modifier.notebookField(),
+        decorationBox = { field -> NotebookPaper(label, ruled, focused, field = field) },
+    )
+}
+
+/**
+ * A [NotebookField] whose value carries its cursor, for an editor that
+ * inserts a chosen idea where the cursor is (otras-ideas, answer 15). While
+ * it is empty it shows [placeholder] in the muted role; [onTextLayout] and
+ * [onTextPositioned] give the text's layout and place, where the idea flies.
+ * [isError] draws its border and label in the error color and tells a screen
+ * reader the field is in error, with [errorText] as what is wrong. When
+ * [readOnly] the text can't change, but the field keeps its focus and cursor.
+ */
+@Suppress("DEPRECATION")
+@Composable
+internal fun NotebookField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    ruled: Boolean = false,
+    minLines: Int = 1,
+    placeholder: String? = null,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
+    onTextPositioned: (LayoutCoordinates) -> Unit = {},
+    isError: Boolean = false,
+    errorText: String = "",
+    readOnly: Boolean = false,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val text = notebookText(ruled)
+    val muted = LocalPalette.current.muted
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        readOnly = readOnly,
+        singleLine = !ruled,
+        minLines = minLines,
+        textStyle = text,
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        interactionSource = interaction,
+        onTextLayout = onTextLayout,
+        modifier = modifier
+            .notebookField()
+            .then(if (isError) Modifier.semantics { error(errorText) } else Modifier),
+        decorationBox = { field ->
+            NotebookPaper(label, ruled, focused, isError) {
+                Box(Modifier.onGloballyPositioned(onTextPositioned)) {
+                    if (placeholder != null && value.text.isEmpty()) Text(placeholder, style = text.copy(color = muted))
+                    field()
+                }
+            }
+        },
+    )
+}
+
+/** A [NotebookField]'s text: the body's, on the notebook's lines when [ruled]. */
+@Composable
+private fun notebookText(ruled: Boolean): TextStyle =
+    MaterialTheme.typography.bodyLarge
+        .let { if (ruled) it.copy(lineHeight = NotebookLine) else it }
+        .copy(color = MaterialTheme.colorScheme.onSurface)
+
+/** A [NotebookField]'s place: the whole width; one node for a screen reader. */
+private fun Modifier.notebookField(): Modifier =
+    fillMaxWidth()
+        .semantics(mergeDescendants = true) {}
+
+/**
+ * The paper around a [NotebookField]'s [field]: the notebook, its rules when
+ * [ruled], the border and [label]. The label sits on the top border, its
+ * middle on the line whatever its height, and the text starts below it
+ * ([notebookTextTop]); above the paper there is room for the label's upper
+ * half. Laid out from the label's measured height, so at a larger font size
+ * the label grows and moves with its text instead of printing over the field's.
+ * In error ([isError]) the border and the label take the error color.
+ */
+@Composable
+private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, isError: Boolean = false, field: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = LocalPalette.current
+    val tones = palette.almanac
+    var labelSize by remember { mutableStateOf(IntSize.Zero) }
+    val accent = when {
+        isError -> scheme.error
+        focused -> scheme.primary
+        else -> null
+    }
+    Layout(
+        content = {
+            Box(contentAlignment = Alignment.CenterStart) { field() }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(lineHeight = 18.sp),
+                color = accent ?: palette.muted,
+                modifier = Modifier
+                    .onSizeChanged { labelSize = it }
+                    .padding(horizontal = 6.dp),
+            )
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                val half = labelHalf(labelSize.height).toFloat()
+                val paper = Size(size.width, size.height - half)
+                val border = (if (focused) 2.dp else 1.dp).toPx()
+                val inset = LabelInset.toPx()
+                translate(top = half) {
+                    // The label's gap: the border and the paper stop under it.
+                    clipRect(inset, -border, inset + labelSize.width, half, ClipOp.Difference) {
+                        val corner = CornerRadius(4.dp.toPx())
+                        drawRoundRect(tones.notebook, size = paper, cornerRadius = corner)
+                        if (ruled) {
+                            val rule = 1.dp.toPx()
+                            val textTop = notebookTextTop(labelSize.height, ruled = true).toFloat()
+                            for (y in notebookRules(paper.height, textTop)) {
+                                drawRect(tones.notebookRule, Offset(rule, y), Size(paper.width - 2 * rule, rule))
+                            }
+                        }
+                        drawRoundRect(
+                            color = accent ?: palette.muted.copy(alpha = 0.45f),
+                            topLeft = Offset(border / 2, border / 2),
+                            size = Size(paper.width - border, paper.height - border),
+                            cornerRadius = corner,
+                            style = Stroke(border),
+                        )
+                    }
+                }
+            },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val inset = LabelInset.roundToPx()
+        val labelPlaceable = measurables[1].measure(Constraints(maxWidth = (width - 2 * inset).coerceAtLeast(0)))
+        val half = labelHalf(labelPlaceable.height)
+        val side = (if (ruled) 12.dp else 14.dp).roundToPx()
+        val textTop = notebookTextTop(labelPlaceable.height, ruled)
+        val fieldPlaceable = measurables[0].measure(Constraints(maxWidth = (width - 2 * side).coerceAtLeast(0)))
+        // Under the text: 8 on the ruled paper; 14 on one line, at least 52 high in all.
+        val paper = if (ruled) {
+            textTop + fieldPlaceable.height + 8.dp.roundToPx()
+        } else {
+            maxOf(52.dp.roundToPx(), textTop + fieldPlaceable.height + 14.dp.toPx().toInt())
+        }
+        layout(width, constraints.constrainHeight(half + paper)) {
+            fieldPlaceable.place(side, half + textTop)
+            labelPlaceable.place(inset, 0)
+        }
+    }
+}

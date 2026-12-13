@@ -40,15 +40,14 @@ private sealed interface AlbumDayState {
  * ([SurpriseContent], [ProofView], [DayConversation]). When a day holds more,
  * this is the one place to extend.
  *
- * A day the midnight job left empty ([CalendarDay.emptyAt]) shows as empty with
- * the X it cost its builder, without reading anything. [owesDebt]: the user has
- * an open debt; the rules then keep a day they never opened closed, here too.
+ * A day the midnight job left empty ([CalendarDay.emptyAt]) shows as empty,
+ * without reading anything, with [emptyDayText]. [owesDebt]: the user has an
+ * open debt; the rules then keep a day they never opened closed, here too.
  */
 @Composable
 internal fun AlbumDay(calendarId: String, day: CalendarDay, isBuilder: Boolean, owesDebt: Boolean) {
-    // Front B's dialog says "Este día quedó vacío" on the same day; the album adds the X it cost.
     if (day.emptyAt != null) {
-        Text(if (isBuilder) "Este día quedó vacío: te costó una X." else "Este día quedó vacío: a tu pareja le costó una X.")
+        Text(emptyDayText(grace = day.grace, isBuilder = isBuilder))
         return
     }
     val state by produceState<AlbumDayState>(AlbumDayState.Loading, calendarId, day.id) {
@@ -81,6 +80,18 @@ internal fun AlbumDay(calendarId: String, day: CalendarDay, isBuilder: Boolean, 
             )
         }
     }
+}
+
+/**
+ * What the album says of a day the midnight job left empty. Front B's dialog
+ * says "Este día quedó vacío" on the same day; the album adds whose X it was
+ * (answer 57), or, for a day of a grace month ([grace]), that it cost none and
+ * no one, in the words the user approved.
+ */
+internal fun emptyDayText(grace: Boolean, isBuilder: Boolean): String = when {
+    grace -> "Este día quedó vacío. Era el mes de gracia: no costó X."
+    isBuilder -> "Este día quedó vacío: te costó una X."
+    else -> "Este día quedó vacío: a tu pareja le costó una X."
 }
 
 /** The seen mark, or null when there is none or it cannot be read: the day still shows. */
