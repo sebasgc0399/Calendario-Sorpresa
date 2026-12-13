@@ -19,6 +19,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -30,9 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogWindowProvider
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.SAVE_FAILED
 import com.calendariosorpresas.app.couple.saveCoupleSettings
@@ -41,12 +40,14 @@ import com.calendariosorpresas.app.ui.DestructiveButton
 import com.calendariosorpresas.app.ui.PageHeader
 import com.calendariosorpresas.app.ui.SecondaryButton
 import com.calendariosorpresas.app.ui.Spacing
+import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
 import com.calendariosorpresas.app.ui.picker.MonthDayPicker
 import com.calendariosorpresas.app.ui.picker.formatPickerDate
 import com.calendariosorpresas.app.ui.picker.parsePickerDate
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.MonthDay
 
@@ -171,7 +172,17 @@ internal fun AnniversaryPage(opened: MonthDay?, ledger: Ledger, saves: DateSaves
     val latest by rememberUpdatedState(ledger)
     var shown by rememberSaveable { mutableStateOf(opened?.let(::formatPickerDate)) }
     val question = remember { RemoveQuestion() }
-    if (question.asking) RemoveAnniversaryDialog(question)
+    val scope = rememberCoroutineScope()
+    val animate = remember { animatorsEnabled() }
+    if (question.asking) {
+        RemoveAnniversaryDialog(question, onGone = {
+            // The dialog's own exit fade plays over the page, which stays still; only then does the date go.
+            scope.launch {
+                delay(removalDelayMs(animate))
+                question.dialogGone()
+            }
+        })
+    }
     DatePage(
         picker = checkNotNull(datePicker(AccountPage.Anniversary(opened), parsePickerDate(shown))),
         problem = saves.problem,
@@ -194,12 +205,23 @@ internal fun AnniversaryPage(opened: MonthDay?, ledger: Ledger, saves: DateSaves
     )
 }
 
+/** The dialog's default exit fade, which Compose's Dialog reports no end of. */
+private const val DIALOG_EXIT_MS = 150L
+
+/**
+ * How long the anniversary waits after the question is dismissed before it
+ * goes and the page closes: the dialog's exit fade, or nothing when
+ * animations are off (ANIMATOR_DURATION_SCALE 0).
+ */
+internal fun removalDelayMs(animate: Boolean): Long = if (animate) DIALOG_EXIT_MS else 0L
+
 /**
  * The question before an anniversary leaves (UX batch S5, text 96), in the
  * order UX asked for: [ask] only shows it; [confirm] hides it and keeps the
- * `remove`, which runs once at [dialogGone], when the dialog has left the
- * screen, so it never shows over «Tu cuenta» while the page closes.
- * [cancel], or a dialog that leaves unanswered, removes nothing.
+ * `remove`, which runs once at [dialogGone], once the dialog has faded out
+ * over the page ([removalDelayMs]), so it never shows over «Tu cuenta».
+ * [cancel], or a dialog that leaves unanswered, removes nothing; a removal
+ * already confirmed is not asked again.
  */
 @Stable
 internal class RemoveQuestion {
@@ -209,6 +231,7 @@ internal class RemoveQuestion {
     private var confirmed = false
 
     fun ask(remove: () -> Unit) {
+        if (confirmed) return
         pending = remove
         confirmed = false
         asking = true
@@ -235,24 +258,16 @@ internal class RemoveQuestion {
 
 /**
  * «¿Quitar este aniversario?» (text 96) over the anniversary's page: a
- * Destructive «Quitar» and «Cancelar» under it. It appears with the dialog's
- * own fade; after «Quitar» it leaves at once, with no fade, and only then
- * does [question] remove the date and close the page.
+ * Destructive «Quitar» and «Cancelar» under it, coming and going with the
+ * dialog's default fade. [onGone] runs as it is dismissed, answered or not.
  */
 @Composable
-private fun RemoveAnniversaryDialog(question: RemoveQuestion) {
+private fun RemoveAnniversaryDialog(question: RemoveQuestion, onGone: () -> Unit) {
+    val latestGone by rememberUpdatedState(onGone)
     // Declared before the dialog, so it is forgotten after it: the dialog's window is already dismissed.
-    DisposableEffect(question) { onDispose { question.dialogGone() } }
+    DisposableEffect(question) { onDispose { latestGone() } }
     PaperDialog(title = REMOVE_ANNIVERSARY_TITLE, text = REMOVE_ANNIVERSARY_TEXT, onDismissRequest = question::cancel) {
-        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        DestructiveButton(
-            text = REMOVE_ANNIVERSARY_CONFIRM,
-            onClick = {
-                // The platform's empty animation style: the window goes without its exit fade.
-                window?.setWindowAnimations(android.R.style.Animation)
-                question.confirm()
-            },
-        )
+        DestructiveButton(text = REMOVE_ANNIVERSARY_CONFIRM, onClick = question::confirm)
         SecondaryButton(text = CANCEL_TEXT, onClick = question::cancel)
     }
 }

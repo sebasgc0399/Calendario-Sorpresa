@@ -59,6 +59,24 @@ class AuditPairingAccountTest {
     }
 
     @Test
+    fun `after «Quitar» the date waits out the dialog's 150 ms exit fade, and not at all with animations off`() {
+        assertEquals(150L, removalDelayMs(animate = true))
+        assertEquals(0L, removalDelayMs(animate = false))
+    }
+
+    @Test
+    fun `a removal already confirmed is not asked again while the dialog fades`() {
+        val question = RemoveQuestion()
+        var removed = 0
+        question.ask { removed++ }
+        question.confirm()
+        question.ask { removed += 10 }
+        assertFalse(question.asking)
+        question.dialogGone()
+        assertEquals(1, removed)
+    }
+
+    @Test
     fun `a dialog that leaves without an answer removes nothing`() {
         val question = RemoveQuestion()
         var removed = 0
