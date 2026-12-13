@@ -78,11 +78,12 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.calendar.cellPressEnd
 import com.calendariosorpresas.app.calendar.dayNumberSp
 import com.calendariosorpresas.app.calendar.followsFinger
+import com.calendariosorpresas.app.surprises.EditorStatus
+import com.calendariosorpresas.app.surprises.StatusPlacement
 import com.calendariosorpresas.app.ui.almanac.Haptic
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
 import com.calendariosorpresas.app.ui.almanac.PencilMark
@@ -90,7 +91,6 @@ import com.calendariosorpresas.app.ui.almanac.PressVeilMotion
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
 import com.calendariosorpresas.app.ui.almanac.rememberHaptics
 import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
-import com.calendariosorpresas.app.ui.buttonLine
 import com.calendariosorpresas.app.ui.outlinedButtonTextStyle
 import com.calendariosorpresas.app.ui.theme.AlfaSlabOne
 import com.calendariosorpresas.app.ui.theme.AlmanacTones
@@ -133,7 +133,13 @@ private const val GRID_LINE_ALPHA = 0.28f
  * [resultLayout] is how the result shows: beside its sheet on P1 and P4
  * ([ResultLayout.INLINE]), or as «Tu cuenta»'s hero page
  * ([ResultLayout.HERO]), whose region keeps one height and ends with the
- * action block, so the screen puts only its bottom margin under it.
+ * action block, so the screen puts only its bottom margin under it. There a
+ * failed save, [actionsStatus], shows directly above the action block (UX
+ * batch F5), with it.
+ *
+ * With [onRemoveAsked], «Quitar» first asks the screen, which shows its
+ * question and runs the `remove` it gets once the person confirms
+ * ([tapQuitar]); only then is [onRemoved] reported.
  */
 @Composable
 internal fun MonthDayPicker(
@@ -145,6 +151,8 @@ internal fun MonthDayPicker(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     resultLayout: ResultLayout = ResultLayout.INLINE,
+    actionsStatus: String? = null,
+    onRemoveAsked: ((remove: () -> Unit) -> Unit)? = null,
 ) {
     val date = remember(value) { parsePickerDate(value) }
     val animate = animatorsEnabled()
@@ -182,6 +190,7 @@ internal fun MonthDayPicker(
         }
     }
     BackHandler(enabled = onBack != null && state.rest !is PickerView.Page) { onBack?.invoke() }
+    val latestRemoveAsked by rememberUpdatedState(onRemoveAsked)
 
     Column(modifier.fillMaxWidth()) {
         StepCaption(state.caption, animate)
@@ -193,25 +202,34 @@ internal fun MonthDayPicker(
                 // A day's number as the grid's cell sizes it, so the flight starts and lands on the same type.
                 PickerGeometry(width, dayNumberSp(PickerGeometry(width).columnWidth, fontScale) * fontScale, mode, resultLayout)
             }
-            Region(state, state.frame(geometry), geometry)
+            Region(
+                state = state,
+                frame = state.frame(geometry),
+                g = geometry,
+                status = actionsStatus,
+                onQuitar = { tapQuitar(latestRemoveAsked, state::remove) },
+            )
         }
     }
 }
 
 /**
- * The step caption (80 A): a 20 dp line kept in every view (A20), crossfading
- * in 150 ms from each step's own trigger, a cut with «Quitar animaciones». A
- * polite live region with only the new step's words.
+ * The step caption (80 A): a line of at least 20 dp kept in every view
+ * (A20), as tall as its text at a larger font ([captionBoxHeight]),
+ * crossfading in 150 ms from each step's own trigger, a cut with «Quitar
+ * animaciones». A polite live region with only the new step's words.
  */
 @Composable
 private fun StepCaption(step: String?, animate: Boolean) {
     val muted = LocalPalette.current.muted
+    val style = captionStyle(MaterialTheme.typography)
+    val textLine = with(LocalDensity.current) { style.lineHeight.toDp() }
     val fade: FiniteAnimationSpec<Float> = if (animate) PickerTiming.captionFade.tween() else snap()
     Box(
         Modifier
             .padding(top = PickerSize.CAPTION_TOP.dp)
             .fillMaxWidth()
-            .height(PickerSize.CAPTION_LINE.dp)
+            .height(captionBoxHeight(textLine.value).dp)
             .clearAndSetSemantics {
                 if (step != null) {
                     contentDescription = step
@@ -221,17 +239,7 @@ private fun StepCaption(step: String?, animate: Boolean) {
     ) {
         Crossfade(targetState = step, animationSpec = fade, label = "step caption") { line ->
             if (line != null) {
-                Text(
-                    text = line,
-                    style = TextStyle(
-                        fontFamily = Roboto,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = PickerSize.CAPTION_TEXT.sp,
-                        lineHeight = PickerSize.CAPTION_LINE.sp,
-                    ),
-                    color = muted,
-                    maxLines = 1,
-                )
+                Text(text = line, style = style, color = muted, maxLines = 1)
             }
         }
     }
@@ -240,10 +248,11 @@ private fun StepCaption(step: String?, animate: Boolean) {
 /**
  * The region in [frame]: the grid, the one moving sheet with its page or its
  * result, the result's buttons (beside the inline sheet with its caps, or the
- * hero page's action block), the number.
+ * hero page's action block, with a failed save's [status] directly above it),
+ * the number. [onQuitar] is «Quitar»'s tap.
  */
 @Composable
-private fun Region(state: PickerState, frame: PickerFrame, g: PickerGeometry) {
+private fun Region(state: PickerState, frame: PickerFrame, g: PickerGeometry, status: String?, onQuitar: () -> Unit) {
     val buttons = when (g.layout) {
         ResultLayout.INLINE -> frame.sheet?.result ?: 0f
         ResultLayout.HERO -> frame.actions
@@ -251,7 +260,12 @@ private fun Region(state: PickerState, frame: PickerFrame, g: PickerGeometry) {
     Box(Modifier.fillMaxWidth().height(frame.regionHeight.dp)) {
         if (frame.grid > 0f) GridSheets(state, frame, g)
         frame.sheet?.let { sheet -> MovingSheetView(state, sheet, flying = frame.number?.date?.dayOfMonth, g) }
-        if (buttons > 0f) ResultButtons(state, buttons, g)
+        if (buttons > 0f) ResultButtons(state, buttons, g, onQuitar)
+        if (g.layout == ResultLayout.HERO && status != null && buttons > 0f) {
+            Box(Modifier.placeAbove(bottom = g.actionsTop, width = g.width).graphicsLayer { alpha = buttons }) {
+                EditorStatus(status, failed = true, placement = StatusPlacement.ABOVE_ACTIONS)
+            }
+        }
         frame.number?.let { FlyingNumberView(it) }
     }
 }
@@ -426,12 +440,14 @@ private fun PageContent(state: PickerState, sheet: MovingSheet, flying: Int?, g:
  * as its action block (B2).
  */
 @Composable
-private fun ResultButtons(state: PickerState, alpha: Float, g: PickerGeometry) {
+private fun ResultButtons(state: PickerState, alpha: Float, g: PickerGeometry, onQuitar: () -> Unit) {
     for (button in resultButtons(g.mode)) {
         key(button) {
             ResultButtonView(
                 state = state,
                 button = button,
+                g = g,
+                onQuitar = onQuitar,
                 modifier = Modifier
                     .place(g.button(button), wrapWidth = g.layout == ResultLayout.INLINE)
                     .graphicsLayer { this.alpha = alpha },
@@ -441,34 +457,42 @@ private fun ResultButtons(state: PickerState, alpha: Float, g: PickerGeometry) {
 }
 
 /**
- * One of the result's buttons, drawn with the button set's Secondary and
- * Destructive tokens (the theme's small shape, [buttonLine],
- * [outlinedButtonTextStyle]). «Cambiar»: its words in ink on the muted line, so it
- * doesn't compete with a filled primary button. «Quitar», destructive: its
- * line, its leading cross and its words in primary, no fill. Both lines at
- * full strength, for a 3:1 edge. Pressed, the button's own bounded ripple
- * inside its shape, and `VIRTUAL_KEY` on the touch-down ([Pressable]); a
- * button for TalkBack, read by its words.
+ * One of the result's buttons, drawn with the button set's tokens (the
+ * theme's small shape, [resultButtonLook], [outlinedButtonTextStyle], and
+ * [g]'s sizes: beside the inline sheet the compact Secondary, 44 drawn in a
+ * 48 touch box with 14 dp to its words; on the hero full width, 52):
+ * «Cambiar» a Secondary, its words in ink on the outline, so it doesn't
+ * compete with a filled primary button; «Quitar» a Destructive, its line,
+ * its 18 dp leading cross and its words in primary, no fill. Pressed, the
+ * button's own bounded ripple inside its drawn shape, and `VIRTUAL_KEY` on
+ * the touch-down ([Pressable]): a Material button inside a scroll would
+ * hold that haptic until the lift, so the picker keeps its own press
+ * handling. A button for TalkBack, read by its words. [onQuitar] is
+ * «Quitar»'s tap.
  */
 @Composable
-private fun ResultButtonView(state: PickerState, button: ResultButton, modifier: Modifier) {
+private fun ResultButtonView(state: PickerState, button: ResultButton, g: PickerGeometry, onQuitar: () -> Unit, modifier: Modifier) {
     val cambiar = button == ResultButton.CAMBIAR
-    val primary = MaterialTheme.colorScheme.primary
-    val words = if (cambiar) MaterialTheme.colorScheme.onBackground else primary
-    val line = if (cambiar) LocalPalette.current.muted else primary
+    val look = resultButtonLook(MaterialTheme.colorScheme, button)
+    val words = look.content
     val shape = MaterialTheme.shapes.small
+    val inline = g.layout == ResultLayout.INLINE
     Pressable(
         target = if (cambiar) PressTarget.CAMBIAR else PressTarget.QUITAR,
         enabled = state.takes(if (cambiar) PickerPart.CAMBIAR else PickerPart.QUITAR),
         veil = ripple(color = words),
-        onClick = if (cambiar) state::change else state::remove,
-        modifier = modifier
-            .border(buttonLine(line), shape)
+        onClick = if (cambiar) state::change else onQuitar,
+        modifier = modifier,
+        // Drawn at the set's size inside the touch box (compact: 44 in 48), the ripple bounded to it.
+        face = Modifier
+            .height(g.buttonFace.dp)
+            .then(if (inline) Modifier else Modifier.fillMaxWidth())
+            .border(look.line, shape)
             .clip(shape),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.align(Alignment.Center).padding(horizontal = PickerSize.BUTTON_PADDING.dp),
+            modifier = Modifier.padding(horizontal = g.buttonPadding.dp),
         ) {
             if (!cambiar) {
                 Icon(
@@ -539,6 +563,8 @@ private fun BoxScope.Abbreviation(month: Int, band: Float, alpha: Float = 1f) {
  * touch-down, read before the click as the grid's cell does, `VIRTUAL_KEY`
  * on the press and the rest by [pickerPressHaptic]; a button for TalkBack.
  * A part that does not take touches now ([enabled] false) answers nothing.
+ * With a [face], the part is drawn smaller than its touch box: the face,
+ * centred in it, holds the [content] and the veil.
  */
 @Composable
 private fun Pressable(
@@ -549,6 +575,7 @@ private fun Pressable(
     modifier: Modifier = Modifier,
     description: String? = null,
     selected: Boolean? = null,
+    face: Modifier? = null,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val press = remember { MutableInteractionSource() }
@@ -557,9 +584,15 @@ private fun Pressable(
         press.interactions.collect { interaction -> pickerPressHaptic(target, interaction)?.let(haptics::perform) }
     }
     Box(
-        content = content,
+        content = {
+            if (face == null) {
+                content()
+            } else {
+                Box(contentAlignment = Alignment.Center, modifier = face.align(Alignment.Center).indication(press, veil), content = content)
+            }
+        },
         modifier = modifier
-            .indication(press, veil)
+            .then(if (face == null) Modifier.indication(press, veil) else Modifier)
             .pointerInput(press, enabled) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
@@ -580,6 +613,14 @@ private fun Pressable(
                 if (selected != null) this.selected = selected
             },
     )
+}
+
+/** Places this across [width] dp with its bottom at [bottom] dp in its parent: a line over the hero's action block. */
+private fun Modifier.placeAbove(bottom: Float, width: Float): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(Constraints(maxWidth = width.dp.roundToPx().coerceAtLeast(0)))
+    layout(constraints.constrainWidth(placeable.width), constraints.constrainHeight(placeable.height)) {
+        placeable.place(0, bottom.dp.roundToPx() - placeable.height)
+    }
 }
 
 /**
