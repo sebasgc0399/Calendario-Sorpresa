@@ -1,0 +1,580 @@
+package com.calendariosorpresas.app.ui.picker
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.Indication
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.calendar.cellPressEnd
+import com.calendariosorpresas.app.calendar.dayNumberSp
+import com.calendariosorpresas.app.calendar.followsFinger
+import com.calendariosorpresas.app.ui.almanac.Haptic
+import com.calendariosorpresas.app.ui.almanac.PencilAsset
+import com.calendariosorpresas.app.ui.almanac.PencilMark
+import com.calendariosorpresas.app.ui.almanac.PressVeilMotion
+import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
+import com.calendariosorpresas.app.ui.almanac.rememberHaptics
+import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
+import com.calendariosorpresas.app.ui.theme.AlfaSlabOne
+import com.calendariosorpresas.app.ui.theme.AlmanacTones
+import com.calendariosorpresas.app.ui.theme.AlmanacType
+import com.calendariosorpresas.app.ui.theme.LocalPalette
+import com.calendariosorpresas.app.ui.theme.Roboto
+import java.time.MonthDay
+import kotlin.coroutines.cancellation.CancellationException
+
+/** A sheet's outline: its 3.2 dp top corners (the album thumbnail's 2 dp × 1.6). */
+private val SheetShape = RoundedCornerShape(topStart = PickerSize.SHEET_CORNER.dp, topEnd = PickerSize.SHEET_CORNER.dp)
+
+/** The pencil circle's opacity, as the grid's today circle. */
+private const val CIRCLE_ALPHA = 0.92f
+
+/** The page's grid line on each cell's top: muted at 28 %. */
+private const val GRID_LINE_ALPHA = 0.28f
+
+/**
+ * The month-day picker (U2.4-U2.6; Video Studio's
+ * `storyboards/almanaque/selector-cumple/SPEC.md`, T38): the step caption
+ * under the screen's question line, then the region with the twelve month
+ * sheets, a month's page of days, or the result sheet «7 / ABRIL» with
+ * «Cambiar» and, in [PickerMode.ANNIVERSARY], «Quitar». It owns every view
+ * and move between them. The screen owns the question line («¿Cuál es tu
+ * cumpleaños?», «Aniversario»), the button under the picker, which rides
+ * the picker's height (D3f, C5), and the close after «Quitar».
+ *
+ * [value] is the saved date as "--MM-DD", or null; with [startOnResult] and
+ * a saved date the picker opens on its result, at rest. [onChosen] gets the
+ * new date at D1's end, with `CONFIRM`: the choice is complete then, so
+ * «Invitar» and «Unirme» can enable as a cut. [onRemoved] is «Quitar»'s
+ * lift: the screen deletes the anniversary and closes. The page's back (its
+ * arrow, a 3-button back, the predictive back) is the picker's own; a back
+ * on the grid or the result goes to [onBack], or to the screen's handler
+ * when [onBack] is null. The picker opens from [value] as it first shows and
+ * adopts later values for its next page and «Cambiar», so a screen that
+ * loads the saved date shows the picker once it has it.
+ */
+@Composable
+internal fun MonthDayPicker(
+    value: String?,
+    mode: PickerMode,
+    startOnResult: Boolean,
+    onChosen: (String) -> Unit,
+    onRemoved: () -> Unit,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+) {
+    val date = remember(value) { parsePickerDate(value) }
+    val animate = animatorsEnabled()
+    val haptics = rememberHaptics()
+    val currentHaptics by rememberUpdatedState(haptics)
+    val currentChosen by rememberUpdatedState(onChosen)
+    val currentRemoved by rememberUpdatedState(onRemoved)
+    val scope = rememberCoroutineScope()
+    var savedView by rememberSaveable { mutableStateOf<String?>(null) }
+    val state = remember {
+        PickerState(
+            initial = viewFromKey(savedView) ?: initialView(date, startOnResult),
+            saved = date,
+            scope = scope,
+            events = PickerEvents(
+                confirm = { currentHaptics.perform(Haptic.CONFIRM) },
+                chosen = { currentChosen(formatPickerDate(it)) },
+                removed = { currentRemoved() },
+            ),
+            animate = animate,
+        )
+    }
+    SideEffect { state.animate = animate }
+    LaunchedEffect(date) { state.adopt(date) }
+    LaunchedEffect(state) { snapshotFlow { viewKey(state.rest) }.collect { savedView = it } }
+
+    // M3 on the page: a 3-button back takes the arrow's path; the gesture seeks it under the finger (§2).
+    PredictiveBackHandler(enabled = state.rest is PickerView.Page && !state.removed) { progress ->
+        try {
+            progress.collect { event -> if (followsFinger(event)) state.seekBack(event.progress) }
+            state.commitBack()
+        } catch (cancelled: CancellationException) {
+            state.cancelBack()
+            throw cancelled
+        }
+    }
+    BackHandler(enabled = onBack != null && state.rest !is PickerView.Page) { onBack?.invoke() }
+
+    Column(modifier.fillMaxWidth()) {
+        StepCaption(state.caption, animate)
+        Spacer(Modifier.height(PickerSize.CAPTION_GAP.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val fontScale = LocalDensity.current.fontScale
+            val width = if (constraints.hasBoundedWidth) maxWidth.value else PickerSize.DESIGN_WIDTH
+            val geometry = remember(width, fontScale) {
+                // A day's number as the grid's cell sizes it, so the flight starts and lands on the same type.
+                PickerGeometry(width, dayNumberSp(PickerGeometry(width).columnWidth, fontScale) * fontScale)
+            }
+            Region(state, state.frame(geometry), geometry, mode)
+        }
+    }
+}
+
+/**
+ * The step caption (80 A): a 20 dp line kept in every view (A20), crossfading
+ * in 150 ms from each step's own trigger, a cut with «Quitar animaciones». A
+ * polite live region with only the new step's words.
+ */
+@Composable
+private fun StepCaption(step: String?, animate: Boolean) {
+    val muted = LocalPalette.current.muted
+    val fade: FiniteAnimationSpec<Float> = if (animate) PickerTiming.captionFade.tween() else snap()
+    Box(
+        Modifier
+            .padding(top = PickerSize.CAPTION_TOP.dp)
+            .fillMaxWidth()
+            .height(PickerSize.CAPTION_LINE.dp)
+            .clearAndSetSemantics {
+                if (step != null) {
+                    contentDescription = step
+                    liveRegion = LiveRegionMode.Polite
+                }
+            },
+    ) {
+        Crossfade(targetState = step, animationSpec = fade, label = "step caption") { line ->
+            if (line != null) {
+                Text(
+                    text = line,
+                    style = TextStyle(
+                        fontFamily = Roboto,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = PickerSize.CAPTION_TEXT.sp,
+                        lineHeight = PickerSize.CAPTION_LINE.sp,
+                    ),
+                    color = muted,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** The region in [frame]: the grid, the one moving sheet with its page or its result, the buttons, the number. */
+@Composable
+private fun Region(state: PickerState, frame: PickerFrame, g: PickerGeometry, mode: PickerMode) {
+    Box(Modifier.fillMaxWidth().height(frame.regionHeight.dp)) {
+        if (frame.grid > 0f) GridSheets(state, frame, g)
+        frame.sheet?.let { sheet ->
+            MovingSheetView(state, sheet, flying = frame.number?.date?.dayOfMonth, g)
+            if (sheet.result > 0f) ResultButtons(state, sheet.result, g, mode)
+        }
+        frame.number?.let { FlyingNumberView(it) }
+    }
+}
+
+/** M1: the twelve sheets, each a button described by its month («abril»); the one moving is [PickerFrame.gridHides]. */
+@Composable
+private fun GridSheets(state: PickerState, frame: PickerFrame, g: PickerGeometry) {
+    val tones = LocalPalette.current.almanac
+    val takes = state.takes(PickerPart.GRID)
+    // The sheet-shaped veil, over the paper and the band, under the abbreviation.
+    val veil = rememberPressVeil(SheetShape)
+    for (month in 1..12) {
+        if (month == frame.gridHides) continue
+        key(month) {
+            Pressable(
+                target = PressTarget.SHEET,
+                enabled = takes,
+                veil = veil,
+                onClick = { state.openMonth(month) },
+                description = monthDescription(month),
+                modifier = Modifier
+                    .place(g.sheet(month))
+                    .graphicsLayer { alpha = frame.grid }
+                    .sheetPaper(PickerSize.SHEET_BAND, tones),
+            ) {
+                Abbreviation(month, PickerSize.SHEET_BAND)
+            }
+        }
+    }
+}
+
+/**
+ * The sheet that moves (M2, M3, D3, C1) or rests as the page or the result:
+ * one surface, its band and rings, its face's abbreviation, the page band's
+ * name, the page's content kept at the page's size and revealed as the sheet
+ * grows (A3), and the result's caps. The day [flying] is the number's, not
+ * the page's.
+ */
+@Composable
+private fun MovingSheetView(state: PickerState, sheet: MovingSheet, flying: Int?, g: PickerGeometry) {
+    val palette = LocalPalette.current
+    val result = (state.rest as? PickerView.Result)?.date?.takeIf { state.move == null }
+    Box(
+        Modifier
+            .place(sheet.bounds)
+            .sheetPaper(sheet.band, palette.almanac)
+            .clip(SheetShape)
+            .then(if (result != null) Modifier.semantics { contentDescription = resultText(result).spoken } else Modifier),
+    ) {
+        if (sheet.face > 0f) Abbreviation(sheet.month, sheet.band, sheet.face)
+        if (sheet.label > 0f) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(sheet.band.dp)
+                    .graphicsLayer { alpha = sheet.label }
+                    .clearAndSetSemantics {},
+            ) {
+                Text(
+                    text = pageBandLabel(sheet.month),
+                    style = drawnText(Roboto, FontWeight.Medium, PickerSize.BAND_LABEL, PickerSize.BAND_LETTER_SPACING),
+                    color = palette.almanac.onBand,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        if (sheet.result > 0f) {
+            // The result's face: the month in the board's caps, centred on the 178 dp sheet from y 31.
+            Box(
+                contentAlignment = Alignment.TopCenter,
+                modifier = Modifier
+                    .place(PickerSize.RESULT)
+                    .graphicsLayer { alpha = sheet.result }
+                    .clearAndSetSemantics {},
+            ) {
+                Text(
+                    text = pageBandLabel(sheet.month),
+                    style = drawnText(Roboto, FontWeight.Medium, PickerSize.CAPS, PickerSize.BAND_LETTER_SPACING),
+                    color = palette.muted,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(top = PickerSize.CAPS_TOP.dp).wrapContentSize(unbounded = true),
+                )
+            }
+        }
+        if (sheet.page > 0f) PageContent(state, sheet, flying, g)
+    }
+}
+
+/**
+ * A month's page: the back arrow and the days, each a button described like
+ * «7 de abril», with the grid line on each cell's top; the mark's pencil
+ * circle drawing or whole, and the one fading as the mark moved.
+ */
+@Composable
+private fun PageContent(state: PickerState, sheet: MovingSheet, flying: Int?, g: PickerGeometry) {
+    val month = sheet.month
+    val takes = state.takes(PickerPart.PAGE)
+    val ink = MaterialTheme.colorScheme.onSurface
+    val primary = MaterialTheme.colorScheme.primary
+    val line = LocalPalette.current.muted.copy(alpha = GRID_LINE_ALPHA)
+    val dayVeil = rememberPressVeil(CircleShape, PressVeilMotion.DISC)
+    val arrowVeil = rememberPressVeil(CircleShape)
+    val numberSize = drawnSize(g.dayNumber)
+    Box(
+        Modifier
+            .place(g.page)
+            .graphicsLayer {
+                alpha = sheet.page
+                translationY = sheet.pageRise.dp.toPx()
+            },
+    ) {
+        Pressable(
+            target = PressTarget.ARROW,
+            enabled = takes,
+            veil = arrowVeil,
+            onClick = state::back,
+            description = MONTH_PAGE_BACK_LABEL,
+            modifier = Modifier.place(PickerSize.BACK),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.album_back),
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+        for (day in 1..daysInMonth(month)) {
+            key(day) {
+                Pressable(
+                    target = PressTarget.DAY,
+                    enabled = takes,
+                    veil = dayVeil,
+                    onClick = { state.tapDay(day) },
+                    description = dayDescription(MonthDay.of(month, day)),
+                    selected = day == state.mark,
+                    modifier = Modifier
+                        .place(g.dayCell(day))
+                        .drawBehind { drawRect(line, size = Size(size.width, 1.dp.toPx())) },
+                )
+                if (day != flying) DayNumber(day, g.dayNumber(day), numberSize, ink)
+            }
+        }
+        val mark = state.mark
+        if (mark != null && mark != flying) {
+            PencilMark(
+                asset = PencilAsset.TODAY_CIRCLE,
+                color = primary,
+                alpha = CIRCLE_ALPHA,
+                progress = { state.circle },
+                modifier = Modifier.place(g.dayRing(mark)).clearAndSetSemantics {},
+            )
+        }
+        state.fading?.let { fading ->
+            PencilMark(
+                asset = PencilAsset.TODAY_CIRCLE,
+                color = primary,
+                alpha = CIRCLE_ALPHA * state.fadingAlpha,
+                progress = { state.fadingCircle },
+                modifier = Modifier.place(g.dayRing(fading)).clearAndSetSemantics {},
+            )
+        }
+    }
+}
+
+/** «Cambiar» and an anniversary's «Quitar» beside the result: Roboto 500 15, primary, 48 dp tall, a stadium veil. */
+@Composable
+private fun ResultButtons(state: PickerState, alpha: Float, g: PickerGeometry, mode: PickerMode) {
+    val primary = MaterialTheme.colorScheme.primary
+    val veilHeight = (PickerSize.BUTTON_HEIGHT - 2 * PickerSize.BUTTON_VEIL_INSET).dp
+    val veil = rememberPressVeil(RoundedCornerShape(PickerSize.BUTTON_VEIL_RADIUS.dp), DpSize(Dp.Unspecified, veilHeight))
+    for (button in resultButtons(mode)) {
+        val box = g.button(button)
+        val cambiar = button == ResultButton.CAMBIAR
+        key(button) {
+            Pressable(
+                target = if (cambiar) PressTarget.CAMBIAR else PressTarget.QUITAR,
+                enabled = state.takes(if (cambiar) PickerPart.CAMBIAR else PickerPart.QUITAR),
+                veil = veil,
+                onClick = if (cambiar) state::change else state::remove,
+                modifier = Modifier
+                    .place(box, wrapWidth = true)
+                    .graphicsLayer { this.alpha = alpha },
+            ) {
+                Text(
+                    text = buttonLabel(button),
+                    style = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = PickerSize.BUTTON_TEXT.sp),
+                    color = primary,
+                    maxLines = 1,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = PickerSize.BUTTON_PADDING.dp),
+                )
+            }
+        }
+    }
+}
+
+/** The chosen number and its circle, flying (D3a-b, C2) or on the result: ink to primary on the way. */
+@Composable
+private fun FlyingNumberView(number: FlyingNumber) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val primary = MaterialTheme.colorScheme.primary
+    PencilMark(
+        asset = PencilAsset.TODAY_CIRCLE,
+        color = primary,
+        alpha = CIRCLE_ALPHA,
+        modifier = Modifier.place(number.ring).clearAndSetSemantics {},
+    )
+    DayNumber(number.date.dayOfMonth, number.number, drawnSize(number.number.height), lerp(ink, primary, number.primary))
+}
+
+/** [day]'s number in Main's cell type, [size] tall, centred in [box]. */
+@Composable
+private fun DayNumber(day: Int, box: Rect, size: TextUnit, color: Color) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.place(box).clearAndSetSemantics {}) {
+        Text(
+            text = "$day",
+            style = AlmanacType.dayNumber.copy(fontSize = size, lineHeight = 1.em),
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.wrapContentSize(unbounded = true),
+        )
+    }
+}
+
+/** A grid sheet's face: its month's abbreviation (Alfa Slab 28, muted), centred under the band. */
+@Composable
+private fun BoxScope.Abbreviation(month: Int, band: Float, alpha: Float = 1f) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .matchParentSize()
+            .padding(top = band.dp)
+            .graphicsLayer { this.alpha = alpha }
+            .clearAndSetSemantics {},
+    ) {
+        Text(
+            text = monthAbbreviation(month),
+            style = TextStyle(fontFamily = AlfaSlabOne, fontSize = drawnSize(PickerSize.ABBREVIATION), lineHeight = 1.em),
+            color = LocalPalette.current.muted,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/**
+ * Something the finger presses (selector-cumple §7): the [veil] from the
+ * touch-down, read before the click as the grid's cell does, `VIRTUAL_KEY`
+ * on the press and the rest by [pickerPressHaptic]; a button for TalkBack.
+ * A part that does not take touches now ([enabled] false) answers nothing.
+ */
+@Composable
+private fun Pressable(
+    target: PressTarget,
+    enabled: Boolean,
+    veil: Indication,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    selected: Boolean? = null,
+    content: @Composable BoxScope.() -> Unit = {},
+) {
+    val press = remember { MutableInteractionSource() }
+    val haptics = rememberHaptics()
+    LaunchedEffect(press, target) {
+        press.interactions.collect { interaction -> pickerPressHaptic(target, interaction)?.let(haptics::perform) }
+    }
+    Box(
+        content = content,
+        modifier = modifier
+            .indication(press, veil)
+            .pointerInput(press, enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Initial)
+                    val pressing = PressInteraction.Press(down.position)
+                    press.tryEmit(pressing)
+                    var lifted = false
+                    try {
+                        lifted = waitForUpOrCancellation(PointerEventPass.Initial) != null
+                    } finally {
+                        press.tryEmit(cellPressEnd(pressing, lifted))
+                    }
+                }
+            }
+            .clickable(interactionSource = null, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics {
+                if (description != null) contentDescription = description
+                if (selected != null) this.selected = selected
+            },
+    )
+}
+
+/**
+ * Places this at [box] (dp in its parent), [box]'s size whatever room the
+ * parent leaves, so a sheet can outgrow the region as it moves; with
+ * [wrapWidth] its width is its content's, up to [box]'s.
+ */
+private fun Modifier.place(box: Rect, wrapWidth: Boolean = false): Modifier = layout { measurable, constraints ->
+    val width = box.width.dp.roundToPx().coerceAtLeast(0)
+    val height = box.height.dp.roundToPx().coerceAtLeast(0)
+    val placeable = measurable.measure(
+        if (wrapWidth) Constraints(maxWidth = width, minHeight = height, maxHeight = height) else Constraints.fixed(width, height),
+    )
+    layout(constraints.constrainWidth(placeable.width), constraints.constrainHeight(placeable.height)) {
+        placeable.place(box.left.dp.roundToPx(), box.top.dp.roundToPx())
+    }
+}
+
+/** A sheet's paper: its 2 dp shadow, the face, the band [band] dp tall and its two rings (13 × 4, 23.5 % in). */
+private fun Modifier.sheetPaper(band: Float, tones: AlmanacTones): Modifier = drawBehind {
+    val corner = CornerRadius(PickerSize.SHEET_CORNER.dp.toPx())
+    fun topRounded(rect: Rect) = Path().apply { addRoundRect(RoundRect(rect, topLeft = corner, topRight = corner)) }
+    val shadow = 2.dp.toPx()
+    drawPath(topRounded(Rect(0f, shadow, size.width, size.height + shadow)), tones.shadow)
+    drawPath(topRounded(Rect(Offset.Zero, size)), tones.sheet)
+    val bandHeight = band.dp.toPx().coerceAtMost(size.height)
+    drawPath(topRounded(Rect(0f, 0f, size.width, bandHeight)), tones.band)
+    val ring = Size(PickerSize.RING_WIDTH.dp.toPx(), PickerSize.RING_HEIGHT.dp.toPx())
+    val inset = size.width * PickerSize.RING_INSET
+    val top = (bandHeight - ring.height) / 2f
+    listOf(inset, size.width - inset - ring.width).forEach { left ->
+        drawRoundRect(tones.rings, Offset(left, top), ring, CornerRadius(1.dp.toPx()))
+    }
+}
+
+/** A size in dp as text units: the sheets' type is a drawing, fixed whatever the phone's font size. */
+@Composable
+private fun drawnSize(dp: Float): TextUnit = with(LocalDensity.current) { dp.dp.toSp() }
+
+/** A drawn line of type on a sheet, [size] dp with [spacing] dp between letters. */
+@Composable
+private fun drawnText(family: FontFamily, weight: FontWeight, size: Float, spacing: Float) =
+    TextStyle(
+        fontFamily = family,
+        fontWeight = weight,
+        fontSize = drawnSize(size),
+        lineHeight = drawnSize(size),
+        letterSpacing = drawnSize(spacing),
+    )
