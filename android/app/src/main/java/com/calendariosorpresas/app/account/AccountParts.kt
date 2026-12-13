@@ -140,6 +140,30 @@ internal fun AccountRow(
     enabled: Boolean = true,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
+    AccountRow(
+        icon = { ink -> Icon(painterResource(icon), contentDescription = null, tint = ink, modifier = Modifier.size(24.dp)) },
+        title = title,
+        summary = summary,
+        onClick = onClick,
+        enabled = enabled,
+        trailing = trailing,
+    )
+}
+
+/**
+ * [AccountRow] with a drawn [icon], 24 dp in the given ink; with no
+ * [summary] the row shows its title alone (a date row with nothing saved,
+ * «Agregar aniversario»).
+ */
+@Composable
+internal fun AccountRow(
+    icon: @Composable (ink: Color) -> Unit,
+    title: String,
+    summary: String?,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
     val ink = MaterialTheme.colorScheme.onBackground
     val muted = LocalPalette.current.muted
     Row(
@@ -151,10 +175,10 @@ internal fun AccountRow(
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(start = 20.dp, top = 10.dp, end = 16.dp, bottom = 10.dp),
     ) {
-        Icon(painterResource(icon), contentDescription = null, tint = ink, modifier = Modifier.size(24.dp))
+        icon(ink)
         Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
             Text(text = title, style = entryTitleStyle(), color = ink)
-            Text(text = summary, style = MaterialTheme.typography.bodySmall, color = muted)
+            summary?.let { Text(text = it, style = MaterialTheme.typography.bodySmall, color = muted) }
         }
         trailing()
         if (enabled) {
