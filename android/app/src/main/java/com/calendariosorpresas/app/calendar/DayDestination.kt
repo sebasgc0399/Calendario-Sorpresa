@@ -431,6 +431,15 @@ internal data class StageMotion(
 internal fun handsOff(stage: DayStage): Boolean = stage is DayStage.Day && stage.source == DaySource.SHEET
 
 /**
+ * When [stage]'s parts that do not fly come in on their own (sorpresa H5): on
+ * the sheet's day, the top bar, the header's caps line, type label and ★ tag,
+ * and the content all fade in and rise 24 dp from R + 200 to R + 500, once the
+ * cover is opaque; the number and the glyph fly on H4 instead. Null on every
+ * other stage, whose parts come in with the day itself (abrir-dia O5).
+ */
+internal fun dayEntrance(stage: DayStage): Timing? = SheetHandOff.content.takeIf { handsOff(stage) }
+
+/**
  * Whether the waiting sheet stays drawn on the page, under the day that
  * covers it (sorpresa H3), while the host goes to [to]: only on the way to
  * the sheet's day. A back gesture taking that day home ([gestureDay]), or any
@@ -486,7 +495,8 @@ internal fun landingConfirms(day: DayStage.Day, date: LocalDate, person: String,
  * path the host takes ([stageMotion]); with «Quitar animaciones» nothing
  * flies. On the page, [cell] gives the keys only to the cell of [cellDay]
  * ([cellFlightDay]), and [pad] to the waiting sheet's pad. On the day the
- * sheet [handsOff] to, [rises] lifts its content after the cover.
+ * sheet [handsOff] to, [rises] brings each part that does not fly in on the
+ * stage's [entrance] ([dayEntrance]), after the cover.
  */
 @Stable
 internal class DayFlights(
@@ -495,7 +505,7 @@ internal class DayFlights(
     private val bounds: BoundsTransform,
     private val enabled: Boolean,
     val cellDay: OpenDayKey?,
-    private val handsOff: Boolean = false,
+    private val entrance: Timing? = null,
 ) {
     /**
      * [key]'s shared bounds, its content scaled to them. One glyph shows on the
@@ -547,17 +557,20 @@ internal class DayFlights(
     }
 
     /**
-     * The content of the day the sheet hands off to (sorpresa H5): it fades in
-     * and rises 24 dp once the cover is opaque, R + 200 to R + 500, on STD;
-     * nothing on any other open.
+     * One part of the day the sheet hands off to that does not fly (sorpresa
+     * H5): the top bar, the header or the content. It fades in and rises 24 dp
+     * once the cover is opaque, R + 200 to R + 500, on STD; nothing on any
+     * other open. Call it once per part: each needs its own modifier. A flying
+     * number or glyph inside the part is drawn above the day while it flies,
+     * so the part's fade and rise leave it alone.
      */
     @Composable
     fun rises(): Modifier {
-        if (!enabled || !handsOff) return Modifier
+        val timing = entrance?.takeIf { enabled } ?: return Modifier
         val rise = with(LocalDensity.current) { SheetHandOff.RISE_DP.dp.roundToPx() }
         return with(visibility) {
             Modifier.animateEnterExit(
-                enter = fadeIn(SheetHandOff.content.tween()) + slideInVertically(SheetHandOff.content.tween()) { rise },
+                enter = fadeIn(timing.tween()) + slideInVertically(timing.tween()) { rise },
                 exit = ExitTransition.None,
             )
         }
@@ -655,8 +668,8 @@ internal fun DayDestination(
             contentKey = ::stageKey,
         ) { stage ->
             val shared = this@SharedTransitionLayout
-            val handsOff = handsOff(stage)
-            val flights = remember(this, cellDay, animate, handsOff) { DayFlights(shared, this, bounds, animate, cellDay, handsOff) }
+            val entrance = dayEntrance(stage)
+            val flights = remember(this, cellDay, animate, entrance) { DayFlights(shared, this, bounds, animate, cellDay, entrance) }
             Box(
                 Modifier
                     .fillMaxSize()

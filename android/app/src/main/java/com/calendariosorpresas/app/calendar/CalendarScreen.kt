@@ -769,7 +769,10 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 knownType = knownType,
                 numberModifier = flights.flies(DayFlightKey.number(key.calendarId, day.date), fades = outlined),
                 glyphModifier = flights.flies(DayFlightKey.glyph(key.calendarId, day.date)),
-                // From the sheet, the content rises once the day covers it (sorpresa H5).
+                // From the sheet, every part that does not fly rises once the day covers it
+                // (sorpresa H5): the top bar, the header's caps line, type label and ★ tag, the content.
+                topBarModifier = flights.rises(),
+                headerModifier = flights.rises(),
                 contentModifier = flights.rises(),
             )
         }

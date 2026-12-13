@@ -7,6 +7,7 @@ import com.calendariosorpresas.app.ui.almanac.SheetHandOff
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,6 +43,17 @@ class DayHandOffTest {
         assertFalse(handsOff(gridDay))
         assertFalse(handsOff(DayStage.Day(tenth, DaySource.RESTORED)))
         assertFalse(handsOff(DayStage.Main))
+    }
+
+    @Test
+    fun `the sheet's day brings its top bar, header and content in after the cover, and no other open does`() {
+        // H5: fade and a 24 dp rise from R + 200 to R + 500, for every part that does not fly (the number and the
+        // glyph fly on H4's shared bounds, drawn above the day while they do).
+        assertEquals(SheetHandOff.content, dayEntrance(sheetDay))
+        // The grid's open and a restored day come in with the day itself (abrir-dia O5), as before.
+        assertNull(dayEntrance(gridDay))
+        assertNull(dayEntrance(DayStage.Day(tenth, DaySource.RESTORED)))
+        assertNull(dayEntrance(DayStage.Main))
     }
 
     @Test

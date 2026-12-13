@@ -74,8 +74,9 @@ import java.time.LocalDate
  * fill, or the sheet's surprise). The header scrolls with the day, so the
  * roulette's winner flies into its glyph slot inside the same scrolling clip.
  * [numberModifier] and [glyphModifier] go on the header's number and glyph
- * box, [contentModifier] on everything under the header: the slots for the
- * flights and the content's entrance.
+ * box, [topBarModifier] on the top bar, [headerModifier] on the whole header
+ * and [contentModifier] on everything under the header: the slots for the
+ * flights and for the entrance of the parts that do not fly (sorpresa H5).
  */
 @Composable
 internal fun DayScreen(
@@ -94,6 +95,8 @@ internal fun DayScreen(
     knownType: SurpriseType? = null,
     numberModifier: Modifier = Modifier,
     glyphModifier: Modifier = Modifier,
+    topBarModifier: Modifier = Modifier,
+    headerModifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
 ) {
     val slot = remember(calendarId, dayId) { DayHeaderSlot() }
@@ -110,7 +113,7 @@ internal fun DayScreen(
         contentColor = colors.onBackground,
     ) {
         Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
-            DayTopBar(title = dayTopBarTitle(calendarTitle, isBuilder), onBack = onBack)
+            DayTopBar(title = dayTopBarTitle(calendarTitle, isBuilder), onBack = onBack, modifier = topBarModifier)
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -125,6 +128,7 @@ internal fun DayScreen(
                     isEmptyDay = isEmptyDay,
                     isSpecial = isSpecialDay,
                     slot = slot,
+                    modifier = headerModifier,
                     numberModifier = numberModifier,
                     glyphModifier = glyphModifier,
                 )
@@ -153,10 +157,10 @@ internal fun DayScreen(
  * A0) instead of a ripple, and the [title] centred, 13 sp, muted.
  */
 @Composable
-private fun DayTopBar(title: String, onBack: () -> Unit) {
+private fun DayTopBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp),
     ) {
