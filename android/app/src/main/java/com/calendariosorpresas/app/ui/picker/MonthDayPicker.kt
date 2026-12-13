@@ -6,6 +6,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Indication
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -68,8 +70,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -77,6 +77,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
+import com.calendariosorpresas.app.account.PlainButtonLook
+import com.calendariosorpresas.app.account.plainButtonBorder
+import com.calendariosorpresas.app.account.plainButtonTextStyle
 import com.calendariosorpresas.app.calendar.cellPressEnd
 import com.calendariosorpresas.app.calendar.dayNumberSp
 import com.calendariosorpresas.app.calendar.followsFinger
@@ -178,9 +181,9 @@ internal fun MonthDayPicker(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val fontScale = LocalDensity.current.fontScale
             val width = if (constraints.hasBoundedWidth) maxWidth.value else PickerSize.DESIGN_WIDTH
-            val geometry = remember(width, fontScale) {
+            val geometry = remember(width, fontScale, mode) {
                 // A day's number as the grid's cell sizes it, so the flight starts and lands on the same type.
-                PickerGeometry(width, dayNumberSp(PickerGeometry(width).columnWidth, fontScale) * fontScale)
+                PickerGeometry(width, dayNumberSp(PickerGeometry(width).columnWidth, fontScale) * fontScale, mode)
             }
             Region(state, state.frame(geometry), geometry, mode)
         }
@@ -402,34 +405,49 @@ private fun PageContent(state: PickerState, sheet: MovingSheet, flying: Int?, g:
     }
 }
 
-/** «Cambiar» and an anniversary's «Quitar» beside the result: Roboto 500 15, primary, 48 dp tall, a stadium veil. */
+/** «Cambiar» and an anniversary's «Quitar» beside the result (A): each as wide as its words and 16 dp each side. */
 @Composable
 private fun ResultButtons(state: PickerState, alpha: Float, g: PickerGeometry, mode: PickerMode) {
-    val primary = MaterialTheme.colorScheme.primary
-    val veilHeight = (PickerSize.BUTTON_HEIGHT - 2 * PickerSize.BUTTON_VEIL_INSET).dp
-    val veil = rememberPressVeil(RoundedCornerShape(PickerSize.BUTTON_VEIL_RADIUS.dp), DpSize(Dp.Unspecified, veilHeight))
     for (button in resultButtons(mode)) {
-        val box = g.button(button)
-        val cambiar = button == ResultButton.CAMBIAR
         key(button) {
-            Pressable(
-                target = if (cambiar) PressTarget.CAMBIAR else PressTarget.QUITAR,
-                enabled = state.takes(if (cambiar) PickerPart.CAMBIAR else PickerPart.QUITAR),
-                veil = veil,
-                onClick = if (cambiar) state::change else state::remove,
+            ResultButtonView(
+                state = state,
+                button = button,
                 modifier = Modifier
-                    .place(box, wrapWidth = true)
+                    .place(g.button(button), wrapWidth = true)
                     .graphicsLayer { this.alpha = alpha },
-            ) {
-                Text(
-                    text = buttonLabel(button),
-                    style = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = PickerSize.BUTTON_TEXT.sp),
-                    color = primary,
-                    maxLines = 1,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = PickerSize.BUTTON_PADDING.dp),
-                )
-            }
+            )
         }
+    }
+}
+
+/**
+ * One of the result's buttons in account's PlainButton look
+ * ([PlainButtonLook]): its words in ink on a muted line, so it doesn't
+ * compete with a filled primary button. Pressed, the button's own bounded
+ * ripple inside its shape, and `VIRTUAL_KEY` on the touch-down
+ * ([Pressable]); a button for TalkBack, read by its words.
+ */
+@Composable
+private fun ResultButtonView(state: PickerState, button: ResultButton, modifier: Modifier) {
+    val cambiar = button == ResultButton.CAMBIAR
+    val ink = MaterialTheme.colorScheme.onBackground
+    Pressable(
+        target = if (cambiar) PressTarget.CAMBIAR else PressTarget.QUITAR,
+        enabled = state.takes(if (cambiar) PickerPart.CAMBIAR else PickerPart.QUITAR),
+        veil = ripple(color = ink),
+        onClick = if (cambiar) state::change else state::remove,
+        modifier = modifier
+            .border(plainButtonBorder(LocalPalette.current.muted), PlainButtonLook.shape)
+            .clip(PlainButtonLook.shape),
+    ) {
+        Text(
+            text = buttonLabel(button),
+            style = plainButtonTextStyle(),
+            color = ink,
+            maxLines = 1,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = PickerSize.BUTTON_PADDING.dp),
+        )
     }
 }
 

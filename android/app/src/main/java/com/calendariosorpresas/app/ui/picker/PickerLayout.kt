@@ -85,17 +85,17 @@ internal object PickerSize {
     const val RESULT_RING_WIDTH = 92f
     const val RESULT_RING_HEIGHT = 78f
 
-    /** «Cambiar» and, under it, an anniversary's «Quitar» (Roboto 500 15, primary, 12 dp side padding). */
+    /**
+     * «Cambiar» and, 12 dp under it, an anniversary's «Quitar», from this x:
+     * the app's secondary outlined button (account's PlainButton look), 48 dp
+     * tall, the column centred on the sheet's height.
+     */
     const val BUTTONS_X = 194f
-    const val CAMBIAR_TOP = 15f
-    const val QUITAR_TOP = 63f
     const val BUTTON_HEIGHT = 48f
-    const val BUTTON_PADDING = 12f
-    const val BUTTON_TEXT = 15f
+    const val BUTTON_GAP = 12f
 
-    /** The press veil on «Cambiar» and «Quitar»: a stadium of this radius, 4 dp in from the top and bottom. */
-    const val BUTTON_VEIL_RADIUS = 20f
-    const val BUTTON_VEIL_INSET = 4f
+    /** A button's words with this much on each side: beside the sheet its width wraps them. */
+    const val BUTTON_PADDING = 16f
 }
 
 /**
@@ -105,8 +105,15 @@ internal object PickerSize {
  */
 internal fun pickerHeight(regionHeight: Float): Float = PickerSize.REGION_TOP + regionHeight
 
-/** The picker's places in a region [width] dp wide; [dayNumber]: a day's number in dp, as the cell shows it. */
-internal class PickerGeometry(val width: Float, val dayNumber: Float = PickerSize.DAY_NUMBER) {
+/**
+ * The picker's places in a region [width] dp wide; [dayNumber]: a day's
+ * number in dp, as the cell shows it; [mode]: which buttons the result has.
+ */
+internal class PickerGeometry(
+    val width: Float,
+    val dayNumber: Float = PickerSize.DAY_NUMBER,
+    val mode: PickerMode = PickerMode.BIRTHDAY,
+) {
     /** [month]'s grid sheet (1-12): 3 columns, the outer ones at the region's edges. */
     fun sheet(month: Int): Rect {
         val column = (month - 1) % 3
@@ -146,13 +153,27 @@ internal class PickerGeometry(val width: Float, val dayNumber: Float = PickerSiz
     /** The result's pencil circle. */
     val resultRing: Rect get() = around(PickerSize.RESULT_NUMBER_CENTRE, PickerSize.RESULT_RING_WIDTH, PickerSize.RESULT_RING_HEIGHT)
 
-    /** [button]'s place beside the result, to the region's edge. */
+    /**
+     * [button]'s place beside the result, to the region's edge: the result's
+     * buttons ([resultButtons]) stacked, the column centred on the sheet's
+     * height. A button the result does not have has no place.
+     */
     fun button(button: ResultButton): Rect {
-        val top = when (button) {
-            ResultButton.CAMBIAR -> PickerSize.CAMBIAR_TOP
-            ResultButton.QUITAR -> PickerSize.QUITAR_TOP
-        }
+        val top = stackTop(PickerSize.RESULT.height) + stackIndex(button) * (PickerSize.BUTTON_HEIGHT + PickerSize.BUTTON_GAP)
         return Rect(PickerSize.BUTTONS_X, top, width, top + PickerSize.BUTTON_HEIGHT)
+    }
+
+    /** [button]'s row in the result's column, from the top. */
+    private fun stackIndex(button: ResultButton): Int {
+        val index = resultButtons(mode).indexOf(button)
+        require(index >= 0) { "A ${mode.name.lowercase()} result has no $button" }
+        return index
+    }
+
+    /** Where the result's buttons start for the column to be centred in [height]. */
+    private fun stackTop(height: Float): Float {
+        val count = resultButtons(mode).size
+        return (height - count * PickerSize.BUTTON_HEIGHT - (count - 1) * PickerSize.BUTTON_GAP) / 2f
     }
 
     private fun around(centre: Offset, width: Float, height: Float) =

@@ -133,15 +133,35 @@ class PickerMotionTest {
     }
 
     @Test
-    fun `the result is a 178 by 118 sheet with its number at (89, 72) and «Cambiar» and «Quitar» beside it`() {
+    fun `the result is a 178 by 118 sheet with its number at (89, 72) and «Cambiar» beside it, centred on its height`() {
         assertRect(Rect(0f, 0f, 178f, 118f), PickerSize.RESULT)
         assertEquals(14f, PickerSize.RESULT_BAND)
         assertRect(Rect(60f, 43f, 118f, 101f), design.resultNumber)
         assertRect(Rect(43f, 33f, 135f, 111f), design.resultRing)
-        assertRect(Rect(194f, 15f, 372f, 63f), design.button(ResultButton.CAMBIAR))
-        // «Quitar» in the place reserved under «Cambiar»: x 194-372, y 63-111.
-        assertRect(Rect(194f, 63f, 372f, 111f), design.button(ResultButton.QUITAR))
+        // A: the button column stays at BUTTONS_X; «Cambiar» is 48 dp tall, centred on the 118 dp sheet.
+        assertEquals(194f, PickerSize.BUTTONS_X)
+        assertRect(Rect(194f, 35f, 372f, 83f), design.button(ResultButton.CAMBIAR))
         assertEquals(126f, PickerSize.RESULT_HEIGHT)
+    }
+
+    @Test
+    fun `«Cambiar» wraps its words with 16 dp each side, as the secondary outlined button`() {
+        assertEquals(16f, PickerSize.BUTTON_PADDING)
+        assertEquals(48f, PickerSize.BUTTON_HEIGHT)
+    }
+
+    @Test
+    fun `an anniversary's «Quitar» sits 12 dp under «Cambiar», the pair centred on the sheet`() {
+        val anniversary = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = PickerMode.ANNIVERSARY)
+        assertEquals(12f, PickerSize.BUTTON_GAP)
+        assertRect(Rect(194f, 5f, 372f, 53f), anniversary.button(ResultButton.CAMBIAR))
+        assertRect(Rect(194f, 65f, 372f, 113f), anniversary.button(ResultButton.QUITAR))
+        assertTrue(anniversary.button(ResultButton.QUITAR).bottom <= PickerSize.RESULT_HEIGHT)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `a birthday's result has no «Quitar» to place`() {
+        design.button(ResultButton.QUITAR)
     }
 
     @Test
@@ -165,7 +185,8 @@ class PickerMotionTest {
         (1..12).map(design::sheet).forEach { assertTrue(it.width >= 48f && it.height >= 48f) }
         (1..31).map(design::dayCell).forEach { assertTrue(it.width >= 48f && it.height >= 48f) }
         assertTrue(PickerSize.BACK.width >= 48f && PickerSize.BACK.height >= 48f)
-        ResultButton.entries.map(design::button).forEach { assertTrue(it.height >= 48f) }
+        val anniversary = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = PickerMode.ANNIVERSARY)
+        ResultButton.entries.map(anniversary::button).forEach { assertTrue(it.height >= 48f) }
     }
 
     @Test
