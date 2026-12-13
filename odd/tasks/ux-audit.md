@@ -241,7 +241,7 @@ So "ready for the phone pass" means:
 
 | ID | Specs | Unit | Route | Status | Commit |
 |---|---|---|---|---|---|
-| A0 | S1 (F2's picker note) | Merge writer H's T10 (feat/ux-picker-result) first: it changes `account/AccountParts.kt`, which A1 also changes | inline | pending | — |
+| A0 | S1 (F2's picker note) | Merge writer H's T10 (feat/ux-picker-result) first: it changes `account/AccountParts.kt`, which A1 also changes | inline | done | f07c556 |
 | A1 | S1, S6 type scale, S7 | Foundations F1–F10: theme, `ui/AppButtons.kt`, StateBlock, EditorStatus rule, PageHeader, spacing tokens, PaperDialog, dead code; the shared buttons (AlmanacButton, PlainButton, EditorPrimaryButton, EditorOutlinedButton) become thin wrappers over the set | delegated writer (context backstop: the parent's session is long and coordinates the parallel units), worktree `feat/ux-audit-base` | pending | — |
 | A2 | S2–S7 for its files | Pairing, login, account and picker | delegated writer, parallel with A3 and A4 (disjoint surfaces, several minutes each), worktree `feat/ux-audit-pair` | pending | — |
 | A3 | S2–S7 for its files | Calendar, album, ledger panel, waiting sheet | delegated writer, parallel, worktree `feat/ux-audit-cal` | pending | — |

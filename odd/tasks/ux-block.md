@@ -553,7 +553,7 @@ brackets. She can change any of them later.
 | T7 | S4 | U3 link intake: the App Links intent-filter with autoVerify, MainActivity reading the code on a cold start and in onNewIntent and keeping it through login, and the login line | writer F with T6 | done (L23), end verifier | b8f24a6, 8cc489c, merged 40cf5bf |
 | T8 | S6 | U4 engine: SoundPool, the switch, the tick, the tear, the result (the five OGGs into res/raw) | writer D | done (L5) | d0a5290, 42ddbed, 28c2422 (feat/ux-sounds) |
 | T9 | S6 | U4 tail: the reveal with T2's CONFIRM, the pairing chime with T6's P5 | inline (parent), after T2 and T6 | done (L23), end verifier | 94ed88d, 7231b6e |
-| T10 | S2, S3 | The picker's result pages (L24): A, «Cambiar» as an outlined PlainButton on every result page; B, the account result page with the hero sheet (×1.38) and a bottom action block («Quitar» destructive outline, «Cambiar»), with its motion | writer H (feat/ux-picker-result), delegated on the context backstop | in progress | — |
+| T10 | S2, S3 | The picker's result pages (L24): A, «Cambiar» as an outlined PlainButton on every result page; B, the account result page with the hero sheet (×1.38) and a bottom action block («Quitar» destructive outline, «Cambiar»), with its motion | writer H (feat/ux-picker-result), delegated on the context backstop | done (L27) | 0a50f27, f65f01a, merge f07c556 |
 
 ## Log
 
@@ -1006,3 +1006,13 @@ brackets. She can change any of them later.
   - **New advisory, accepted:** the cut tear and the animated ritual check animations at different moments (ritual build vs t = 0). Switching «Quitar animaciones» in that gap of up to about 1.5 s can give two tears or none. It is rare and only cosmetic, so it stays as it is.
   - **Phone checks added to the pass:** with «Quitar animaciones» on, a first open of the day sounds one tear at the cut; after P5 on a resume or cold start, today's ritual tears on the calendar.
   - **Plan change from the parent, verbatim:** "Change of plan: build the K1–K12 batch BEFORE the phone pass, not after it." … "So "ready for the phone pass" means: the recheck is clean; T10 is merged; the K1–K12 batch with texts 91–100 is merged; one scoped verifier has run over the batch." The batch is tracked in `odd/tasks/ux-audit.md`.
+- **L27** (2026-12-13) Writer H finished T10 in two commits, 0a50f27 (A) and f65f01a (B). Its full run gives 971 tests and 0 failures, and assembleDebug builds. It is merged as f07c556.
+  - **Contrast correction:** borders are at 100 %. Through `PlainButton` this also reaches the three «Cancelar» buttons: sign-out, the ledger page and «Sí, ya me pagó».
+  - **Departures accepted:**
+    1. The hero page has a fixed height inside «Tu cuenta»'s scrolling column.
+    2. On phones under about 730 dp, the buttons may need a scroll.
+    3. The picker imports PlainButton's look tokens from `account/`. The audit's A1 folds them into the button set.
+    4. The sheet's corners and rings aren't scaled, and the 80 number is in dp.
+    5. The anniversary's inline variant goes unused.
+  - **Departure handed on:** the save-failure line under the action block goes to the audit's A2, under F5: the status sits above the pinned block.
+  - **Main merged:** main 033be0a (the contract, deployed) is merged as 22efdff. Nothing in `android/` changed.
