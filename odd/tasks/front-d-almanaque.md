@@ -709,3 +709,9 @@ Test runner: Gradle from `android/` (`./gradlew :app:assembleDebug :app:testDebu
   - sorpresa/SPEC.md: a note in §2, "The day reuses the sheet's read", and a pointer on H6.
   - The read starts at O1, or at E0 for the sheet: one shared read per day. Only the content slot waits; the skeleton follows W2–W5. `CONFIRM` and the `opened` flag move to "content in", max(R+400, t_ready+200); on the sheet path, max(R+462, t_ready+200).
   - All of it is U1's, after front D. D2's writer was told to build H1–H6 as before and leave the shared read, the skeleton and the moved `CONFIRM` to U1.
+- **L111** (2026-12-12) «Asistente UX y UI» sent the U2.6 delta (question 76 B), which replaces U2.6. Kept verbatim in Engram, topic `odd/ux-block/u2-6-anniversaries`.
+  - The data: 0–2 anniversaries shared on the couple doc, set only in «Tu cuenta» (placeholders 85 and 86).
+  - The rules: item 2.
+  - Planning by month replaces the fixed list: one calendar per builder per month. The id includes the month, and the existence check becomes builder + month.
+  - `specialDayOn` reads the couple's dates.
+  - This couple's year is pinned by tests.
