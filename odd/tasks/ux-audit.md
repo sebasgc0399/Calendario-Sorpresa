@@ -279,6 +279,7 @@ So "ready for the phone pass" means:
 | A13 | S1–S7 (addendum 11, 12, 5's calendar wiring) | The legend's 16 dp FlowRow, the notice clear of the bar | inline | done; 5 needs no calendar wiring (L21) | 33bbe00 |
 | A14 | F1 (back-tail check 1) | Open for 1.0.1 by the parent's ruling: re-check with a finger on the phone once 1.0.0 is installed | — | open | |
 | A15 | S1 (UX eye review, L22) | Quick replies: on a reply of 2–3 lines the leading dash centres on the whole row; align it with the first line's centre, like a bullet (the «+» stays centred) | — | open for 1.0.1, not gating | |
+| A16 | S1 (UX eye review, L22) | «A la tercera, se paga» wraps at fs 1.3 as «A la tercera, se / paga», a one-word orphan; give the caption a balanced line break (LineBreak.Heading, or Paragraph with the balanced strategy) so it reads «A la tercera, / se paga» | — | open for 1.0.1, not gating | |
 
 ## Log
 
@@ -450,3 +451,4 @@ So "ready for the phone pass" means:
   - **Risk:**
     - item 6 for the Compose wiring, now covered by the emulator pass, except item 10, which the smoke covers;
     - item 3 for NotebookCard's content, which changed from ColumnScope to plain children: its three callers use no ColumnScope API, and the build passes.
+  - **UX sign-off for 1.0.0** (2026-12-14): «Notebooks on d45cb9c: PASS by eye … UX sign-off for 1.0.0 from my side.» One more nit for 1.0.1: A16.
