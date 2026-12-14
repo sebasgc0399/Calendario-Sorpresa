@@ -272,12 +272,13 @@ So "ready for the phone pass" means:
 | A7 | S10 | UX's pairing answers: «Tengo una invitación» into P2's content, P3 read-only while checking, EditorStatus's check only for a finished success | inline | done (L14) | 9019ae7 |
 | A6 | S0–S10 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | done (L15) | B1, N1 and N4 corrected in ec07940, 944472e; scoped recheck FIXED |
 | A8 | S1–S7 (phone pass 1) | The parent's rulings on pass 1: N7, a filled day's preparation, the day subtitle, «Actualizando…» overlay, the empty ideas area with text 101, days before a mid-month calendar | inline | done (L17, L18) | f392675, 10e567b, d277844, 1fd5ab0, 4eb452a, 2fb3dfd |
-| A9 | S1, S7 (window 2) | Window 2 on the emulator: X1, the editor's form jumping 64 dp when its ideas list arrives; X2, a notebook page's rules at a larger font, then under the baseline; UX's dark toast and the late slide (L20, L21) | inline | done; emulator pass on 43089c3 running (L21) | 0067057, 49a5a6e, 9905ad4, c495550, 2523db0, ea8ffe2 |
-| A10 | S1–S7 (addendum 3–7, 13 colors) | Account: «Salir de la cuenta» as a Secondary, one sheet height, the pinned-block band, the colors and ledger system bars, the picker circle | delegated writer, parallel (disjoint surfaces, several minutes each), branch `feat/ux-w2-account` | done, merged (e48f827) | 59ff901..f19f4bc |
+| A9 | S1, S7 (window 2) | Window 2 on the emulator: X1, the editor's form jumping 64 dp when its ideas list arrives; X2, a notebook page's rules at a larger font, then under each line's baseline; UX's dark toast and the late slide (L20–L22) | inline | done; final emulator pass PASS (L22) | 0067057, 49a5a6e, 9905ad4, c495550, 2523db0, ea8ffe2, d45cb9c |
+| A10 | S1–S7 (addendum 3–7, 13 colors) | Account: «Salir de la cuenta» as a Secondary, one sheet height, the pinned-block band, the colors and ledger system bars, the picker circle | delegated writer, parallel (disjoint surfaces, several minutes each), branch `feat/ux-w2-account` | done, merged (e48f827); P1/P4 caps b38f79d | 59ff901..f19f4bc |
 | A11 | S1–S7 (addendum 1, 2, 10, 15 roulette) | The deadline picker's current value and 48 dp cells; «¡Girar!» pinned | delegated writer, parallel, branch `feat/ux-w2-picker` | done, merged (1c260c6); wiring 78aabdb, fade cd191fa | faa30e5, 5acae33, b7956c9 |
 | A12 | S1–S7 (addendum 8, 9, 13, 14, 15 sheet and photo) | The quick-messages heading fit, the empty past day centred, the top bar's NBSP, the overline's dot | delegated writer, parallel, branch `feat/ux-w2-day` | done, merged (7f5ce1e); photo ✕ ab3bc57, «·» 955545e | 876e213..8cd58db |
 | A13 | S1–S7 (addendum 11, 12, 5's calendar wiring) | The legend's 16 dp FlowRow, the notice clear of the bar | inline | done; 5 needs no calendar wiring (L21) | 33bbe00 |
 | A14 | F1 (back-tail check 1) | Open for 1.0.1 by the parent's ruling: re-check with a finger on the phone once 1.0.0 is installed | — | open | |
+| A15 | S1 (UX eye review, L22) | Quick replies: on a reply of 2–3 lines the leading dash centres on the whole row; align it with the first line's centre, like a bullet (the «+» stays centred) | — | open for 1.0.1, not gating | |
 
 ## Log
 
@@ -428,3 +429,24 @@ So "ready for the phone pass" means:
     - the full suite on 43089c3: 1148 tests, 0 failures, and assembleDebug built.
   - **The final emulator pass** on 43089c3 is running, under the scratchpad's `emu-final-brief.md`.
   - **Risk:** item 6 for the Compose wiring (the bands, the insets, the roulette's room, the drawn rules), which the emulator pass covers. Item 3 for PinnedActions: every pinned block gets the band and 16 dp more height, as UX asked («This goes in the shared pinned-block component»).
+- **L22** (2026-12-14) The final emulator pass, «Las X», P1/P4, and merge-ready.
+  - **Final pass on 43089c3** (the scratchpad's pass2-results.md, «Final pass (43089c3)»):
+    - **PASS:** the toast; B1 and B2 (+2.47/+2.46 dp under every baseline); items 1–8 and 11–14; 15b; 15c; X1-normal; N1 (nqYS day 14 after 00:04, its seen mark written as expected).
+    - **Item 9:** marginal by measurement (1.6–2.3 dp, with the tilted sheet's ±2.5 dp); UX passed it by eye.
+    - **B3, «Las X»: FAIL.** At fs 1.0 a rule sat 1.09 dp above «Tu pareja 0»'s baseline. Its count rows align two sizes by baseline, so they are taller than a line, and the fixed pitch drifted.
+  - **UX's per-line path, sent ahead of the shot,** verbatim: «place each text line's rule from that line's own baseline … use the pitch only for the empty rules below the last line». Done in d45cb9c:
+    - NotebookCard stacks its children and reads each one's First and Last baselines, so each line is ruled under its own baseline, and a row under its lowest.
+    - The field passes its first and last baselines.
+    - Tests: the old algorithm put «Tu pareja 0»'s rule at 158 against the expected 160. That RED was not run separately, because the new API didn't exist yet. GREEN: 6 + 8 + 3 tests, and 1151 in the full run.
+  - **Re-shoot on d45cb9c: PASS everywhere.** Every text line is +2.46 to +2.48 dp, on the builder's and the recipient's «Las X» too, at fs 1.0 and 1.3. No debt card shows (0 X).
+  - **P1/P4.** Video Studio, verbatim: «Yes, P1 and P4 should get the 6 dp. The storyboard isn't tight on purpose». UX: «keep it, no revert». Done in b38f79d: the inline caps hang 7 dp above the ink, at 32.1 dp. Video Studio moves the storyboard's caps too.
+  - **NOT RUN, and how each gets covered:**
+    - item 10 and 15a: the parent's release smoke before the wipe, with one spin on a test day;
+    - X1-late: `emu network delay` barely slows the guest;
+    - E1–E4: recipient media and challenge days only;
+    - P1/P2/P4: the account is paired.
+  - **New nit for 1.0.1:** the quick-reply dash (A15).
+  - **Checks:** the full suite on b38f79d ran 1151 tests with 0 failures, and assembleDebug built.
+  - **Risk:**
+    - item 6 for the Compose wiring, now covered by the emulator pass, except item 10, which the smoke covers;
+    - item 3 for NotebookCard's content, which changed from ColumnScope to plain children: its three callers use no ColumnScope API, and the build passes.
