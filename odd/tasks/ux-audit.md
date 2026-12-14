@@ -272,11 +272,11 @@ So "ready for the phone pass" means:
 | A7 | S10 | UX's pairing answers: «Tengo una invitación» into P2's content, P3 read-only while checking, EditorStatus's check only for a finished success | inline | done (L14) | 9019ae7 |
 | A6 | S0–S10 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | done (L15) | B1, N1 and N4 corrected in ec07940, 944472e; scoped recheck FIXED |
 | A8 | S1–S7 (phone pass 1) | The parent's rulings on pass 1: N7, a filled day's preparation, the day subtitle, «Actualizando…» overlay, the empty ideas area with text 101, days before a mid-month calendar | inline | done (L17, L18) | f392675, 10e567b, d277844, 1fd5ab0, 4eb452a, 2fb3dfd |
-| A9 | S1, S7 (window 2) | Window 2 on the emulator: X1, the editor's form jumping 64 dp when its ideas list arrives; X2, a notebook page's rules at a larger font; UX's dark toast and the late slide (L20) | inline | done (L19, L20) | 0067057, 49a5a6e, 9905ad4, c495550 |
-| A10 | S1–S7 (addendum 3–7, 13 colors) | Account: «Salir de la cuenta» as a Secondary, one sheet height, the pinned-block band, the colors and ledger system bars, the picker circle | delegated writer, parallel (disjoint surfaces, several minutes each), branch `feat/ux-w2-account` | in progress | |
-| A11 | S1–S7 (addendum 1, 2, 10, 15 roulette) | The deadline picker's current value and 48 dp cells; «¡Girar!» pinned | delegated writer, parallel, branch `feat/ux-w2-picker` | in progress | |
-| A12 | S1–S7 (addendum 8, 9, 13, 14, 15 sheet and photo) | The quick-messages heading fit, the empty past day centred, the top bar's NBSP, the overline's dot | delegated writer, parallel, branch `feat/ux-w2-day` | in progress | |
-| A13 | S1–S7 (addendum 11, 12, 5's calendar wiring) | The legend's 16 dp FlowRow, the notice clear of the bar | inline | 11 and 12 done; 5's wiring waits for A10 | 33bbe00 |
+| A9 | S1, S7 (window 2) | Window 2 on the emulator: X1, the editor's form jumping 64 dp when its ideas list arrives; X2, a notebook page's rules at a larger font, then under the baseline; UX's dark toast and the late slide (L20, L21) | inline | done; emulator pass on 43089c3 running (L21) | 0067057, 49a5a6e, 9905ad4, c495550, 2523db0, ea8ffe2 |
+| A10 | S1–S7 (addendum 3–7, 13 colors) | Account: «Salir de la cuenta» as a Secondary, one sheet height, the pinned-block band, the colors and ledger system bars, the picker circle | delegated writer, parallel (disjoint surfaces, several minutes each), branch `feat/ux-w2-account` | done, merged (e48f827) | 59ff901..f19f4bc |
+| A11 | S1–S7 (addendum 1, 2, 10, 15 roulette) | The deadline picker's current value and 48 dp cells; «¡Girar!» pinned | delegated writer, parallel, branch `feat/ux-w2-picker` | done, merged (1c260c6); wiring 78aabdb, fade cd191fa | faa30e5, 5acae33, b7956c9 |
+| A12 | S1–S7 (addendum 8, 9, 13, 14, 15 sheet and photo) | The quick-messages heading fit, the empty past day centred, the top bar's NBSP, the overline's dot | delegated writer, parallel, branch `feat/ux-w2-day` | done, merged (7f5ce1e); photo ✕ ab3bc57, «·» 955545e | 876e213..8cd58db |
+| A13 | S1–S7 (addendum 11, 12, 5's calendar wiring) | The legend's 16 dp FlowRow, the notice clear of the bar | inline | done; 5 needs no calendar wiring (L21) | 33bbe00 |
 | A14 | F1 (back-tail check 1) | Open for 1.0.1 by the parent's ruling: re-check with a finger on the phone once 1.0.0 is installed | — | open | |
 
 ## Log
@@ -407,3 +407,24 @@ So "ready for the phone pass" means:
   - **The gate**, verbatim: «Must ship: items 1–12. Best effort, same as the nits: items 13–14 … and item 15's three nits. If they aren't done by morning, they go to 1.0.1.»
   - **F1:** the parent ruled «no change for 1.0.0. It moves to 1.0.1 … re-check it with a finger on the phone once 1.0.0 is installed, then fix it if it reproduces» (A14, open).
   - **How the work is split:** three parallel writers on separate worktrees branched from c495550 (A10–A12), and 11 and 12 inline. Merges, one suite run, then one emulator re-shoot.
+- **L21** (2026-12-13) The notebook rules, the writers' merges and main.
+  - **X2 failed its emulator recheck.** At 130 % Android 14 scales fonts nonlinearly: 24 sp turned into 26.4 dp, while Compose keeps a line's ratio to its 15 sp font and drew it 31.2 dp (88 px against the rules' 74.25). `textLinePx` now gives a line as Compose lays it out, and both notebooks space their rules by it (2523db0). Tests use a fake nonlinear Density.
+  - **UX, verbatim:** «each rule sits 2 dp under its line's baseline, rounded to whole px … take each line's baseline from the TextLayoutResult … Fold it into the same baseline source anyway, so the two notebooks can't drift apart.» The reason: at 100 % the page's rule sat 11 of 24 into the line and read as a strikethrough, as UX saw in the shot account__ledger-page__fs1.0, which predates X2.
+  - **The parent** made it must-ship for 1.0.0. If it missed the morning, the fallback was «keep X2; draw «Cuenta y monto»'s card without rules».
+  - **Done in ea8ffe2:** `notebookRulesUnder` is shared by both notebooks and starts from the layout's FirstBaseline. The JVM tests pin line 1 and line N at fs 1.0, at linear 1.3 and at nonlinear 1.3. Line N assumes even line heights. The XCard mixes styles, so it is checked on screen; UX's per-line fix path is ready if it drifts.
+  - **Merges:** A11, A12 and A10.
+  - **Changes outside the writers' surfaces:**
+    - the roulette's room (78aabdb);
+    - the photo grid's ✕ (ab3bc57);
+    - the type line fading out then in (cd191fa);
+    - the day's top bar with a no-break space before «·», as colorsContext has (955545e).
+  - **Item 5 needed no calendar wiring:** CalendarScreen has no pinned block; line 897 is the toast.
+  - **main (1d97e6e, release 1.0.0)** was merged in (43089c3).
+  - **Checks:**
+    - the RED/GREEN evidence per writer is in their logs;
+    - textLinePx: 4 rules failed, then 12/12 passed;
+    - the baseline rules: a compile RED, then 3/4/7 passed;
+    - DayHeaderTest: 1 failure, then green;
+    - the full suite on 43089c3: 1148 tests, 0 failures, and assembleDebug built.
+  - **The final emulator pass** on 43089c3 is running, under the scratchpad's `emu-final-brief.md`.
+  - **Risk:** item 6 for the Compose wiring (the bands, the insets, the roulette's room, the drawn rules), which the emulator pass covers. Item 3 for PinnedActions: every pinned block gets the band and 16 dp more height, as UX asked («This goes in the shared pinned-block component»).
