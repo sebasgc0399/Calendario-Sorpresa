@@ -69,3 +69,8 @@ Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendari
   - Storage: `gcloud storage rm --recursive` removed the 43 objects under `calendars/` (nothing else was in the bucket), and a later `ls` matches no objects.
   - Firestore: `firebase firestore:delete --all-collections --force` deleted aiUsage, calendars, couples and users, and a second run lists no collections.
   - Auth accounts stay. `npm run check:lock` would now fail until a re-seed, and the seed is not run again on the live project.
+- **L17** (2026-12-14 ~01:00) The user connected the phone, then stopped the install before anything changed (the one command was a read-only check): «Yo me esperare a mañana, ya ire a dormir». Then: «Pues mañana ya deberiamos tener la version 1.0.1, o a menos que quieras mejorarla mas o pulirla». Decision:
+  - Tomorrow's install is 1.0.1 (versionCode 10001): AO's A15 (the quick reply's dash aligned with the first line) and A16 (a balanced break for «A la tercera, se paga»), test-first with JVM tests.
+  - A14 stays out: it needs a finger on the phone.
+  - No screen pass: the cloud is production.
+  - The one-time uninstall authorization (L6) carries over to this install.
