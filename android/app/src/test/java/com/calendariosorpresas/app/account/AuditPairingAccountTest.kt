@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.account
 
 import com.calendariosorpresas.app.ui.CANCEL_TEXT
+import com.calendariosorpresas.app.ui.picker.PickerMode
 import com.calendariosorpresas.app.ui.picker.ResultButton
 import com.calendariosorpresas.app.ui.picker.buttonLabel
 import org.junit.Assert.assertEquals
@@ -22,7 +23,7 @@ class AuditPairingAccountTest {
 
     @Test
     fun `its confirming button says what the picker's «Quitar» said`() {
-        assertEquals(buttonLabel(ResultButton.QUITAR), REMOVE_ANNIVERSARY_CONFIRM)
+        assertEquals(buttonLabel(ResultButton.QUITAR, PickerMode.ANNIVERSARY), REMOVE_ANNIVERSARY_CONFIRM)
     }
 
     @Test

@@ -241,7 +241,8 @@ class PickerMotionTest {
         assertEquals(464.8f + 24f + 52f, birthday.pickingHeight, 0.001f)
         assertEquals(birthday.pickingHeight, birthday.resultHeight, 0f)
         val anniversary = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = PickerMode.ANNIVERSARY, layout = ResultLayout.HERO)
-        assertEquals(464.8f + 24f + 52f + 12f + 52f, anniversary.pickingHeight, 0.001f)
+        // Its block is three buttons (answer 105).
+        assertEquals(464.8f + 24f + 52f + 12f + 52f + 12f + 52f, anniversary.pickingHeight, 0.001f)
         assertEquals(anniversary.pickingHeight, anniversary.resultHeight, 0f)
         // The picking states are drawn as before: the grid and the page start at the region's top.
         assertRect(design.sheet(4), birthday.sheet(4))
@@ -256,10 +257,11 @@ class PickerMotionTest {
     }
 
     @Test
-    fun `an anniversary's action block is «Quitar», 12 dp, then «Cambiar» nearest the thumb`() {
+    fun `an anniversary's action block is «Quitar», «Cambiar nombre», then «Cambiar fecha» nearest the thumb, 12 dp apart`() {
         val anniversary = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = PickerMode.ANNIVERSARY, layout = ResultLayout.HERO)
         assertRect(Rect(0f, 488.8f, 372f, 540.8f), anniversary.button(ResultButton.QUITAR))
-        assertRect(Rect(0f, 552.8f, 372f, 604.8f), anniversary.button(ResultButton.CAMBIAR))
+        assertRect(Rect(0f, 552.8f, 372f, 604.8f), anniversary.button(ResultButton.RENAME))
+        assertRect(Rect(0f, 616.8f, 372f, 668.8f), anniversary.button(ResultButton.CAMBIAR))
         assertEquals(anniversary.resultHeight, anniversary.button(ResultButton.CAMBIAR).bottom, 0.001f)
         // «Quitar»'s leading cross: the set's 18 dp icon, 8 dp before its word.
         assertEquals(18f, PickerSize.QUITAR_ICON)
@@ -287,7 +289,9 @@ class PickerMotionTest {
         (1..31).map(design::dayCell).forEach { assertTrue(it.width >= 48f && it.height >= 48f) }
         assertTrue(PickerSize.BACK.width >= 48f && PickerSize.BACK.height >= 48f)
         val anniversary = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = PickerMode.ANNIVERSARY)
-        ResultButton.entries.map(anniversary::button).forEach { assertTrue(it.height >= 48f) }
+        resultButtons(anniversary.mode, anniversary.layout).map(anniversary::button).forEach { assertTrue(it.height >= 48f) }
+        val hero = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = PickerMode.ANNIVERSARY, layout = ResultLayout.HERO)
+        resultButtons(hero.mode, hero.layout).map(hero::button).forEach { assertTrue(it.height >= 48f) }
     }
 
     @Test

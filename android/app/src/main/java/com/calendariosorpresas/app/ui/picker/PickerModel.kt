@@ -16,13 +16,22 @@ import java.time.MonthDay
 /** Which date the picker sets: a person's birthday, or one of the couple's anniversaries (76 B, the same picker). */
 internal enum class PickerMode { BIRTHDAY, ANNIVERSARY }
 
-/** The text buttons beside the result sheet. */
-internal enum class ResultButton { CAMBIAR, QUITAR }
+/** The result's text buttons: «Cambiar», an anniversary's «Cambiar nombre» (RENAME) and «Quitar». */
+internal enum class ResultButton { CAMBIAR, RENAME, QUITAR }
 
-/** The result's buttons in [mode]: «Cambiar»; an anniversary's adds «Quitar» under it (86 A), a birthday's never. */
-internal fun resultButtons(mode: PickerMode): List<ResultButton> = when (mode) {
+/**
+ * The result's buttons in [mode] on [layout], in the inline column's order
+ * (the hero's block reads it bottom up): «Cambiar»; an anniversary's adds
+ * «Quitar» under it (86 A), a birthday's never. On «Tu cuenta»'s hero an
+ * anniversary also has «Cambiar nombre» between them (answer 105); beside the
+ * inline sheet only the pair fits.
+ */
+internal fun resultButtons(mode: PickerMode, layout: ResultLayout = ResultLayout.INLINE): List<ResultButton> = when (mode) {
     PickerMode.BIRTHDAY -> listOf(ResultButton.CAMBIAR)
-    PickerMode.ANNIVERSARY -> listOf(ResultButton.CAMBIAR, ResultButton.QUITAR)
+    PickerMode.ANNIVERSARY -> when (layout) {
+        ResultLayout.INLINE -> listOf(ResultButton.CAMBIAR, ResultButton.QUITAR)
+        ResultLayout.HERO -> listOf(ResultButton.CAMBIAR, ResultButton.RENAME, ResultButton.QUITAR)
+    }
 }
 
 /** What the picker shows at rest. */
@@ -101,18 +110,18 @@ internal fun dayTap(tapped: Int, mark: Int?, choosing: Boolean): DayTap =
 internal fun fadingMark(tapped: Int, mark: Int?): Int? = mark?.takeIf { it != tapped }
 
 /** What a finger presses. */
-internal enum class PressTarget { SHEET, DAY, ARROW, CAMBIAR, QUITAR }
+internal enum class PressTarget { SHEET, DAY, ARROW, CAMBIAR, RENAME, QUITAR }
 
 /**
  * The haptic of [interaction] on [target] (selector-cumple §7): a month sheet
  * and a day give `VIRTUAL_KEY` on the touch-down and `VIRTUAL_KEY_RELEASE` at
- * a lift inside, as the grid's cell does; «Cambiar» and «Quitar» the
- * touch-down only (A17); the back arrow none. A cancelled press keeps only
- * the touch-down's.
+ * a lift inside, as the grid's cell does; the result's buttons («Cambiar»,
+ * «Cambiar nombre», «Quitar») the touch-down only (A17); the back arrow none.
+ * A cancelled press keeps only the touch-down's.
  */
 internal fun pickerPressHaptic(target: PressTarget, interaction: Interaction): Haptic? = when (target) {
     PressTarget.SHEET, PressTarget.DAY -> cellPressHaptic(interaction, opens = true)
-    PressTarget.CAMBIAR, PressTarget.QUITAR -> Haptic.PRESS.takeIf { interaction is PressInteraction.Press }
+    PressTarget.CAMBIAR, PressTarget.RENAME, PressTarget.QUITAR -> Haptic.PRESS.takeIf { interaction is PressInteraction.Press }
     PressTarget.ARROW -> null
 }
 
@@ -125,6 +134,9 @@ internal enum class PickerPart {
     PAGE,
 
     CAMBIAR,
+
+    /** «Cambiar nombre». */
+    RENAME,
     QUITAR,
 }
 
@@ -132,13 +144,14 @@ internal enum class PickerPart {
  * Whether [part] takes touches, the picker at or heading for [rest] while
  * [move] runs (selector-cumple, "Finger and time"): only the view at rest,
  * so the page from M2e, the grid from M3e, the result from D4; but a tap on
- * «Cambiar» during D3, as it fades in, counts.
+ * «Cambiar» during D3, as it fades in, counts. «Cambiar nombre» leaves the
+ * picker, as «Quitar» does, so it waits for the result at rest.
  */
 internal fun takesTouches(part: PickerPart, rest: PickerView, move: PickerMove?): Boolean = when (part) {
     PickerPart.GRID -> rest == PickerView.Grid && move == null
     PickerPart.PAGE -> rest is PickerView.Page && move == null
     PickerPart.CAMBIAR -> rest is PickerView.Result && (move == null || move is PickerMove.Choose)
-    PickerPart.QUITAR -> rest is PickerView.Result && move == null
+    PickerPart.RENAME, PickerPart.QUITAR -> rest is PickerView.Result && move == null
 }
 
 /** [view] as a saved string, kept through a configuration change. */

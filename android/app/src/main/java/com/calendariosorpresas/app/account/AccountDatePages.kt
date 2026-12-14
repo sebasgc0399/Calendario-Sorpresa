@@ -205,9 +205,10 @@ internal fun BirthdayPage(uid: String, ledger: Ledger, saves: DateSaves, onBack:
  * first choice writes the date with [newName], as typed there, in one write,
  * and until that choice the arrow and back return to the name page with
  * [onBackToName]. The page is titled by its date's name (answer 105) and
- * keeps the date it shows: a choice replaces it, and «Quitar» asks first
- * ([RemoveQuestion], answer 106), then deletes it and goes to [onRemoved],
- * which closes the page (A17).
+ * keeps the date it shows: a choice replaces it («Cambiar fecha»), «Cambiar
+ * nombre» gives it to [onRename], and «Quitar» asks first ([RemoveQuestion],
+ * answer 106), then deletes it and goes to [onRemoved], which closes the
+ * page (A17).
  */
 @Composable
 internal fun AnniversaryPage(
@@ -218,6 +219,7 @@ internal fun AnniversaryPage(
     onBack: () -> Unit,
     newName: String = "",
     onBackToName: (() -> Unit)? = null,
+    onRename: (MonthDay) -> Unit = {},
 ) {
     val latest by rememberUpdatedState(ledger)
     var shown by rememberSaveable { mutableStateOf(opened?.let(::formatPickerDate)) }
@@ -268,6 +270,7 @@ internal fun AnniversaryPage(
         },
         onBack = backToName ?: onBack,
         onRemoveAsked = question::ask,
+        onRename = { parsePickerDate(shown)?.let(onRename) },
     )
 }
 
@@ -384,6 +387,7 @@ private fun DatePage(
     onRemoved: () -> Unit,
     onBack: () -> Unit,
     onRemoveAsked: ((remove: () -> Unit) -> Unit)? = null,
+    onRename: () -> Unit = {},
 ) {
     Column(
         Modifier
@@ -402,6 +406,7 @@ private fun DatePage(
             resultLayout = picker.resultLayout,
             actionsStatus = problem,
             onRemoveAsked = onRemoveAsked,
+            onRename = onRename,
         )
         Spacer(Modifier.height(Spacing.ActionBlockBottom))
     }

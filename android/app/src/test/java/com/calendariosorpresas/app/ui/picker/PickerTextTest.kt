@@ -63,9 +63,12 @@ class PickerTextTest {
     }
 
     @Test
-    fun `the result's buttons read as answers 80 and 86 give them`() {
-        assertEquals("Cambiar", buttonLabel(ResultButton.CAMBIAR))
-        assertEquals("Quitar", buttonLabel(ResultButton.QUITAR))
+    fun `the result's buttons read as answers 80, 86 and 105 give them`() {
+        assertEquals("Cambiar", buttonLabel(ResultButton.CAMBIAR, PickerMode.BIRTHDAY))
+        // An anniversary's page names what each one changes (answer 105).
+        assertEquals("Cambiar fecha", buttonLabel(ResultButton.CAMBIAR, PickerMode.ANNIVERSARY))
+        assertEquals("Cambiar nombre", buttonLabel(ResultButton.RENAME, PickerMode.ANNIVERSARY))
+        assertEquals("Quitar", buttonLabel(ResultButton.QUITAR, PickerMode.ANNIVERSARY))
     }
 
     @Test

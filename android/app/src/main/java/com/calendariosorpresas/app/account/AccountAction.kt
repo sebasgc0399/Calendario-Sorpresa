@@ -262,6 +262,8 @@ fun AccountAction(
                                     go(AccountPage.Home)
                                     openNaming(DateNaming.Add)
                                 },
+                                // «Cambiar nombre»: the name page over the date's page, which a save returns to.
+                                onRename = { date -> openNaming(DateNaming.Rename(date)) },
                             )
                         }
                     }
