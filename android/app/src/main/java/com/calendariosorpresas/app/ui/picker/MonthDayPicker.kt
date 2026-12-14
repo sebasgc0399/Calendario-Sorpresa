@@ -77,11 +77,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.calendar.cellPressEnd
@@ -137,8 +139,11 @@ private const val GRID_LINE_ALPHA = 0.28f
  *
  * [resultLayout] is how the result shows: beside its sheet on P1 and P4
  * ([ResultLayout.INLINE]), or as «Tu cuenta»'s hero page
- * ([ResultLayout.HERO]), whose region keeps one height and ends with the
- * action block, so the screen puts only its bottom margin under it. There a
+ * ([ResultLayout.HERO]), whose region ends with the action block, so the
+ * screen puts only its bottom margin under it. Given the [height] the screen
+ * has for the picker, the hero's region fills it, so the block shows where
+ * the thumb is without a scroll (UX 1.1.0, item a); the grid and the pages
+ * keep their own height when the room is shorter. There a
  * failed save, [actionsStatus], shows directly above the action block (UX
  * batch F5), with it.
  *
@@ -163,6 +168,7 @@ internal fun MonthDayPicker(
     actionsStatus: String? = null,
     onRemoveAsked: ((remove: () -> Unit) -> Unit)? = null,
     onRename: () -> Unit = {},
+    height: Dp = Dp.Unspecified,
 ) {
     val date = remember(value) { parsePickerDate(value) }
     val animate = animatorsEnabled()
@@ -212,7 +218,14 @@ internal fun MonthDayPicker(
             val width = if (constraints.hasBoundedWidth) maxWidth.value else PickerSize.DESIGN_WIDTH
             val measurer = rememberTextMeasurer()
             val numerals = remember(measurer, density) { numeralEms(measurer, density) }
-            val geometry = remember(width, fontScale, mode, resultLayout, numerals) {
+            // The hero's room (UX 1.1.0, item a): the screen's height for the picker less the caption's block.
+            val captionLine = with(density) { captionStyle(MaterialTheme.typography).lineHeight.toDp() }
+            val room = if (height.isSpecified && resultLayout == ResultLayout.HERO) {
+                height.value - PickerSize.CAPTION_TOP - captionBoxHeight(captionLine.value) - PickerSize.CAPTION_GAP
+            } else {
+                null
+            }
+            val geometry = remember(width, fontScale, mode, resultLayout, numerals, room) {
                 // A day's number as the grid's cell sizes it, so the flight starts and lands on the same type.
                 PickerGeometry(
                     width = width,
@@ -220,6 +233,7 @@ internal fun MonthDayPicker(
                     mode = mode,
                     layout = resultLayout,
                     numeralEm = { day -> numerals[day - 1] },
+                    room = room,
                 )
             }
             Region(

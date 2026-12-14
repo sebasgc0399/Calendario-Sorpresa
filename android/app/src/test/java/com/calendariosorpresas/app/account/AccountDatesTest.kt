@@ -612,4 +612,14 @@ class AccountDatesTest {
         // One upright stroke and one across.
         assertEquals(setOf(true, false), plus.map { it.x1 == it.x2 }.toSet())
     }
+
+    @Test
+    fun `the date pages fill the sheet and scroll themselves, the other pages scroll in it (UX 1_1_0, item a)`() {
+        assertTrue(fillsSheet(AccountPage.Birthday))
+        assertTrue(fillsSheet(AccountPage.Anniversary(opened = null)))
+        assertTrue(fillsSheet(AccountPage.Anniversary(opened = java.time.MonthDay.of(7, 9))))
+        assertFalse(fillsSheet(AccountPage.Home))
+        assertFalse(fillsSheet(AccountPage.Notices))
+        assertFalse(fillsSheet(AccountPage.CelebratedDays))
+    }
 }

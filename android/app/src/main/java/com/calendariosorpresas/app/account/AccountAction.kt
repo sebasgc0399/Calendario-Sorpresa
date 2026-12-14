@@ -208,12 +208,14 @@ fun AccountAction(
             BackHandler(enabled = page != AccountPage.Home) { go(AccountPage.Home) }
             PaperTop(height = 14, handle = true)
             // Every page, the list included, fills the sheet, so it opens at one height, expanded,
-            // whatever its content (UX window 2, item 4); a taller page scrolls inside it.
+            // whatever its content (UX window 2, item 4); a taller page scrolls inside it. A date
+            // page scrolls itself under its title, so its action block can end the sheet (item a).
+            val pageScroll = rememberScrollState()
             Column(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .then(if (fillsSheet(page)) Modifier else Modifier.verticalScroll(pageScroll))
                     .graphicsLayer { alpha = pageAlpha.value }
                     .then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier),
             ) {

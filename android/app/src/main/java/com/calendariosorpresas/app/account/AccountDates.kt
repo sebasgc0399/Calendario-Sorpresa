@@ -124,6 +124,13 @@ internal sealed interface AccountPage {
     data class Anniversary(val opened: MonthDay?) : AccountPage
 }
 
+/**
+ * Whether [page] takes the sheet's height and scrolls itself, rather than
+ * scrolling in the sheet: the date pages, whose hero ends with its action
+ * block where the thumb is (UX 1.1.0, item a).
+ */
+internal fun fillsSheet(page: AccountPage): Boolean = page == AccountPage.Birthday || page is AccountPage.Anniversary
+
 /** The page [row] opens: its own, in place, like the other entries' pages; none for the cap's line (answer 112). */
 internal fun pageOf(row: DateRow): AccountPage? = when (row) {
     is DateRow.Birthday -> AccountPage.Birthday

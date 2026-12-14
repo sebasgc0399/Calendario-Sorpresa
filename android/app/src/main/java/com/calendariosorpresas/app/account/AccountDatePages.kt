@@ -4,10 +4,12 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -445,25 +449,35 @@ private fun DatePage(
     onRemoveAsked: ((remove: () -> Unit) -> Unit)? = null,
     onRename: () -> Unit = {},
 ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
-    ) {
+    // The page fills the sheet (fillsSheet): the title stays, and the picker gets the height under
+    // it, so the hero's action block ends 24 dp over the navigation bar, all of it at first view
+    // (UX 1.1.0, item a). Only a picker taller than that room scrolls, under the title.
+    Column(Modifier.fillMaxSize()) {
         PageHeader(title = title, onBack = onBack, backDescription = BACK_TO_ACCOUNT, context = ACCOUNT_TITLE)
-        MonthDayPicker(
-            value = picker.value,
-            mode = picker.mode,
-            startOnResult = picker.startOnResult,
-            onChosen = { text -> parsePickerDate(text)?.let(onChosen) },
-            onRemoved = onRemoved,
-            // The action block's 20 dp side margins.
-            modifier = Modifier.padding(horizontal = Spacing.Side),
-            resultLayout = picker.resultLayout,
-            actionsStatus = problem,
-            onRemoveAsked = onRemoveAsked,
-            onRename = onRename,
-        )
-        Spacer(Modifier.height(Spacing.ActionBlockBottom))
+        BoxWithConstraints(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
+        ) {
+            val room = maxHeight - Spacing.ActionBlockBottom
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                MonthDayPicker(
+                    value = picker.value,
+                    mode = picker.mode,
+                    startOnResult = picker.startOnResult,
+                    onChosen = { text -> parsePickerDate(text)?.let(onChosen) },
+                    onRemoved = onRemoved,
+                    // The action block's 20 dp side margins.
+                    modifier = Modifier.padding(horizontal = Spacing.Side),
+                    resultLayout = picker.resultLayout,
+                    actionsStatus = problem,
+                    onRemoveAsked = onRemoveAsked,
+                    onRename = onRename,
+                    height = room,
+                )
+                Spacer(Modifier.height(Spacing.ActionBlockBottom))
+            }
+        }
     }
 }
