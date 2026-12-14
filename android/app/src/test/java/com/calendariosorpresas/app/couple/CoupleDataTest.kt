@@ -187,11 +187,20 @@ class CoupleDataTest {
                 "payAccounts.ana" to "Nequi 3000000000",
                 "birthdays.ana" to "--04-07",
                 "anniversaries" to listOf("--07-09", "--12-04"),
+                "anniversaryNames" to emptyMap<String, String>(),
             ),
-            coupleSettingsWrite("ana", account = "Nequi 3000000000", birthday = apr7, anniversaries = listOf(jul9, dec4)),
+            coupleSettingsWrite(
+                "ana",
+                account = "Nequi 3000000000",
+                birthday = apr7,
+                anniversaries = Anniversaries(listOf(jul9, dec4), emptyMap()),
+            ),
         )
         assertEquals(mapOf("birthdays.ana" to "--02-29"), coupleSettingsWrite("ana", birthday = MonthDay.of(2, 29)))
-        assertEquals(mapOf("anniversaries" to listOf("--12-04")), coupleSettingsWrite("ana", anniversaries = listOf(dec4)))
+        assertEquals(
+            mapOf("anniversaries" to listOf("--12-04"), "anniversaryNames" to emptyMap<String, String>()),
+            coupleSettingsWrite("ana", anniversaries = Anniversaries(listOf(dec4), emptyMap())),
+        )
         assertEquals(emptyMap<String, Any>(), coupleSettingsWrite("ana"))
     }
 
@@ -205,21 +214,124 @@ class CoupleDataTest {
 
     @Test
     fun `an empty list clears the anniversaries`() {
-        assertEquals(mapOf("anniversaries" to emptyList<String>()), coupleSettingsWrite("ana", anniversaries = emptyList()))
+        assertEquals(
+            mapOf("anniversaries" to emptyList<String>(), "anniversaryNames" to emptyMap<String, String>()),
+            coupleSettingsWrite("ana", anniversaries = Anniversaries(emptyList(), emptyMap())),
+        )
     }
 
     @Test
     fun `anniversaries are written distinct and ascending`() {
         assertEquals(
-            mapOf("anniversaries" to listOf("--07-09", "--12-04")),
-            coupleSettingsWrite("ana", anniversaries = listOf(dec4, jul9, dec4)),
+            mapOf("anniversaries" to listOf("--07-09", "--12-04"), "anniversaryNames" to emptyMap<String, String>()),
+            coupleSettingsWrite("ana", anniversaries = Anniversaries(listOf(dec4, jul9, dec4), emptyMap())),
         )
     }
 
     @Test
     fun `a third anniversary is refused before writing`() {
         assertThrows(IllegalArgumentException::class.java) {
-            coupleSettingsWrite("ana", anniversaries = listOf(jul9, dec4, MonthDay.of(1, 5)))
+            coupleSettingsWrite("ana", anniversaries = Anniversaries(listOf(jul9, dec4, MonthDay.of(1, 5)), emptyMap()))
         }
+    }
+
+    // ── The dates' names (special-day-names S3, answers 102 and 104) ──
+
+    @Test
+    fun `a couple reads its dates' names`() {
+        val stored = mapOf(
+            "memberUids" to listOf("dev", "partner"),
+            "anniversaries" to listOf("--07-09", "--12-04"),
+            "anniversaryNames" to mapOf("--07-09" to "El día que nos conocimos"),
+        )
+        val dates = CoupleDates(anniversaries = listOf(jul9, dec4), anniversaryNames = mapOf(jul9 to "El día que nos conocimos"))
+        assertEquals(dates, coupleFrom("couple-1", stored)?.dates)
+        assertEquals(dates, ledgerFrom("couple-1", stored)?.dates)
+    }
+
+    @Test
+    fun `a name is read only for one of the dates, and only as the rules store it`() {
+        val names = coupleDatesFrom(
+            birthdays = null,
+            anniversaries = listOf("--07-09", "--12-04"),
+            anniversaryNames = mapOf(
+                "--07-09" to "Nos conocimos",
+                "--12-04" to "   ",
+                "--01-05" to "Not one of them",
+                "--02-30" to "Not a day",
+            ),
+        ).anniversaryNames
+        assertEquals(mapOf(jul9 to "Nos conocimos"), names)
+        listOf("Dos\nlíneas", "Dos\rlíneas", "x".repeat(31), 7).forEach { name ->
+            assertEquals(
+                emptyMap<MonthDay, String>(),
+                coupleDatesFrom(null, listOf("--07-09"), mapOf("--07-09" to name)).anniversaryNames,
+            )
+        }
+        assertEquals(emptyMap<MonthDay, String>(), coupleDatesFrom(null, listOf("--07-09"), "--07-09").anniversaryNames)
+    }
+
+    @Test
+    fun `a date with no name is named Aniversario`() {
+        val dates = CoupleDates(anniversaries = listOf(jul9, dec4), anniversaryNames = mapOf(jul9 to "Nos conocimos"))
+        assertEquals("Nos conocimos", dates.anniversaryName(jul9))
+        assertEquals("Aniversario", dates.anniversaryName(dec4))
+    }
+
+    @Test
+    fun `the dates are written with their names in the same write, as one whole map`() {
+        assertEquals(
+            mapOf(
+                "anniversaries" to listOf("--07-09", "--12-04"),
+                "anniversaryNames" to mapOf("--07-09" to "El día que nos conocimos", "--12-04" to "Boda"),
+            ),
+            coupleSettingsWrite(
+                "ana",
+                anniversaries = Anniversaries(listOf(dec4, jul9), mapOf(dec4 to "Boda", jul9 to "El día que nos conocimos")),
+            ),
+        )
+    }
+
+    @Test
+    fun `a name for a date not written is left out`() {
+        // Removing a date removes its name in the same write, or the rules refuse it.
+        assertEquals(
+            mapOf("anniversaries" to listOf("--12-04"), "anniversaryNames" to emptyMap<String, String>()),
+            coupleSettingsWrite("ana", anniversaries = Anniversaries(listOf(dec4), mapOf(jul9 to "Nos conocimos"))),
+        )
+    }
+
+    @Test
+    fun `a name counts characters, not UTF-16 units`() {
+        // 30 emoji are 30 characters and 60 UTF-16 units: the rules take them.
+        val thirty = "🎂".repeat(30)
+        assertEquals(
+            mapOf("--12-04" to thirty),
+            coupleSettingsWrite("ana", anniversaries = Anniversaries(listOf(dec4), mapOf(dec4 to thirty)))["anniversaryNames"],
+        )
+        assertEquals(30, MAX_ANNIVERSARY_NAME)
+    }
+
+    @Test
+    fun `a name the rules refuse is refused before writing`() {
+        listOf("x".repeat(31), "🎂".repeat(31), "Dos\nlíneas", " Boda", "").forEach { name ->
+            assertThrows(IllegalArgumentException::class.java) {
+                coupleSettingsWrite("ana", anniversaries = Anniversaries(listOf(dec4), mapOf(dec4 to name)))
+            }
+        }
+    }
+
+    @Test
+    fun `a typed name is stored on one line, its spaces collapsed and its ends trimmed`() {
+        assertEquals("El día que nos conocimos", anniversaryNameOf("  El día   que\nnos\r\nconocimos "))
+        assertEquals("Boda", anniversaryNameOf("Boda"))
+    }
+
+    @Test
+    fun `an empty name, or Aniversario in any case, is no entry`() {
+        listOf("", "   ", "\n", "Aniversario", "aniversario", " ANIVERSARIO ").forEach { raw ->
+            assertNull(raw, anniversaryNameOf(raw))
+        }
+        assertEquals("Aniversario de novios", anniversaryNameOf("Aniversario de novios"))
     }
 }

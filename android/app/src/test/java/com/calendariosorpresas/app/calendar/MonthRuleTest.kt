@@ -216,6 +216,17 @@ class MonthRuleTest {
     }
 
     @Test
+    fun `a couple's own date is a special day named as the couple named it`() {
+        val dates = CoupleDates(anniversaries = listOf(jul9, MonthDay.of(12, 4)), anniversaryNames = mapOf(jul9 to "Nos conocimos"))
+        val named = specialDayOn(LocalDate.of(2027, 7, 9), dates)
+        assertEquals(Occasion.ANNIVERSARY, named?.occasion)
+        assertEquals("Nos conocimos", named?.name)
+        assertEquals("Aniversario", specialDayOn(LocalDate.of(2026, 12, 4), dates)?.name)
+        assertEquals("Navidad", specialDayOn(LocalDate.of(2026, 12, 24), dates)?.name)
+        assertEquals("Cumpleaños", specialDayOn(LocalDate.of(2026, 11, 3), CoupleDates(mapOf("a" to nov3)))?.name)
+    }
+
+    @Test
     fun `a day that is several special days is named Birthday, then Christmas, Valentine's, Anniversary`() {
         val dec24 = MonthDay.of(12, 24)
         val feb14 = MonthDay.of(2, 14)

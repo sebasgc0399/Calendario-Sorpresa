@@ -29,9 +29,10 @@ enum class Occasion(val id: String, val title: String, val countdownName: String
 /**
  * A day that is special to the couple; its builder picks the surprise type by
  * hand. [date] is the day as stored: 29 February falls on the 28th in other
- * years (answer 83 A).
+ * years (answer 83 A). [name] is what the day is called: the couple's name for
+ * one of their own dates (answer 102), the occasion's title otherwise.
  */
-data class SpecialDay(val date: MonthDay, val occasion: Occasion)
+data class SpecialDay(val date: MonthDay, val occasion: Occasion, val name: String = occasion.title)
 
 /**
  * The date the Christmas calendar counts down to: the 24th, the day the
@@ -47,12 +48,18 @@ val VALENTINES_DATE: MonthDay = MonthDay.of(Month.FEBRUARY, 14)
  * The couple's own dates, as `couples/{id}` stores them: each member's
  * birthday under their uid (U2.1; a member who has not set one has no entry),
  * and 0 to 2 anniversaries the couple shares, distinct and ascending (U2.6).
- * Both members may have the same birthday.
+ * Both members may have the same birthday. [anniversaryNames] holds the names
+ * the couple gave its own dates (answer 102), only for dates in
+ * [anniversaries].
  */
 data class CoupleDates(
     val birthdays: Map<String, MonthDay> = emptyMap(),
     val anniversaries: List<MonthDay> = emptyList(),
+    val anniversaryNames: Map<MonthDay, String> = emptyMap(),
 ) {
+    /** What the couple's own [date] is called: its name, or «Aniversario» with none (answer 102). */
+    fun anniversaryName(date: MonthDay): String = anniversaryNames[date] ?: Occasion.ANNIVERSARY.title
+
     companion object {
         /** A couple that entered no dates: only Christmas and Valentine's Day are special. */
         val NONE = CoupleDates()
@@ -67,7 +74,7 @@ private fun CoupleDates.specialDays(): List<SpecialDay> =
     birthdays.values.map { SpecialDay(it, Occasion.BIRTHDAY) } +
         SpecialDay(CHRISTMAS_DATE, Occasion.CHRISTMAS) +
         SpecialDay(VALENTINES_DATE, Occasion.VALENTINES) +
-        anniversaries.map { SpecialDay(it, Occasion.ANNIVERSARY) }
+        anniversaries.map { SpecialDay(it, Occasion.ANNIVERSARY, anniversaryName(it)) }
 
 /**
  * The special day [date] is for the couple of [dates], if any: a birthday,

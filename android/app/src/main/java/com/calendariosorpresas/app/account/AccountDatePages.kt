@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.SAVE_FAILED
+import com.calendariosorpresas.app.couple.Anniversaries
 import com.calendariosorpresas.app.couple.saveCoupleSettings
 import com.calendariosorpresas.app.ui.CANCEL_TEXT
 import com.calendariosorpresas.app.ui.DestructiveButton
@@ -120,21 +121,25 @@ internal class DateSaves(private val scope: CoroutineScope, private val uid: Str
      * [chosen], or still [replacing] when the couple already keeps two others.
      * [revert] runs when the write fails.
      */
-    fun setAnniversary(ledger: Ledger, replacing: MonthDay?, chosen: MonthDay, revert: () -> Unit): MonthDay? =
-        when (val edit = anniversaryEdit(ledger.dates.anniversaries, replacing, chosen)) {
+    fun setAnniversary(ledger: Ledger, replacing: MonthDay?, chosen: MonthDay, revert: () -> Unit): MonthDay? {
+        val dates = ledger.dates
+        return when (val edit = anniversaryEdit(dates.anniversaries, replacing, chosen, dates.anniversaryNames)) {
             AnniversaryEdit.Unchanged -> chosen.also { problem = null }
             AnniversaryEdit.Full -> replacing.also { problem = SAVE_FAILED }
-            is AnniversaryEdit.Write -> chosen.also { write(ledger.coupleId, anniversaries = edit.anniversaries, onFailed = revert) }
+            is AnniversaryEdit.Write -> chosen.also { write(ledger.coupleId, anniversaries = edit.stored(), onFailed = revert) }
         }
-
-    /** «Quitar»: [date] leaves [ledger]'s couple; nothing is written when it is not there (null, or removed meanwhile). */
-    fun removeAnniversary(ledger: Ledger, date: MonthDay?) {
-        val edit = anniversaryEdit(ledger.dates.anniversaries, replacing = date, chosen = null)
-        if (edit is AnniversaryEdit.Write) write(ledger.coupleId, anniversaries = edit.anniversaries)
     }
 
+    /** «Quitar»: [date] leaves [ledger]'s couple, with its name; nothing is written when it is not there (null, or removed meanwhile). */
+    fun removeAnniversary(ledger: Ledger, date: MonthDay?) {
+        val edit = anniversaryEdit(ledger.dates.anniversaries, replacing = date, chosen = null, names = ledger.dates.anniversaryNames)
+        if (edit is AnniversaryEdit.Write) write(ledger.coupleId, anniversaries = edit.stored())
+    }
+
+    private fun AnniversaryEdit.Write.stored() = Anniversaries(anniversaries, names)
+
     // Started undispatched, so the writes reach Firestore in the order the person made them.
-    private fun write(coupleId: String, birthday: MonthDay? = null, anniversaries: List<MonthDay>? = null, onFailed: () -> Unit = {}) {
+    private fun write(coupleId: String, birthday: MonthDay? = null, anniversaries: Anniversaries? = null, onFailed: () -> Unit = {}) {
         problem = null
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {

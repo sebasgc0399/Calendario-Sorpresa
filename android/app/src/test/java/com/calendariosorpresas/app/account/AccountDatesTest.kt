@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.account
 
 import com.calendariosorpresas.app.calendar.CoupleDates
+import com.calendariosorpresas.app.couple.Anniversaries
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.MAX_ANNIVERSARIES
 import com.calendariosorpresas.app.couple.coupleSettingsWrite
@@ -292,11 +293,98 @@ class AccountDatesTest {
         ).filterIsInstance<AnniversaryEdit.Write>()
         assertEquals(6, writes.size)
         writes.forEach { write ->
-            val stored = coupleSettingsWrite("dev", anniversaries = write.anniversaries)
+            val stored = coupleSettingsWrite("dev", anniversaries = Anniversaries(write.anniversaries, write.names))
             // Distinct and strictly ascending already: the write stores it unchanged.
-            assertEquals(mapOf("anniversaries" to write.anniversaries.map(MonthDay::toString)), stored)
+            assertEquals(write.anniversaries.map(MonthDay::toString), stored["anniversaries"])
             assertTrue(write.anniversaries.zipWithNext().all { (a, b) -> a < b })
         }
+    }
+
+    // ── The dates' names (special-day-names S6, answers 102-105) ──
+
+    private val named = mapOf(july9 to "Nos conocimos", december4 to "Boda")
+
+    @Test
+    fun `adding a date writes it with its typed name, in one write`() {
+        assertEquals(
+            AnniversaryEdit.Write(listOf(july9, december4), mapOf(july9 to "El día que nos conocimos", december4 to "Boda")),
+            anniversaryEdit(
+                listOf(december4),
+                replacing = null,
+                chosen = july9,
+                names = mapOf(december4 to "Boda"),
+                newName = "  El día que  nos conocimos ",
+            ),
+        )
+        // Left empty, or typed as «Aniversario»: no entry, the date reads «Aniversario».
+        assertEquals(
+            AnniversaryEdit.Write(listOf(december4), emptyMap()),
+            anniversaryEdit(emptyList(), replacing = null, chosen = december4, newName = "aniversario"),
+        )
+    }
+
+    @Test
+    fun `a changed date keeps its name, and the other date keeps its own`() {
+        assertEquals(
+            AnniversaryEdit.Write(listOf(january15, july9), mapOf(january15 to "Boda", july9 to "Nos conocimos")),
+            anniversaryEdit(listOf(july9, december4), replacing = december4, chosen = january15, names = named),
+        )
+    }
+
+    @Test
+    fun `«Quitar» removes the date's name with it`() {
+        assertEquals(
+            AnniversaryEdit.Write(listOf(december4), mapOf(december4 to "Boda")),
+            anniversaryEdit(listOf(july9, december4), replacing = july9, chosen = null, names = named),
+        )
+    }
+
+    @Test
+    fun `a change onto the other date keeps the moved name, or the other's when it has none`() {
+        assertEquals(
+            AnniversaryEdit.Write(listOf(july9), mapOf(july9 to "Boda")),
+            anniversaryEdit(listOf(july9, december4), replacing = december4, chosen = july9, names = named),
+        )
+        assertEquals(
+            AnniversaryEdit.Write(listOf(july9), mapOf(july9 to "Nos conocimos")),
+            anniversaryEdit(listOf(july9, december4), replacing = december4, chosen = july9, names = mapOf(july9 to "Nos conocimos")),
+        )
+    }
+
+    @Test
+    fun `a name kept for a date no longer saved is not written`() {
+        assertEquals(
+            AnniversaryEdit.Write(listOf(july9, december4), emptyMap()),
+            anniversaryEdit(listOf(december4), replacing = null, chosen = july9, names = mapOf(january15 to "Old")),
+        )
+    }
+
+    @Test
+    fun `renaming a date writes the whole list with its new name`() {
+        assertEquals(
+            AnniversaryEdit.Write(listOf(july9, december4), mapOf(july9 to "Nos conocimos", december4 to "Nuestra boda")),
+            anniversaryRename(listOf(july9, december4), named, december4, " Nuestra   boda "),
+        )
+    }
+
+    @Test
+    fun `a rename to empty or to Aniversario removes the entry`() {
+        val expected = AnniversaryEdit.Write(listOf(july9, december4), mapOf(july9 to "Nos conocimos"))
+        assertEquals(expected, anniversaryRename(listOf(july9, december4), named, december4, "   "))
+        assertEquals(expected, anniversaryRename(listOf(july9, december4), named, december4, "ANIVERSARIO"))
+    }
+
+    @Test
+    fun `a rename that reads the same writes nothing`() {
+        // «Guardar» is enabled only when the saved name would change.
+        assertEquals(AnniversaryEdit.Unchanged, anniversaryRename(listOf(july9, december4), named, december4, " Boda "))
+        assertEquals(AnniversaryEdit.Unchanged, anniversaryRename(listOf(july9), emptyMap(), july9, ""))
+        assertEquals(AnniversaryEdit.Unchanged, anniversaryRename(listOf(july9), emptyMap(), july9, "Aniversario"))
+    }
+
+    @Test
+    fun `a rename of a date removed meanwhile writes nothing`() {
+        assertEquals(AnniversaryEdit.Unchanged, anniversaryRename(listOf(july9), named, december4, "Boda civil"))
     }
 
     // ── The icon (T40) ──

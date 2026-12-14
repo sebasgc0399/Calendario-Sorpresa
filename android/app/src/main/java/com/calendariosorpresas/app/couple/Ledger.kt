@@ -142,7 +142,7 @@ internal fun ledgerFrom(coupleId: String, data: Map<String, Any?>): Ledger? {
                 )
             }
         },
-        dates = coupleDatesFrom(data["birthdays"], data["anniversaries"]),
+        dates = coupleDatesFrom(data["birthdays"], data["anniversaries"], data["anniversaryNames"]),
     )
 }
 

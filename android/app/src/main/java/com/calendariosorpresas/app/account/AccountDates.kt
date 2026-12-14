@@ -3,6 +3,7 @@ package com.calendariosorpresas.app.account
 import com.calendariosorpresas.app.calendar.Occasion
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.MAX_ANNIVERSARIES
+import com.calendariosorpresas.app.couple.anniversaryNameOf
 import com.calendariosorpresas.app.couple.birthdayLabel
 import com.calendariosorpresas.app.ui.picker.PickerMode
 import com.calendariosorpresas.app.ui.picker.ResultLayout
@@ -160,8 +161,8 @@ internal sealed interface AnniversaryEdit {
     /** The list already reads so: nothing is written. */
     data object Unchanged : AnniversaryEdit
 
-    /** The couple's whole list, distinct and ascending, as the rules require. */
-    data class Write(val anniversaries: List<MonthDay>) : AnniversaryEdit
+    /** The couple's whole list, distinct and ascending, as the rules require, with the names of its dates. */
+    data class Write(val anniversaries: List<MonthDay>, val names: Map<MonthDay, String> = emptyMap()) : AnniversaryEdit
 
     /** It would keep more than [MAX_ANNIVERSARIES] (the partner added one meanwhile): nothing is written. */
     data object Full : AnniversaryEdit
@@ -173,15 +174,50 @@ internal sealed interface AnniversaryEdit {
  * «Quitar»), from the [saved] list: the whole list, distinct and ascending,
  * since either member edits it and the last write wins (U2.6). A change onto
  * the other anniversary's date leaves one anniversary on it.
+ *
+ * The dates' [names] go with them (answer 102): a changed date keeps its name,
+ * a removed one loses it, and a new date takes [newName] as typed
+ * ([anniversaryNameOf]). A change onto the other date keeps the moved name, or
+ * the other's when the moved one has none.
  */
-internal fun anniversaryEdit(saved: List<MonthDay>, replacing: MonthDay?, chosen: MonthDay?): AnniversaryEdit {
+internal fun anniversaryEdit(
+    saved: List<MonthDay>,
+    replacing: MonthDay?,
+    chosen: MonthDay?,
+    names: Map<MonthDay, String> = emptyMap(),
+    newName: String? = null,
+): AnniversaryEdit {
     val before = saved.distinct().sorted()
     val after = (before.filter { it != replacing } + listOfNotNull(chosen)).distinct().sorted()
+    val beforeNames = names.filterKeys { it in before }
+    val carried = if (replacing == null) newName?.let(::anniversaryNameOf) else names[replacing]
+    val afterNames = beforeNames.filterKeys { it in after && it != replacing } +
+        listOfNotNull(chosen?.let { day -> (carried ?: beforeNames[day].takeIf { day != replacing })?.let { day to it } })
     return when {
-        after == before -> AnniversaryEdit.Unchanged
+        after == before && afterNames == beforeNames -> AnniversaryEdit.Unchanged
         after.size > MAX_ANNIVERSARIES -> AnniversaryEdit.Full
-        else -> AnniversaryEdit.Write(after)
+        else -> AnniversaryEdit.Write(after, afterNames)
     }
+}
+
+/**
+ * What a rename of [date] to [typed] writes (answers 104, 105): the couple's
+ * whole list with its names, [date]'s as stored ([anniversaryNameOf]; none
+ * removes its entry). Nothing is written when the name would read the same,
+ * so «Guardar» is enabled only for a [AnniversaryEdit.Write], nor when the date
+ * was removed meanwhile.
+ */
+internal fun anniversaryRename(
+    saved: List<MonthDay>,
+    names: Map<MonthDay, String>,
+    date: MonthDay,
+    typed: String,
+): AnniversaryEdit {
+    val dates = saved.distinct().sorted()
+    if (date !in dates) return AnniversaryEdit.Unchanged
+    val before = names.filterKeys { it in dates }
+    val after = anniversaryNameOf(typed)?.let { before + (date to it) } ?: (before - date)
+    return if (after == before) AnniversaryEdit.Unchanged else AnniversaryEdit.Write(dates, after)
 }
 
 /** A date row's icon (T40): the picker's month sheet, and «Agregar aniversario»'s with a «+». */
