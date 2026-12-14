@@ -20,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,8 +50,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.calendariosorpresas.app.couple.LEDGER_RULES
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.MAX_ACCOUNT_LENGTH
@@ -91,7 +88,8 @@ import kotlinx.coroutines.launch
 private const val TAG = "LedgerPage"
 
 /**
- * Board Cuenta-Monto, a whole page over the sheet: how the X work (the grace
+ * Board Cuenta-Monto, a whole page over the sheet ([FullPage], under both
+ * system bars): how the X work (the grace
  * month's rule included, S7), each person's X in three boxes, the amount,
  * read-only (the developer sets it from the console, answer 43), and where
  * the person gets paid, saved with «Guardar» as the settings always were
@@ -129,44 +127,40 @@ internal fun LedgerPage(uid: String, ledger: Ledger, onBack: () -> Unit) {
     }
 
     val leave = { if (!saving) onBack() }
-    Dialog(onDismissRequest = leave, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val colors = MaterialTheme.colorScheme
-        Surface(modifier = Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
-            val scroll = rememberScrollState()
-            Column(Modifier.fillMaxSize()) {
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .verticalScroll(scroll),
-                ) {
-                    // While it saves the page can't be left, so the arrow shows as disabled, as it did before F6.
-                    PageHeader(
-                        title = LEDGER_ENTRY,
-                        onBack = leave,
-                        backDescription = BACK_TO_ACCOUNT,
-                        context = ACCOUNT_TITLE,
-                        backEnabled = !saving,
-                    )
-                    RulesCard(Modifier.padding(start = Spacing.Side, top = Spacing.TextToControl, end = Spacing.Side))
-                    XBoxesSection(uid, partnerUid, ledger, Modifier.padding(start = Spacing.Side, top = Spacing.Section, end = Spacing.Side))
-                    AmountLine(ledger.debtAmount, Modifier.padding(start = Spacing.Side, top = Spacing.Section, end = Spacing.Side))
-                    AccountField(
-                        account = account,
-                        onChange = { account = it.take(MAX_ACCOUNT_LENGTH) },
-                        enabled = !saving,
-                        modifier = Modifier.padding(start = Spacing.Side, top = Spacing.Section, end = Spacing.Side),
-                    )
-                    Spacer(Modifier.height(Spacing.Section))
-                }
-                // Pinned at the bottom (F8): the failure directly above the block (F5), «Guardar» on top; on
-                // its band, with the rule while the page's fields sit under it (UX window 2, item 5).
-                PinnedActions(contentUnder = scroll.canScrollForward) {
-                    problem?.let { EditorStatus(it, failed = true, placement = StatusPlacement.ABOVE_ACTIONS) }
-                    ButtonStack {
-                        PrimaryButton(text = "Guardar", onClick = ::save, busy = saving, busyText = "Guardando…")
-                        SecondaryButton(text = CANCEL_TEXT, onClick = onBack, enabled = !saving)
-                    }
-                }
+    // Under both system bars, in the page colour (UX window 2, item 6).
+    FullPage(onDismissRequest = leave) {
+        val scroll = rememberScrollState()
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(scroll),
+        ) {
+            // While it saves the page can't be left, so the arrow shows as disabled, as it did before F6.
+            PageHeader(
+                title = LEDGER_ENTRY,
+                onBack = leave,
+                backDescription = BACK_TO_ACCOUNT,
+                context = ACCOUNT_TITLE,
+                backEnabled = !saving,
+            )
+            RulesCard(Modifier.padding(start = Spacing.Side, top = Spacing.TextToControl, end = Spacing.Side))
+            XBoxesSection(uid, partnerUid, ledger, Modifier.padding(start = Spacing.Side, top = Spacing.Section, end = Spacing.Side))
+            AmountLine(ledger.debtAmount, Modifier.padding(start = Spacing.Side, top = Spacing.Section, end = Spacing.Side))
+            AccountField(
+                account = account,
+                onChange = { account = it.take(MAX_ACCOUNT_LENGTH) },
+                enabled = !saving,
+                modifier = Modifier.padding(start = Spacing.Side, top = Spacing.Section, end = Spacing.Side),
+            )
+            Spacer(Modifier.height(Spacing.Section))
+        }
+        // Pinned at the bottom (F8): the failure directly above the block (F5), «Guardar» on top; on
+        // its band, with the rule while the page's fields sit under it (UX window 2, item 5).
+        PinnedActions(contentUnder = scroll.canScrollForward) {
+            problem?.let { EditorStatus(it, failed = true, placement = StatusPlacement.ABOVE_ACTIONS) }
+            ButtonStack {
+                PrimaryButton(text = "Guardar", onClick = ::save, busy = saving, busyText = "Guardando…")
+                SecondaryButton(text = CANCEL_TEXT, onClick = onBack, enabled = !saving)
             }
         }
     }
