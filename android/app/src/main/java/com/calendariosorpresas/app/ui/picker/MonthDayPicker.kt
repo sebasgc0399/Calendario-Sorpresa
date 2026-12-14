@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.paddingFromBaseline
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
@@ -335,7 +336,8 @@ private fun MovingSheetView(state: PickerState, sheet: MovingSheet, flying: Int?
             }
         }
         if (sheet.result > 0f) {
-            // The result's face: the month in the board's caps, centred on the result sheet (178 dp from y 31, × 1.38 on the hero).
+            // The result's face: the month in the board's caps, centred on the result sheet (178 dp from y 31;
+            // on the hero, on a baseline clear of the circle, UX window 2, item 7).
             val face = g.result
             Box(
                 contentAlignment = Alignment.TopCenter,
@@ -350,7 +352,7 @@ private fun MovingSheetView(state: PickerState, sheet: MovingSheet, flying: Int?
                     color = palette.muted,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.padding(top = face.capsTop.dp).wrapContentSize(unbounded = true),
+                    modifier = Modifier.hangAt(face.capsPlace).wrapContentSize(unbounded = true),
                 )
             }
         }
@@ -613,6 +615,12 @@ private fun Pressable(
                 if (selected != null) this.selected = selected
             },
     )
+}
+
+/** Hangs a line of type at [place]: its top, or its first baseline, that far down its parent. */
+private fun Modifier.hangAt(place: CapsPlace): Modifier = when (place) {
+    is CapsPlace.Top -> padding(top = place.y.dp)
+    is CapsPlace.Baseline -> paddingFromBaseline(top = place.y.dp)
 }
 
 /** Places this across [width] dp with its bottom at [bottom] dp in its parent: a line over the hero's action block. */

@@ -88,6 +88,13 @@ internal object PickerSize {
     const val DAY_RING_WIDTH = 44f
     const val DAY_RING_HEIGHT = 50f
 
+    /**
+     * Where the pencil circle's ink starts, as a share of its box's height:
+     * assets/pencil/circle.txt's top stroke at 7.83 of 100, its half width
+     * included, rounded down.
+     */
+    const val RING_INK_TOP = 0.078f
+
     /** The result: the board's chosen page without its torn strip, unrotated. */
     val RESULT = Rect(0f, 0f, 178f, 118f)
     const val RESULT_BAND = 14f
@@ -128,6 +135,14 @@ internal object PickerSize {
     const val HERO_RING_WIDTH = 127f
     const val HERO_RING_HEIGHT = 108f
 
+    /**
+     * On the hero, the month's caps keep their baseline this far above the
+     * circle's ink (UX window 2, item 7, where the circle crossed «JULIO»):
+     * the 6 dp UX asks for, and 1 more for the pixel each edge rounds to. The
+     * label moves up; the circle keeps its size.
+     */
+    const val HERO_CAPS_GAP = 7f
+
     /** On the hero page the action block starts this far under the picking states' 464.8 (B2). */
     const val ACTIONS_GAP = 24f
 }
@@ -145,9 +160,18 @@ internal enum class ResultLayout {
     HERO,
 }
 
+/** Where the month's caps hang on the result sheet, in dp from the sheet's top. */
+internal sealed interface CapsPlace {
+    /** Their line's top at [y]: the storyboard's inline result. */
+    data class Top(val y: Float) : CapsPlace
+
+    /** Their baseline at [y]: the hero's, kept clear of the pencil circle ([PickerSize.HERO_CAPS_GAP]). */
+    data class Baseline(val y: Float) : CapsPlace
+}
+
 /**
  * The result sheet in the region: its [bounds] and [band]; the month's caps,
- * [caps] dp with [capsSpacing] between letters, from [capsTop] on the sheet;
+ * [caps] dp with [capsSpacing] between letters, at [capsPlace] on the sheet;
  * the number, [number] dp around [numberCentre]; its pencil circle,
  * [ringWidth] × [ringHeight].
  */
@@ -155,7 +179,7 @@ internal data class ResultSheet(
     val bounds: Rect,
     val band: Float,
     val caps: Float,
-    val capsTop: Float,
+    val capsPlace: CapsPlace,
     val capsSpacing: Float,
     val number: Float,
     val numberCentre: Offset,
@@ -174,7 +198,7 @@ private val INLINE_RESULT = ResultSheet(
     bounds = PickerSize.RESULT,
     band = PickerSize.RESULT_BAND,
     caps = PickerSize.CAPS,
-    capsTop = PickerSize.CAPS_TOP,
+    capsPlace = CapsPlace.Top(PickerSize.CAPS_TOP),
     capsSpacing = PickerSize.BAND_LETTER_SPACING,
     number = PickerSize.RESULT_NUMBER,
     numberCentre = PickerSize.RESULT_NUMBER_CENTRE,
@@ -182,18 +206,26 @@ private val INLINE_RESULT = ResultSheet(
     ringHeight = PickerSize.RESULT_RING_HEIGHT,
 )
 
-/** The hero with its top left at ([left], [top]): [INLINE_RESULT] × [PickerSize.HERO_SCALE]. */
-private fun heroResult(left: Float, top: Float) = ResultSheet(
-    bounds = Rect(left, top, left + PickerSize.HERO_WIDTH, top + PickerSize.HERO_HEIGHT),
-    band = PickerSize.HERO_BAND,
-    caps = PickerSize.CAPS * PickerSize.HERO_SCALE,
-    capsTop = PickerSize.CAPS_TOP * PickerSize.HERO_SCALE,
-    capsSpacing = PickerSize.BAND_LETTER_SPACING * PickerSize.HERO_SCALE,
-    number = PickerSize.HERO_NUMBER,
-    numberCentre = Offset(left + PickerSize.HERO_WIDTH / 2f, top + PickerSize.RESULT_NUMBER_CENTRE.y * PickerSize.HERO_SCALE),
-    ringWidth = PickerSize.HERO_RING_WIDTH,
-    ringHeight = PickerSize.HERO_RING_HEIGHT,
-)
+/**
+ * The hero with its top left at ([left], [top]): [INLINE_RESULT] ×
+ * [PickerSize.HERO_SCALE], except the month's caps, whose baseline keeps
+ * [PickerSize.HERO_CAPS_GAP] above the circle's ink.
+ */
+private fun heroResult(left: Float, top: Float): ResultSheet {
+    val numberY = PickerSize.RESULT_NUMBER_CENTRE.y * PickerSize.HERO_SCALE
+    val ringInk = numberY - PickerSize.HERO_RING_HEIGHT / 2f + PickerSize.RING_INK_TOP * PickerSize.HERO_RING_HEIGHT
+    return ResultSheet(
+        bounds = Rect(left, top, left + PickerSize.HERO_WIDTH, top + PickerSize.HERO_HEIGHT),
+        band = PickerSize.HERO_BAND,
+        caps = PickerSize.CAPS * PickerSize.HERO_SCALE,
+        capsPlace = CapsPlace.Baseline(ringInk - PickerSize.HERO_CAPS_GAP),
+        capsSpacing = PickerSize.BAND_LETTER_SPACING * PickerSize.HERO_SCALE,
+        number = PickerSize.HERO_NUMBER,
+        numberCentre = Offset(left + PickerSize.HERO_WIDTH / 2f, top + numberY),
+        ringWidth = PickerSize.HERO_RING_WIDTH,
+        ringHeight = PickerSize.HERO_RING_HEIGHT,
+    )
+}
 
 private fun around(centre: Offset, width: Float, height: Float) =
     Rect(centre.x - width / 2f, centre.y - height / 2f, centre.x + width / 2f, centre.y + height / 2f)
