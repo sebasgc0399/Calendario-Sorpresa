@@ -328,6 +328,45 @@ class CoupleDataTest {
     }
 
     @Test
+    fun `every Unicode line break reads as a space`() {
+        assertEquals(
+            "Nos conocimos ya hoy y siempre",
+            anniversaryNameOf("Nos\u000Bconocimos\u000Cya\u0085hoy y siempre"),
+        )
+    }
+
+    @Test
+    fun `runs of Unicode separators collapse to one space, and a name of only separators is no entry`() {
+        assertEquals("Nos conocimos", anniversaryNameOf(" Nos   conocimos　"))
+        listOf(" ", "  ", " ", "\u0085 　").forEach { raw -> assertNull(raw, anniversaryNameOf(raw)) }
+    }
+
+    @Test
+    fun `a stored name with a Unicode line break, or only separators, is not read`() {
+        listOf("Nos conocimos", "Nos\u0085conocimos", "Nos\u000Bconocimos", "  ").forEach { name ->
+            assertEquals(
+                name,
+                emptyMap<MonthDay, String>(),
+                coupleDatesFrom(null, listOf("--07-09"), mapOf("--07-09" to name)).anniversaryNames,
+            )
+        }
+        // A non-breaking space between words is still a name.
+        assertEquals(
+            mapOf(jul9 to "Nos conocimos"),
+            coupleDatesFrom(null, listOf("--07-09"), mapOf("--07-09" to "Nos conocimos")).anniversaryNames,
+        )
+    }
+
+    @Test
+    fun `a name with a Unicode line break, or only separators, is refused before writing`() {
+        listOf("Dos líneas", "Dos\u0085líneas", " ").forEach { name ->
+            assertThrows(name, IllegalArgumentException::class.java) {
+                coupleSettingsWrite("ana", anniversaries = Anniversaries(listOf(dec4), mapOf(dec4 to name)))
+            }
+        }
+    }
+
+    @Test
     fun `an empty name, or Aniversario in any case, is no entry`() {
         listOf("", "   ", "\n", "Aniversario", "aniversario", " ANIVERSARIO ").forEach { raw ->
             assertNull(raw, anniversaryNameOf(raw))

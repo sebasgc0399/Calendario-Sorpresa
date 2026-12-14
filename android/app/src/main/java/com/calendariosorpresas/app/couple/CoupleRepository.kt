@@ -172,23 +172,38 @@ const val MAX_ANNIVERSARIES = 2
 /** The most characters (code points, as the rules count them) a date's name keeps (answer 102). */
 const val MAX_ANNIVERSARY_NAME = 30
 
-private val SpaceRun = Regex("\\s+")
+/** Every line break the rules refuse in a name: \n, \r, U+000B, U+000C, U+0085, U+2028, U+2029. */
+private val LineBreak = Regex("[\\n\\r\\u000B\\u000C\\u0085\\u2028\\u2029]")
+
+/** A run of whitespace, Unicode separators (\p{Z}) or line breaks. */
+private val SpaceRun = Regex("[\\s\\p{Z}\\u0085]+")
+
+/** Whitespace and Unicode separators only, or nothing. */
+private val OnlySpaces = Regex("[\\s\\p{Z}\\u0085]*")
 
 /**
- * [typed] as a date's name is stored (answer 104 and its UX spec): a line
- * break reads as a space, a run of spaces as one, and the ends are trimmed.
- * Null, no entry, when nothing is left or it reads «Aniversario» in any case:
- * the date is then named «Aniversario» ([CoupleDates.anniversaryName]).
+ * [typed] as a date's name is stored (answer 104 and its UX spec): every
+ * line break reads as a space, a run of spaces or Unicode separators as one
+ * space, and the ends are trimmed. Null, no entry, when nothing is left or it
+ * reads «Aniversario» in any case: the date is then named «Aniversario»
+ * ([CoupleDates.anniversaryName]).
  */
 internal fun anniversaryNameOf(typed: String): String? =
     typed.replace(SpaceRun, " ").trim().takeUnless { it.isEmpty() || it.equals(Occasion.ANNIVERSARY.title, ignoreCase = true) }
 
-/** Whether [name] is one the rules store: 1 to [MAX_ANNIVERSARY_NAME] code points, trimmed, on one line. */
-private fun isStoredName(name: String): Boolean =
-    name.isNotEmpty() &&
-        name == name.trim() &&
-        name.codePointCount(0, name.length) <= MAX_ANNIVERSARY_NAME &&
-        name.none { it == '\n' || it == '\r' }
+/**
+ * Whether the rules keep [name] (their isDayName): 1 to
+ * [MAX_ANNIVERSARY_NAME] code points, no line break of any kind, and not only
+ * whitespace or Unicode separators. A non-breaking space between words is
+ * allowed.
+ */
+private fun isRulesName(name: String): Boolean =
+    name.codePointCount(0, name.length) <= MAX_ANNIVERSARY_NAME &&
+        !LineBreak.containsMatchIn(name) &&
+        !OnlySpaces.matches(name)
+
+/** Whether [name] is one this app writes: a name the rules keep, trimmed. */
+private fun isStoredName(name: String): Boolean = isRulesName(name) && name == name.trim()
 
 /**
  * The couple's own dates as one write: [dates] and their [names], always
@@ -411,7 +426,7 @@ internal fun coupleDatesFrom(birthdays: Any?, anniversaries: Any?, anniversaryNa
         anniversaries = days,
         anniversaryNames = (anniversaryNames as? Map<*, *>).orEmpty().entries
             .mapNotNull { (day, name) -> monthDayOf(day)?.takeIf { it in days }?.let { key -> (name as? String)?.let { key to it } } }
-            .filter { (_, name) -> isStoredName(name) }
+            .filter { (_, name) -> isRulesName(name) }
             .toMap(),
     )
 }
