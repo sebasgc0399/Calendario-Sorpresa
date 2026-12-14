@@ -93,7 +93,8 @@ data class CoupleDates(
  * The couple's special days in [year], in the order a day that is several of
  * them is named (U2.6, special-day-names S8 and S9): the birthdays,
  * Christmas, Valentine's Day, Amor y Amistad, the anniversaries, and last (a
- * decision of S9) both members' personal days, in [PersonalDay]'s order.
+ * decision of S9) both members' personal days, in [PersonalDay]'s order, so
+ * of two on the same date Colombia's comes first (a decision of S9).
  */
 private fun CoupleDates.specialDays(year: Int): List<SpecialDay> =
     birthdays.values.map { SpecialDay(it.atYear(year), Occasion.BIRTHDAY) } +
@@ -127,11 +128,14 @@ data class PlannedCalendar(val occasion: Occasion, val date: LocalDate)
  * Valentine's Day, Amor y Amistad, both birthdays, the [anniversaries], the
  * [partnerPersonalDays]) and it is not the builder's own birthday month
  * ("Meses de cumpleaños solo arma el creador y no el receptor", answer 21),
- * unless the partner's birthday is in it too: then both build, as in any other
- * month. Its occasion is the partner's birthday in their birthday month;
- * otherwise the first of Christmas, Valentine's Day, Amor y Amistad, the
- * earliest anniversary and the earliest of the partner's personal days in it
- * (a decision of S9 for two of them in one month). The other special days
+ * unless the partner's birthday or one of the partner's personal days is in it
+ * too: then both build, as in any other month (a decision of S9: a marked day
+ * gets its month a calendar from the partner to its owner). Its occasion is
+ * the partner's birthday in their birthday month; otherwise the first of
+ * Christmas, Valentine's Day, Amor y Amistad, the earliest anniversary and the
+ * earliest of the partner's personal days in it (decisions of S8 and S9: Amor
+ * y Amistad stays September's occasion even with an earlier anniversary that
+ * month, and of two personal days the earlier wins). The other special days
  * of the month are days inside that calendar. Without a known
  * [partnerBirthday], the birthday calendar waits; without [ownBirthday], no
  * month is skipped. The builder's own personal days are not asked for: they
@@ -155,9 +159,11 @@ fun plannedCalendars(
     val personal = partnerPersonalDays.distinct().sorted()
         .map { PlannedCalendar(it.occasion, nextOccurrence(it.date, today)) }
         .sortedBy { it.date }
+    // The months that hold one of the partner's own days: they lift the builder's birthday-month skip.
+    val partnerMonths = listOfNotNull(partnerBirthday?.month) + partnerPersonalDays.map { it.date.month }
     return (candidates.map { (occasion, date) -> PlannedCalendar(occasion, nextOccurrence(date, today)) } + personal)
         .groupBy { YearMonth.from(it.date) }
-        .filterKeys { month -> ownBirthday?.month != month.month || partnerBirthday?.month == month.month }
+        .filterKeys { month -> ownBirthday?.month != month.month || month.month in partnerMonths }
         .map { (_, plans) -> plans.first() }
         .sortedBy { it.date }
 }
