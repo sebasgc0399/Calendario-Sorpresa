@@ -40,13 +40,13 @@ Branch: `feat/special-day-names` from main `dcb543f` (contract side, worktree `D
 | T2 | S4 | inline (parent): functions ai.js/aiModel.js + tests | done | `5684d67`; RED on the missing exports, GREEN 52/52 (`npm test`), lint 0 |
 | T3 | S5 | UX session: copy and screens | done | spec accepted; texts are CLAUDE.md answers 102-108 (`f37605a`) |
 | T4 | S6 | AO: the app, after T1's contract and T3's spec | in progress | branch `feat/special-day-names-app` |
-| T6 | S8 | inline (parent): functions, the AI hears Amor y Amistad; README occasions | open | |
-| T7 | S8 | UX session: Amor y Amistad's copy | open | |
-| T8 | S8 | AO: the app, Occasion `friendship`, a moving special day, September's calendar | open | |
-| T9 | S9 | inline (parent): rules `personalDays` + emulator tests | open | |
-| T10 | S9 | inline (parent): functions, the AI hears the personal days and whose they are | open | |
-| T11 | S9 | UX session: the personal days' copy and «Tu cuenta» screen | open | |
-| T12 | S9 | AO: the app, personal days in «Tu cuenta», the grid, the month rule | open | |
+| T6 | S8 | inline (parent): functions, the AI hears Amor y Amistad; README occasions | done | `13608d7`; RED 5/56, GREEN 56/56, lint 0 |
+| T7 | S8 | UX session: Amor y Amistad's copy | done | answer 109 (`d376abc`) |
+| T8 | S8 | AO: the app, Occasion `friendship`, a moving special day, September's calendar | in progress | `feat/sdn-days` |
+| T9 | S9 | inline (parent): rules `personalDays` + emulator tests | done | `c5df2cf`; RED 2/31, GREEN 31/31 |
+| T10 | S9 | inline (parent): functions, the AI hears the personal days and whose they are | done | `13608d7` (with T6) |
+| T11 | S9 | UX session: the personal days' copy and «Tu cuenta» screen | done | answers 110-111 (`d376abc`) |
+| T12 | S9 | AO: the app, personal days in «Tu cuenta», the grid, the month rule | in progress | `feat/sdn-days` |
 | T5 | S7 | parent: merge, deploy rules and functions, release build, tag | open | |
 
 ## Log
@@ -59,3 +59,6 @@ Branch: `feat/special-day-names` from main `dcb543f` (contract side, worktree `D
 - **L6** 2026-12-14, the user asked: «Se tiene en cuenta todas las fechas especiales asi como navidad el resto de meses? con san valentin, o fechas generales de pareja o que se comparte con pareja?». Answered: Christmas, Valentine's Day, both birthdays and up to two own dates; no general couple dates. Offered Amor y Amistad as a fixed date, or a higher limit of own dates. The user: «Si la fecha o fechas que son para colombia y mexico». Verified by web search: Colombia, the third Saturday of September since 1969; Mexico, 14 February. Added S8 and T6-T8; ships in 1.1.0.
 - **L7** 2026-12-14, the user: «Tambien agrega el dia del hombre y la mujer y dia del ingeniero». Dates verified by web search (Colombia and Mexico differ for the Hombre and the Ingeniero). Decided: personal days each member marks for themselves, both countries' dates offered. Added S9 and T9-T12; ships in 1.1.0.
 - **L8** 2026-12-14, the user: «Y tambien el dia de la madre». Verified: Colombia the second Sunday of May, Mexico 10 May. Added to S9 as `mothers-day-co` and `mothers-day-mx`.
+- **L9** 2026-12-14: AO's T4 data layer is in (`9514969` on `feat/special-day-names-app`); confirmed a date moved onto the other merges, the moved name winning. AO uses the personal-day ids as occasion ids, plus `friendship`; naming order birthdays, Christmas, Valentine's, Amor y Amistad, anniversaries, personal days; two personal days of the partner in one month: the earlier is the occasion.
+- **L10** 2026-12-14, T7/T11: UX's spec accepted whole. One design change from S9's wording, not its contract: each member picks their country once («¿De qué país son tus fechas?»), not a variant per day. Recorded as answers 109-111.
+- **L11** 2026-12-14, T6/T10: deliberate change beyond the new days: a member's birthday now tells the AI whose it is («cumpleaños (the recipient's)»), as the personal days do, so the AI no longer congratulates the recipient on the builder's birthday. Independent verifier launched on the contract side (rules, items 2 and 3) before any deploy.
