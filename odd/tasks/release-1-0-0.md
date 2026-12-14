@@ -24,8 +24,8 @@ Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendari
 | T2 | S2 | inline (parent) | done | `firebase apps:android:sha:list` shows SHA_1 7428e12f… and SHA_256 f6cf397f… |
 | T3 | S6 (late days) | inline (parent) | done, deployed | e490e9f; RED 2 of 43, GREEN 43 of 43 (`npm test` in functions); oxlint exit 0; `firebase deploy --only functions:judgeEmptyDays` from 7c6f5a3: "Successful update operation" |
 | T4 | S1 | inline (parent): README, how to build and back up | done | d592a50 |
-| T5 | S4, S5 | AO: window 2 on the emulator and its fixes; parent: merge, release build, smoke on the emulator (Google sign-in with the release key) | open | |
-| T6 | S3 | parent, at go-live | open | |
+| T5 | S4, S5 | AO: window 2 on the emulator and its fixes; parent: merge, release build, smoke on the emulator (Google sign-in with the release key) | done, except sign-in and item 10, which move to the phone | 7c6f5a3; release smoke step 1 PASS, install PASS, sign-in NOT RUN (the emulator has no Google account) |
+| T6 | S3 | parent | done | Storage: 43 objects under `calendars/` removed, then `ls` matches no objects. Firestore: deleted aiUsage, calendars, couples, users; a second run lists no collections |
 | T7 | S6 (sign-up), S7 | user: console toggle, installs; parent: probe | open | |
 | T8 | S1 | parent: tag v1.0.0 on main | open | |
 
@@ -60,3 +60,12 @@ Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendari
   - Test day 26 on 104bZ was freed for the roulette shot: its type-only surprise was deleted as the builder.
   - AO runs the release smoke on emulator-5554, steps 1–6 (signer, install, Google sign-in, grids, item 10 at fs 1.0 and 1.3, one spin for 15a, sign-out). Step 1 passed.
   - For 1.0.1: A14 (F1), A15 (the quick reply's dash), A16 («paga» alone on its line at fs 1.3).
+- **L15** The release smoke on emulator-5554 (AO):
+  - Results: the signer and the install PASS; the app is not debuggable. Google sign-in was NOT RUN: the emulator has no Google account, and Credential Manager went to the add-account page.
+  - Why the debug build had been signed in: 104bZ and nqYS are Email/Password test accounts, through the debug-only form. So they are not the user's real Google account.
+  - AO found that the local google-services.json lists only the debug SHA-1. The parent checked the live config (`firebase apps:sdkconfig ANDROID`): it lists Android OAuth clients for both 7428e12f… (release) and fe24d4cb… (debug). Credential Manager uses the unchanged web client ID, so no rebuild is needed.
+  - Ruling: the user's first Google sign-in on the phone is the proof of S2. Item 10 is shot on the phone before the first spin, with the user present (a screenshot only). Nobody types the test credentials (.env.local is off limits). AO signed out and force-stopped the release app on the emulator; no cloud writes.
+- **L16** (2026-12-14 ~00:50) The wipe, authorized by L1 and the 2026-12-12 quote in S3:
+  - Storage: `gcloud storage rm --recursive` removed the 43 objects under `calendars/` (nothing else was in the bucket), and a later `ls` matches no objects.
+  - Firestore: `firebase firestore:delete --all-collections --force` deleted aiUsage, calendars, couples and users, and a second run lists no collections.
+  - Auth accounts stay. `npm run check:lock` would now fail until a re-seed, and the seed is not run again on the live project.
