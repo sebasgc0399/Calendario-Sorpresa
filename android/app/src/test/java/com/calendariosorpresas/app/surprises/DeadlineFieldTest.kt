@@ -46,11 +46,43 @@ class DeadlineFieldTest {
     }
 
     @Test
-    fun thePickerOpensOnTheSavedDateOnlyWhenItIsOffered() {
+    fun thePickerOpensOnTheSavedDate() {
         val saved = deadlineFor(LocalDate.of(2026, 12, 20), bogota)
         assertEquals(LocalDate.of(2026, 12, 20), initialDeadlineDay(saved, dec11, bogota))
-        assertNull(initialDeadlineDay(deadlineFor(LocalDate.of(2027, 1, 31), bogota), dec11, bogota))
+    }
+
+    @Test
+    fun withNoDeadlineYetThePickerOpensWithNothingChosenAndListoOff() {
         assertNull(initialDeadlineDay(null, dec11, bogota))
+        assertEquals(DeadlineDone.Off, deadlineDone(selected = null, initial = null))
+    }
+
+    @Test
+    fun aDeadlineAfterTheMonthsEndOpensOnTheMonthsLastDay() {
+        // The test calendar's day 22 voucher expires on 1 January 2028, and its field
+        // reads «31 de diciembre»: the month closes everything (answer 61).
+        val dec22 = LocalDate.of(2026, 12, 22)
+        val afterTheMonth = LocalDate.of(2028, 1, 1).atStartOfDay(bogota).toInstant()
+        assertEquals(LocalDate.of(2026, 12, 31), initialDeadlineDay(afterTheMonth, dec22, bogota))
+        assertEquals(LocalDate.of(2026, 12, 31), initialDeadlineDay(deadlineFor(LocalDate.of(2027, 1, 31), bogota), dec11, bogota))
+    }
+
+    @Test
+    fun aDeadlineBeforeTheDayOpensWithNothingChosen() {
+        assertNull(initialDeadlineDay(deadlineFor(LocalDate.of(2026, 12, 5), bogota), dec11, bogota))
+    }
+
+    @Test
+    fun listoIsOnAsTheSheetOpensOnTheSavedDateAndOnThatDateOnlyCloses() {
+        val dec31 = LocalDate.of(2026, 12, 31)
+        assertEquals(DeadlineDone.Close, deadlineDone(selected = dec31, initial = dec31))
+    }
+
+    @Test
+    fun listoHandsOverAnotherDate() {
+        val dec24 = LocalDate.of(2026, 12, 24)
+        assertEquals(DeadlineDone.Pick(dec24), deadlineDone(selected = dec24, initial = LocalDate.of(2026, 12, 31)))
+        assertEquals(DeadlineDone.Pick(dec24), deadlineDone(selected = dec24, initial = null))
     }
 
     @Test
