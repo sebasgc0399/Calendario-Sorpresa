@@ -452,3 +452,16 @@ So "ready for the phone pass" means:
     - item 6 for the Compose wiring, now covered by the emulator pass, except item 10, which the smoke covers;
     - item 3 for NotebookCard's content, which changed from ColumnScope to plain children: its three callers use no ColumnScope API, and the build passes.
   - **UX sign-off for 1.0.0** (2026-12-14): «Notebooks on d45cb9c: PASS by eye … UX sign-off for 1.0.0 from my side.» One more nit for 1.0.1: A16.
+- **L23** (2026-12-14) The release smoke on 1.0.0 (main 7c6f5a3), and the parent's rulings.
+  - **Signer: PASS.** The V2 signer is CN=Calendario Sorpresas, SHA-1 7428e12f…, versionCode 10000, versionName 1.0.0.
+  - **Install: PASS.** The debug app was uninstalled and 1.0.0 installed; it is not debuggable.
+  - **Google sign-in: NOT RUN.** The emulator has no Google account. Credential Manager only offered «Add another account», and the flow was cancelled with no DEVELOPER_ERROR. 104bZ and nqYS are Email/Password accounts, and only debug builds show that form.
+  - **Grid, item 10, 15a: NOT RUN.** No spin was done and nothing was written to the cloud.
+  - **Cleanup: PASS.** The app is signed out and force-stopped, at fs 1.0 and density 450.
+  - **The SHA-1 concern:** the local google-services.json listed only the debug SHA-1. The parent checked on Google's side: `apps:android:sha:list` shows 7428e12f…, and a fresh sdkconfig lists both Android clients. The local file is an older download. Credential Manager uses the web client ID, so no rebuild is needed.
+  - **The parent's rulings:**
+    - step 2 is proven by the user's first Google sign-in on the phone at go-live;
+    - item 10: the parent shoots the roulette on the user's phone before their first spin, with the user present (no test credentials);
+    - 15a stays for real use;
+    - the parent wipes Firestore and Storage after this.
+  - **Emulator:** 1.0.0 stays installed and signed out.
