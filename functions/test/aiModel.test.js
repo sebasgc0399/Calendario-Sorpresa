@@ -124,9 +124,15 @@ test("the couple's dates leave out what is malformed, and a name typed as the de
   assert.deepEqual(dates, { birthdays: [], personalDays: [], anniversaries: [{ day: '12-04', name: null }] })
   assert.deepEqual(coupleDates(undefined), NO_DATES)
   assert.deepEqual(coupleDates({ anniversaries: '--12-04', anniversaryNames: ['x'], personalDays: ['womens-day'] }), NO_DATES)
-  assert.deepEqual(coupleDates({ personalDays: { a: ['womens-day', 'fathers-day', 'womens-day'], b: 'mens-day-co' } }).personalDays, [
+  assert.deepEqual(coupleDates({ personalDays: { a: ['womens-day', 'fathers-day', 'womens-day', ['mens-day-co']], b: 'mens-day-co' } }).personalDays, [
     { id: 'womens-day', uid: 'a' },
   ])
+})
+
+test('an occasion that is not one of the app names its calendar as a special date', () => {
+  for (const occasion of ['toString', '__proto__', 'constructor', 'graduation']) {
+    assert.match(describeDay({ ...DAY, occasion }), /Calendar: una fecha especial \(/)
+  }
 })
 
 test("Colombia's Amor y Amistad, the third Saturday of September, is special for every couple", () => {

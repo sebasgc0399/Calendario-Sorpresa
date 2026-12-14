@@ -145,7 +145,9 @@ export function coupleDates(couple) {
   return {
     birthdays: birthdays.map(([uid, value]) => ({ day: monthDayOf(value), uid })).filter(({ day }) => day !== null),
     personalDays: personalDays.flatMap(([uid, ids]) =>
-      (Array.isArray(ids) ? [...new Set(ids)] : []).filter((id) => Object.hasOwn(PERSONAL_DAYS, id)).map((id) => ({ id, uid })),
+      (Array.isArray(ids) ? [...new Set(ids)] : [])
+        .filter((id) => typeof id === 'string' && Object.hasOwn(PERSONAL_DAYS, id))
+        .map((id) => ({ id, uid })),
     ),
     anniversaries: anniversaries
       .map((value) => ({ day: monthDayOf(value), name: dayName(names[value]) }))
@@ -191,7 +193,7 @@ function specialDayOn(date, dates, roles) {
 
 /** How a prompt names a calendar of [occasion] whose big day is [targetDay] ("2027-07-09"). */
 function calendarLabel(occasion, targetDay, dates) {
-  if (occasion !== 'anniversary') return OCCASIONS[occasion] ?? 'una fecha especial'
+  if (occasion !== 'anniversary') return typeof occasion === 'string' && Object.hasOwn(OCCASIONS, occasion) ? OCCASIONS[occasion] : 'una fecha especial'
   const year = Number(targetDay.slice(0, 4))
   const date = dates.anniversaries.find(({ day }) => onYear(day, year) === targetDay.slice(5))
   return anniversaryLabel(date?.name ?? null)
