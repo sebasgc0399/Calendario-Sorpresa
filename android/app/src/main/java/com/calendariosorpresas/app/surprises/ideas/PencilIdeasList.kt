@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -34,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +73,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -83,6 +87,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -101,6 +106,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.coroutines.coroutineContext
 import kotlin.math.PI
+import kotlin.math.max
 import kotlin.math.sin
 
 /*
@@ -380,31 +386,30 @@ fun PencilIdeasList(
             },
     ) {
         // At least the board's 24, and as tall as its text at a larger font size. The heading takes
-        // what the button leaves, so at a larger font it is the heading that wraps, never the
-        // button's words (UX rule 6).
+        // what the button leaves, and never wraps: at a larger font it tightens, never the button's
+        // words (UX rule 6; window 2, item 8).
         Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = heading,
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.muted,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics {
-                        heading()
-                        contentDescription = headingSpoken
-                    },
-            )
+            OneLineHeading(heading, headingSpoken, palette.muted, measurer, Modifier.weight(1f))
             if (onOtherIdeas != null) {
-                Crossfade(targetState = writing || pen.busy, animationSpec = tween(120), label = "otrasIdeas") { busy ->
-                    if (busy) {
-                        // As tall as the button it stands for, so the heading's row keeps its height.
-                        Box(Modifier.heightIn(min = AppButtonSize.CompactTouch), contentAlignment = Alignment.Center) {
-                            WritingLabel()
-                        }
-                    } else {
-                        OtherIdeasButton(enabled, haptics) {
-                            haptics.perform(Haptic.RELEASE)
-                            onOtherIdeas()
+                // As wide as the widest of the button and «Escribiendo…» so far, so the heading keeps its cut.
+                var trailingWidest by remember(density) { mutableIntStateOf(0) }
+                Box(
+                    contentAlignment = Alignment.CenterEnd,
+                    modifier = Modifier
+                        .widthIn(min = with(density) { trailingWidest.toDp() })
+                        .onSizeChanged { trailingWidest = max(trailingWidest, it.width) },
+                ) {
+                    Crossfade(targetState = writing || pen.busy, animationSpec = tween(120), label = "otrasIdeas") { busy ->
+                        if (busy) {
+                            // As tall as the button it stands for, so the heading's row keeps its height.
+                            Box(Modifier.heightIn(min = AppButtonSize.CompactTouch), contentAlignment = Alignment.Center) {
+                                WritingLabel()
+                            }
+                        } else {
+                            OtherIdeasButton(enabled, haptics) {
+                                haptics.perform(Haptic.RELEASE)
+                                onOtherIdeas()
+                            }
                         }
                     }
                 }
@@ -457,6 +462,44 @@ fun PencilIdeasList(
                 }
             }
         }
+    }
+}
+
+/** The overline's own cut: 11 sp, tracked a quarter em ([com.calendariosorpresas.app.ui.theme.AppType.overline]). */
+private val OverlineCut = HeadingCut(11f, 2.75f)
+
+/**
+ * The list's [heading] on one line in the width it is given (UX window 2,
+ * item 8): the overline when it fits, else tightened, then smaller
+ * ([fitHeading]), as [measurer] measures it; past the smallest cut it ends in
+ * «…». A screen reader hears [headingSpoken].
+ */
+@Composable
+private fun OneLineHeading(heading: String, headingSpoken: String, color: Color, measurer: TextMeasurer, modifier: Modifier) {
+    val overline = MaterialTheme.typography.labelSmall
+    fun styleOf(cut: HeadingCut) =
+        if (cut == OverlineCut) overline else overline.copy(fontSize = cut.sizeSp.sp, letterSpacing = cut.letterSpacingSp.sp)
+    BoxWithConstraints(modifier) {
+        val available = constraints.maxWidth
+        val style = remember(heading, overline, measurer, available) {
+            styleOf(
+                fitHeading(available.toFloat()) { size, spacing ->
+                    measurer.measure(heading, styleOf(HeadingCut(size, spacing)), softWrap = false, maxLines = 1).size.width.toFloat()
+                },
+            )
+        }
+        Text(
+            text = heading,
+            style = style,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.semantics {
+                heading()
+                contentDescription = headingSpoken
+            },
+        )
     }
 }
 
