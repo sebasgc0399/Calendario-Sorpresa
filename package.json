@@ -6,7 +6,8 @@
   "scripts": {
     "lint": "oxlint scripts functions",
     "seed": "node scripts/seed.mjs",
-    "check:lock": "node scripts/check-lock.mjs"
+    "check:lock": "node scripts/check-lock.mjs",
+    "test:rules": "firebase emulators:exec --only auth,firestore --project demo-calendario-sorpresas \"node --test scripts/rules.emulator.test.mjs\""
   },
   "dependencies": {
     "firebase": "^13.4.0"

@@ -83,6 +83,24 @@ service cloud.firestore {
           && (a.size() < 2 || (isMonthDay(a[1]) && a[0] < a[1]));
       }
 
+      // anniversaryNames { "--MM-DD": name }: the name the couple gives each of
+      // its own dates, since not every special day is an anniversary. Every key
+      // is one of the anniversaries in the same document, so a date and its name
+      // go together; a date with no entry reads «Aniversario». A name is one
+      // line of 1 to 30 characters, not only spaces.
+      function isDayName(name) {
+        return name is string && name.matches('[^\\n\\r]{1,30}') && !name.matches('\\s*');
+      }
+
+      function validAnniversaryNames() {
+        let a = request.resource.data.get('anniversaries', []);
+        let names = request.resource.data.get('anniversaryNames', {});
+        return names is map
+          && names.keys().hasOnly(a)
+          && (a.size() < 1 || !(a[0] in names) || isDayName(names[a[0]]))
+          && (a.size() < 2 || !(a[1] in names) || isDayName(names[a[1]]));
+      }
+
       // The couple's pending code names an invite of this couple, made by the
       // creator, written in the same batch.
       function namesOwnInvite(code) {
@@ -172,14 +190,16 @@ service cloud.firestore {
 
       // A member's settings: their own pay account, birthday and email (a couple
       // stored before memberEmails gets each member's own entry this way), and
-      // the couple's anniversaries, which either member edits (the last write wins).
+      // the couple's anniversaries and their names, which either member edits
+      // (the last write wins).
       function editsSettings() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
-        return changed.hasOnly(['payAccounts', 'birthdays', 'anniversaries', 'memberEmails'])
+        return changed.hasOnly(['payAccounts', 'birthdays', 'anniversaries', 'anniversaryNames', 'memberEmails'])
           && (!changed.hasAny(['payAccounts']) || setsOwnAccount())
           && (!changed.hasAny(['birthdays']) || setsOwnBirthday(resource.data.get('birthdays', {})))
           && (!changed.hasAny(['memberEmails']) || setsOwnEmail(resource.data.get('memberEmails', {})))
-          && (!changed.hasAny(['anniversaries']) || validAnniversaries());
+          && (!changed.hasAny(['anniversaries']) || validAnniversaries())
+          && (!changed.hasAny(['anniversaries', 'anniversaryNames']) || validAnniversaryNames());
       }
 
       // "Ya me pagó": the creditor removes their partner's open debt and, in the

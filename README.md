@@ -9,8 +9,9 @@ Firebase as the backend (Auth, Firestore; Storage and Cloud Functions when a
 feature needs them). Node scripts in `scripts/` seed test data and prove the
 lock.
 
-There are no emulators: development, the seed and the lock check all run
-against the cloud project.
+Development, the seed and the lock check run against the cloud project. Since
+release 1.0.0 that project holds the couple's real data, so new rules are
+proved on the local emulators instead (`npm run test:rules`, below).
 
 ## Set up the Firebase project
 
@@ -104,7 +105,14 @@ npm install
 npm run seed         # pairs the test accounts; two test Christmas calendars, one per direction
 npm run check:lock   # the date lock (Firestore and Storage), pairing and calendar creation, checked against the cloud
 npm run lint         # lints the scripts
+npm run test:rules   # the couple's named dates, on the local Auth and Firestore emulators
 ```
+
+`npm run test:rules` starts the Auth and Firestore emulators for the project
+`demo-calendario-sorpresas`, which never reaches Firebase, and runs
+`scripts/rules.emulator.test.mjs` against `firestore.rules`; the file refuses
+any project that is not a `demo-` one. The emulators need Java 21 or later on
+the `PATH` (Android Studio's `jbr/bin` works).
 
 `npm run seed` first pairs the two test accounts in `couples/test-couple`, as
 the app does: the test builder makes the couple and an invite code in one batch,
@@ -289,7 +297,7 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 
 | Path                               | Fields                                                                                        | Who reads                                 |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `couples/{id}`                     | memberUids, createdBy, createdAt, memberEmails, birthdays, anniversaries, inviteCode; the ledger (below)  | its members                               |
+| `couples/{id}`                     | memberUids, createdBy, createdAt, memberEmails, birthdays, anniversaries, anniversaryNames, inviteCode; the ledger (below) | its members                |
 | `invites/{code}`                   | coupleId, inviterUid, inviterName, createdAt                                                  | anyone signed in, by its code (no list)   |
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette, scratch | both members                        |
 | `calendars/{id}/days/{dayId}`      | number, unlockAt; emptyAt, grace (server only)                                                | both members, always (the grid)           |
@@ -318,7 +326,11 @@ must read every day, while the surprise content stays locked.
   reach the wrong person, and this is how the inviter sees who joined.
   `birthdays` maps each member's uid to their own birthday (`--11-03`,
   `java.time.MonthDay`), which only they write; `anniversaries` holds 0 to 2
-  of them, distinct and ascending, which either member writes. A couple stored
+  of them, distinct and ascending, which either member writes, and
+  `anniversaryNames` maps each of those dates to the name the couple gives it
+  (1 to 30 characters, one line; a date with no entry reads «Aniversario»):
+  every key must be one of the anniversaries, so a date and its name are
+  written together. A couple stored
   before keeps `inviterEmail`, `invitedEmail` and `inviterBirthday`; nothing
   reads them.
 - Creating calendars: once paired, each phone creates the calendars its user
