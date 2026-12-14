@@ -62,6 +62,17 @@ class PaletteContrastTest {
     }
 
     @Test
+    fun `every palette's toast is its ink with paper words at 4,5 to 1`() {
+        // «Actualizando…» is a dark toast over the grid (window 2, UX's ruling): the ink, with the paper's words.
+        Palettes.forEach { palette ->
+            val scheme = palette.colorScheme
+            assertEquals(palette.id, scheme.onSurface, scheme.inverseSurface)
+            assertEquals(palette.id, scheme.background, scheme.inverseOnSurface)
+            assertAtLeast(palette, "inverseOnSurface on inverseSurface", 4.5, scheme.inverseOnSurface, scheme.inverseSurface)
+        }
+    }
+
+    @Test
     fun `every palette's disabled words reach 4,5 to 1 on surfaceVariant`() {
         Palettes.forEach { palette ->
             val scheme = palette.colorScheme

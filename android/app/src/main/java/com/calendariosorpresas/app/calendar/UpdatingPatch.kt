@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -17,8 +18,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.calendariosorpresas.app.surprises.EditorStatus
 import kotlinx.coroutines.delay
 
 /** How long the page must show the phone's cache before «Actualizando…» shows: a fast answer shows nothing. */
@@ -72,9 +75,11 @@ internal fun updatingPatchVisible(shown: Boolean, noticeShows: Boolean, pairingS
 /**
  * «Actualizando…» while the page shows the phone's cache ([provisional]): out
  * of the page's flow, so nothing under the header moves when it comes or goes.
- * The muted waiting line on an opaque patch of the page's color, fully round,
- * with no outline or shadow, so it never reads as a button; taps go through it
- * to the grid. It fades in and out over 150 ms. [modifier] places it.
+ * A dark toast (UX's ruling on window 2): the paper's words on the ink, fully
+ * round, so where it lies over the grid it reads as on top of it, not as a
+ * hole in it. No outline, no shadow and no Alfa type, so it never reads as a
+ * button; taps go through it to the grid. It fades in and out over 150 ms.
+ * [modifier] places it.
  */
 @Composable
 internal fun UpdatingPatch(provisional: Boolean, noticeShows: Boolean, pairingShows: Boolean, modifier: Modifier = Modifier) {
@@ -86,14 +91,16 @@ internal fun UpdatingPatch(provisional: Boolean, noticeShows: Boolean, pairingSh
         exit = fadeOut(tween(150)),
         modifier = modifier,
     ) {
-        EditorStatus(
+        Text(
             text = "Actualizando…",
-            failed = false,
-            waiting = true,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.inverseOnSurface,
             maxLines = 1,
             modifier = Modifier
-                .background(MaterialTheme.colorScheme.background, CircleShape)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .background(MaterialTheme.colorScheme.inverseSurface, CircleShape)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                // Read out when it appears, as the status line it was.
+                .semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
 }
