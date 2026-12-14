@@ -34,8 +34,8 @@ data class Debt(val amount: Long?, val since: Instant?)
  * ([clearPartnerDebt]). The rules also keep a debtor from opening a day they
  * have not seen yet and from building (answer 45). [fromCache]: the phone's
  * cache answered and the server has not confirmed it yet, so a debt may have
- * been paid, or another opened, since. [dates]: the couple's birthdays and
- * anniversaries, from the same document, which mark the special days
+ * been paid, or another opened, since. [dates]: the couple's birthdays,
+ * anniversaries and personal days, from the same document, which mark the special days
  * ([com.calendariosorpresas.app.calendar.specialDayOn]).
  */
 data class Ledger(
@@ -142,7 +142,7 @@ internal fun ledgerFrom(coupleId: String, data: Map<String, Any?>): Ledger? {
                 )
             }
         },
-        dates = coupleDatesFrom(data["birthdays"], data["anniversaries"], data["anniversaryNames"]),
+        dates = coupleDatesFrom(data["birthdays"], data["anniversaries"], data["anniversaryNames"], data["personalDays"]),
     )
 }
 
