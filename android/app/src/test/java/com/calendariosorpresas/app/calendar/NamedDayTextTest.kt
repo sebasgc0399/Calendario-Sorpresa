@@ -2,6 +2,8 @@ package com.calendariosorpresas.app.calendar
 
 import com.calendariosorpresas.app.surprises.SurpriseType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.MonthDay
@@ -57,5 +59,18 @@ class NamedDayTextTest {
         assertEquals("Día 24 · Navidad", albumDayTitle(christmas, specialDayOn(christmas.date, dates)))
         val plain = day(LocalDate.of(2026, 12, 7))
         assertEquals("Día 7", albumDayTitle(plain, specialDayOn(plain.date, dates)))
+    }
+
+    @Test
+    fun `a title that wraps breaks after «·», so the name starts its own line whole (UX 1-1-0 item i)`() {
+        val metUs = day(LocalDate.of(2026, 7, 9))
+        assertEquals("Día 9 ·\nEl día que nos conocimos", albumDayTitle(metUs, specialDayOn(metUs.date, dates), breakAfterDot = true))
+        // A day with no special day has no «·» to break after.
+        val plain = day(LocalDate.of(2026, 12, 7))
+        assertEquals("Día 7", albumDayTitle(plain, specialDayOn(plain.date, dates), breakAfterDot = true))
+        // It breaks only when the one-line title takes more than one line.
+        assertTrue(albumTitleBreaksAfterDot(oneLineCount = 2, hasName = true))
+        assertFalse(albumTitleBreaksAfterDot(oneLineCount = 1, hasName = true))
+        assertFalse(albumTitleBreaksAfterDot(oneLineCount = 2, hasName = false))
     }
 }
