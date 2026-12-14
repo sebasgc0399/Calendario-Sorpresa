@@ -154,4 +154,18 @@ class EditorIdeasStateTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun theFormUnderTheListWaitsOnlyUntilTheDaysIdeasAreReadOrTheAiIsMissing() {
+        // Window 2, X1: the list arrived about 200 ms after the form and pushed «Guardar» down 64 dp.
+        val read = Editor().state
+        assertFalse(read.settled)
+        read.onIdeas(DayIdeas(emptyMap()))
+        assertTrue(read.settled)
+
+        val missing = Editor().state
+        assertFalse(missing.settled)
+        missing.available = false
+        assertTrue(missing.settled)
+    }
 }
