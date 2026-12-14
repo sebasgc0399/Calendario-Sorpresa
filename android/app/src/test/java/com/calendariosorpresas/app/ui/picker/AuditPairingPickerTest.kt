@@ -68,7 +68,7 @@ class AuditPairingPickerTest {
         assertEquals(AppButtonSize.CompactTouch.value, inline.buttonHeight, 0f)
         assertEquals(AppButtonSize.Compact.value, inline.buttonFace, 0f)
         assertEquals(AppButtonSize.SecondaryCompactPadding.value, inline.buttonPadding, 0f)
-        ResultButton.entries.forEach { assertEquals(48f, inline.button(it).height, 0.001f) }
+        resultButtons(inline.mode, inline.layout).forEach { assertEquals(48f, inline.button(it).height, 0.001f) }
     }
 
     @Test

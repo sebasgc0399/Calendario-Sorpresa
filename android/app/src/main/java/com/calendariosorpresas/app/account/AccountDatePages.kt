@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.account
 
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,17 +93,26 @@ internal fun DateRowEntry(row: DateRow, onClick: () -> Unit) {
     )
 }
 
+/** The couple's settings write the date pages make: a [birthday], or the dates with their names; null leaves it as it is. */
+internal typealias CoupleDatesSave = suspend (coupleId: String, birthday: MonthDay?, anniversaries: Anniversaries?) -> Unit
+
 /**
  * The date pages' saves (U2.5, U2.6), kept as long as «Tu cuenta»'s button
  * so that a write, and its failure, outlive the page and the sheet. Each
  * choice saves at once, at the picker's D1 end (A14): there is no button.
- * Writes go through [saveCoupleSettings], the anniversaries as the whole list
- * (either member edits them; the last write wins). [problem] is the last
- * failed save's message ([SAVE_FAILED], as the ledger page says it), until
- * the next save or [clear].
+ * Writes go through [save], [saveCoupleSettings] for [uid], the dates as the
+ * whole list with all their names in one write (either member edits them; the
+ * last write wins). [problem] is the last failed choice's message
+ * ([SAVE_FAILED], as the ledger page says it), until the next save or [clear].
  */
 @Stable
-internal class DateSaves(private val scope: CoroutineScope, private val uid: String) {
+internal class DateSaves(
+    private val scope: CoroutineScope,
+    private val uid: String,
+    private val save: CoupleDatesSave = { coupleId, birthday, anniversaries ->
+        saveCoupleSettings(coupleId, uid, birthday = birthday, anniversaries = anniversaries)
+    },
+) {
     var problem: String? by mutableStateOf(null)
         private set
 
@@ -116,17 +127,37 @@ internal class DateSaves(private val scope: CoroutineScope, private val uid: Str
     }
 
     /**
-     * [chosen] in place of [replacing] (null: a new anniversary) on [ledger]'s
-     * couple ([anniversaryEdit]). Returns the date the page shows from now on:
-     * [chosen], or still [replacing] when the couple already keeps two others.
-     * [revert] runs when the write fails.
+     * [chosen] in place of [replacing] (null: a new date, named [newName] as
+     * typed on the name page) on [ledger]'s couple ([anniversaryEdit]), the
+     * date and its name in one write. Returns the date the page shows from now
+     * on: [chosen], or still [replacing] when the couple already keeps two
+     * others. [revert] runs when the write fails.
      */
-    fun setAnniversary(ledger: Ledger, replacing: MonthDay?, chosen: MonthDay, revert: () -> Unit): MonthDay? {
+    fun setAnniversary(ledger: Ledger, replacing: MonthDay?, chosen: MonthDay, newName: String? = null, revert: () -> Unit): MonthDay? {
         val dates = ledger.dates
-        return when (val edit = anniversaryEdit(dates.anniversaries, replacing, chosen, dates.anniversaryNames)) {
+        return when (val edit = anniversaryEdit(dates.anniversaries, replacing, chosen, dates.anniversaryNames, newName)) {
             AnniversaryEdit.Unchanged -> chosen.also { problem = null }
             AnniversaryEdit.Full -> replacing.also { problem = SAVE_FAILED }
             is AnniversaryEdit.Write -> chosen.also { write(ledger.coupleId, anniversaries = edit.stored(), onFailed = revert) }
+        }
+    }
+
+    /**
+     * A rename's «Guardar» (answer 104): [date]'s name as [typed] on
+     * [ledger]'s couple ([anniversaryRename]), the whole list with its names
+     * in one write. Unlike a choice the page waits for it, as the ledger
+     * page's «Guardar» does: true once it is saved (or there was nothing to
+     * write), false when it failed.
+     */
+    suspend fun rename(ledger: Ledger, date: MonthDay, typed: String): Boolean {
+        val dates = ledger.dates
+        val edit = anniversaryRename(dates.anniversaries, dates.anniversaryNames, date, typed) as? AnniversaryEdit.Write ?: return true
+        return try {
+            save(ledger.coupleId, null, edit.stored())
+            true
+        } catch (e: FirebaseFirestoreException) {
+            Log.w(TAG, "Could not rename the couple's date", e)
+            false
         }
     }
 
@@ -143,7 +174,7 @@ internal class DateSaves(private val scope: CoroutineScope, private val uid: Str
         problem = null
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                saveCoupleSettings(coupleId, uid, birthday = birthday, anniversaries = anniversaries)
+                save(coupleId, birthday, anniversaries)
             } catch (e: FirebaseFirestoreException) {
                 Log.w(TAG, "Could not save the couple's dates", e)
                 onFailed()
@@ -157,8 +188,10 @@ internal class DateSaves(private val scope: CoroutineScope, private val uid: Str
 @Composable
 internal fun BirthdayPage(uid: String, ledger: Ledger, saves: DateSaves, onBack: () -> Unit) {
     val latest by rememberUpdatedState(ledger)
+    val picker = checkNotNull(datePicker(AccountPage.Birthday, ledger.dates.birthdays[uid]))
     DatePage(
-        picker = checkNotNull(datePicker(AccountPage.Birthday, ledger.dates.birthdays[uid])),
+        picker = picker,
+        title = picker.question,
         problem = saves.problem,
         onChosen = { saves.setBirthday(latest, it) },
         onRemoved = {},
@@ -167,15 +200,38 @@ internal fun BirthdayPage(uid: String, ledger: Ledger, saves: DateSaves, onBack:
 }
 
 /**
- * An anniversary's page (U2.6, A18), opened on [opened], or on the grid for
- * «Agregar aniversario» when null. The page keeps the date it shows: a choice
- * replaces it, and «Quitar» asks first ([RemoveQuestion], text 96), then
- * deletes it and goes to [onRemoved], which closes the page (A17).
+ * One of the couple's dates' page (U2.6, A18), opened on [opened], or on the
+ * grid for «Agregar fecha especial» when null, after its name page: then the
+ * first choice writes the date with [newName], as typed there, in one write,
+ * and until that choice the arrow and back return to the name page with
+ * [onBackToName]. The page is titled by its date's name (answer 105) and
+ * keeps the date it shows: a choice replaces it («Cambiar fecha»), «Cambiar
+ * nombre» gives it to [onRename], and «Quitar» asks first ([RemoveQuestion],
+ * answer 106), then deletes it and goes to [onRemoved], which closes the
+ * page (A17).
  */
 @Composable
-internal fun AnniversaryPage(opened: MonthDay?, ledger: Ledger, saves: DateSaves, onRemoved: () -> Unit, onBack: () -> Unit) {
+internal fun AnniversaryPage(
+    opened: MonthDay?,
+    ledger: Ledger,
+    saves: DateSaves,
+    onRemoved: () -> Unit,
+    onBack: () -> Unit,
+    newName: String = "",
+    onBackToName: (() -> Unit)? = null,
+    onRename: (MonthDay) -> Unit = {},
+) {
     val latest by rememberUpdatedState(ledger)
     var shown by rememberSaveable { mutableStateOf(opened?.let(::formatPickerDate)) }
+    // The name the page carries while its date is not on the couple (a choice not back yet): the
+    // opened date's, or the one typed for a new date.
+    var carried by rememberSaveable { mutableStateOf(opened?.let(ledger.dates::anniversaryName) ?: nameOrDefault(newName)) }
+    val title = anniversaryTitle(ledger.dates, parsePickerDate(shown), carried)
+    SideEffect { carried = title }
+    // Adding, before the first choice (or after one that failed): back is the name page's, which
+    // keeps the typed name. Declared before the picker, so its month page's own back still wins.
+    val backToName = onBackToName?.takeIf { opened == null && shown == null }
+    BackHandler(enabled = backToName != null) { backToName?.invoke() }
     val question = remember { RemoveQuestion() }
     val scope = rememberCoroutineScope()
     val animate = remember { animatorsEnabled() }
@@ -196,13 +252,14 @@ internal fun AnniversaryPage(opened: MonthDay?, ledger: Ledger, saves: DateSaves
     }
     DatePage(
         picker = checkNotNull(datePicker(AccountPage.Anniversary(opened), parsePickerDate(shown))),
+        title = title,
         problem = saves.problem,
         onChosen = { chosen ->
             val before = shown
             val chosenText = formatPickerDate(chosen)
             // Shown first, so a failure that answers at once still puts the saved date back.
             shown = chosenText
-            val now = saves.setAnniversary(latest, parsePickerDate(before), chosen, revert = {
+            val now = saves.setAnniversary(latest, parsePickerDate(before), chosen, newName = newName, revert = {
                 if (shown == chosenText) shown = before
             })
             if (now != chosen) shown = now?.let(::formatPickerDate)
@@ -211,8 +268,9 @@ internal fun AnniversaryPage(opened: MonthDay?, ledger: Ledger, saves: DateSaves
             saves.removeAnniversary(latest, parsePickerDate(shown))
             onRemoved()
         },
-        onBack = onBack,
+        onBack = backToName ?: onBack,
         onRemoveAsked = question::ask,
+        onRename = { parsePickerDate(shown)?.let(onRename) },
     )
 }
 
@@ -227,7 +285,7 @@ private const val DIALOG_EXIT_MS = 150L
 internal fun removalDelayMs(animate: Boolean): Long = if (animate) DIALOG_EXIT_MS else 0L
 
 /**
- * The question before an anniversary leaves (UX batch S5, text 96), in the
+ * The question before a date leaves (UX batch S5; answer 106), in the
  * order UX asked for: [ask] only shows it; [confirm] hides it and keeps the
  * `remove`, which runs once at [dialogGone], once the dialog has faded out
  * over the page ([removalDelayMs]), so it never shows over «Tu cuenta».
@@ -291,7 +349,7 @@ internal class RemoveQuestion {
 }
 
 /**
- * «¿Quitar este aniversario?» (text 96) over the anniversary's page: a
+ * «¿Quitar esta fecha especial?» (answer 106) over the date's page: a
  * Destructive «Quitar» and «Cancelar» under it, coming and going with the
  * dialog's default fade. [onGone] runs as it is dismissed, answered or not.
  */
@@ -308,8 +366,8 @@ private fun RemoveAnniversaryDialog(question: RemoveQuestion, onGone: () -> Unit
 
 /**
  * A date's page in «Tu cuenta» (A14, A18): the page header (F6) with the
- * account as its context line and the [picker]'s question line as the
- * title, then the picker, which gives each complete choice to [onChosen] and
+ * account as its context line and the [title] (the birthday's question, a
+ * date's name) at 24, wrapping, then the picker, which gives each complete choice to [onChosen] and
  * an anniversary's «Quitar» to [onRemoved], after [onRemoveAsked] when there
  * is one; [problem] is a failed save, directly above the result's action
  * block (F5). A back on the grid or the result is the sheet's (back to the
@@ -323,18 +381,20 @@ private fun RemoveAnniversaryDialog(question: RemoveQuestion, onGone: () -> Unit
 @Composable
 private fun DatePage(
     picker: DatePicker,
+    title: String,
     problem: String?,
     onChosen: (MonthDay) -> Unit,
     onRemoved: () -> Unit,
     onBack: () -> Unit,
     onRemoveAsked: ((remove: () -> Unit) -> Unit)? = null,
+    onRename: () -> Unit = {},
 ) {
     Column(
         Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
     ) {
-        PageHeader(title = picker.question, onBack = onBack, backDescription = BACK_TO_ACCOUNT, context = ACCOUNT_TITLE)
+        PageHeader(title = title, onBack = onBack, backDescription = BACK_TO_ACCOUNT, context = ACCOUNT_TITLE)
         MonthDayPicker(
             value = picker.value,
             mode = picker.mode,
@@ -346,6 +406,7 @@ private fun DatePage(
             resultLayout = picker.resultLayout,
             actionsStatus = problem,
             onRemoveAsked = onRemoveAsked,
+            onRename = onRename,
         )
         Spacer(Modifier.height(Spacing.ActionBlockBottom))
     }

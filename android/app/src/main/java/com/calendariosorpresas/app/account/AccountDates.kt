@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.account
 
+import com.calendariosorpresas.app.calendar.CoupleDates
 import com.calendariosorpresas.app.calendar.Occasion
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.MAX_ANNIVERSARIES
@@ -13,21 +14,22 @@ import java.time.MonthDay
 
 /*
  * «Tu cuenta»'s date rows and their pages (U2.5, U2.6; selector-cumple's SPEC,
- * A17-A19 and T40): the person's own birthday and the couple's anniversaries,
- * set with the month-day picker. The texts are the ticket's answers (S7: 80 A,
- * 81 A, 85 A) and the occasion's own label (A18).
+ * A17-A19 and T40): the person's own birthday and the couple's own dates, set
+ * with the month-day picker, each date titled by the name the couple gave it
+ * (special-day-names S6). The texts are the ticket's answers (S7: 80 A, 81 A;
+ * answers 102, 103 and 105) and the occasion's own label (A18).
  */
 
 /** Answer 81 A: the row that opens the person's own birthday. */
 internal const val BIRTHDAY_ENTRY = "Tu cumpleaños"
 
-/** Answer 85 A: the row that adds an anniversary, while the couple has fewer than two. */
-internal const val ADD_ANNIVERSARY_ENTRY = "Agregar aniversario"
+/** Answer 103 (it replaces 85 A): the row that adds one of the couple's dates, while it has fewer than two. */
+internal const val ADD_ANNIVERSARY_ENTRY = "Agregar fecha especial"
 
 /** Answer 80 A: the birthday page's question line, as on P1 and P4. */
 internal const val BIRTHDAY_QUESTION = "¿Cuál es tu cumpleaños?"
 
-/** An anniversary's row and its page's title (A18): the occasion's own label, «Aniversario». */
+/** The name of a date the couple did not name (answer 102): the occasion's own label, «Aniversario». */
 internal val ANNIVERSARY_TITLE: String = Occasion.ANNIVERSARY.title
 
 /** A date row of «Tu cuenta»'s home list (A19). */
@@ -35,17 +37,17 @@ internal sealed interface DateRow {
     /** «Tu cumpleaños», with the person's own saved [date], if any. */
     data class Birthday(val date: MonthDay?) : DateRow
 
-    /** One saved anniversary, on [date]. */
-    data class Anniversary(val date: MonthDay) : DateRow
+    /** One of the couple's saved dates, on [date], with its [name] (answer 102). */
+    data class Anniversary(val date: MonthDay, val name: String = ANNIVERSARY_TITLE) : DateRow
 
-    /** «Agregar aniversario». */
+    /** «Agregar fecha especial». */
     data object AddAnniversary : DateRow
 }
 
 /**
  * The date rows for [uid] (A19): their own birthday, each of the couple's
- * anniversaries sorted by month and day, then «Agregar aniversario» while
- * there are fewer than [MAX_ANNIVERSARIES]. None without a couple of two
+ * dates with its name, sorted by month and day, then «Agregar fecha especial»
+ * while there are fewer than [MAX_ANNIVERSARIES]. None without a couple of two
  * ([ledger] null): there is nowhere to store the dates.
  */
 internal fun dateRows(ledger: Ledger?, uid: String): List<DateRow> {
@@ -53,19 +55,19 @@ internal fun dateRows(ledger: Ledger?, uid: String): List<DateRow> {
     val anniversaries = dates.anniversaries.distinct().sorted()
     return buildList {
         add(DateRow.Birthday(dates.birthdays[uid]))
-        anniversaries.forEach { add(DateRow.Anniversary(it)) }
+        anniversaries.forEach { add(DateRow.Anniversary(it, dates.anniversaryName(it))) }
         if (anniversaries.size < MAX_ANNIVERSARIES) add(DateRow.AddAnniversary)
     }
 }
 
-/** [row]'s title. */
+/** [row]'s title: a date's is its name, which wraps and is never cut. */
 internal fun dateRowTitle(row: DateRow): String = when (row) {
     is DateRow.Birthday -> BIRTHDAY_ENTRY
-    is DateRow.Anniversary -> ANNIVERSARY_TITLE
+    is DateRow.Anniversary -> row.name
     DateRow.AddAnniversary -> ADD_ANNIVERSARY_ENTRY
 }
 
-/** [row]'s secondary text: its date, «7 de abril»; none with nothing saved and on «Agregar aniversario». */
+/** [row]'s secondary text: its date, «7 de abril»; none with nothing saved and on «Agregar fecha especial». */
 internal fun dateRowSummary(row: DateRow): String? = when (row) {
     is DateRow.Birthday -> row.date?.let(::birthdayLabel)
     is DateRow.Anniversary -> birthdayLabel(row.date)
@@ -92,7 +94,7 @@ internal sealed interface AccountPage {
     /** «Tu cumpleaños». */
     data object Birthday : AccountPage
 
-    /** An anniversary's page, opened on [opened]; null opens it for «Agregar aniversario». */
+    /** A date's page, opened on [opened]; null opens it on the month grid, after the name page of «Agregar fecha especial». */
     data class Anniversary(val opened: MonthDay?) : AccountPage
 }
 
@@ -153,6 +155,14 @@ internal fun datePicker(page: AccountPage, date: MonthDay?): DatePicker? = when 
     AccountPage.Home, AccountPage.Notices -> null
 }
 
+/**
+ * A date's page title (answer 105): the name of the date it [shown]s on
+ * [dates]. Before the add's first choice, or while a date just chosen is not
+ * back from the couple yet, the name the page has [carried] so far.
+ */
+internal fun anniversaryTitle(dates: CoupleDates, shown: MonthDay?, carried: String): String =
+    shown?.takeIf { it in dates.anniversaries }?.let(dates::anniversaryName) ?: carried
+
 /** The birthday to write when [chosen] replaces [saved]; null when it is the same day. */
 internal fun birthdayWrite(saved: MonthDay?, chosen: MonthDay): MonthDay? = chosen.takeUnless { it == saved }
 
@@ -170,7 +180,7 @@ internal sealed interface AnniversaryEdit {
 
 /**
  * The couple's anniversaries after a page that shows [replacing] (null for
- * «Agregar aniversario» before its first choice) sets [chosen] (null for
+ * «Agregar fecha especial» before its first choice) sets [chosen] (null for
  * «Quitar»), from the [saved] list: the whole list, distinct and ascending,
  * since either member edits it and the last write wins (U2.6). A change onto
  * the other anniversary's date leaves one anniversary on it.
@@ -220,7 +230,7 @@ internal fun anniversaryRename(
     return if (after == before) AnniversaryEdit.Unchanged else AnniversaryEdit.Write(dates, after)
 }
 
-/** A date row's icon (T40): the picker's month sheet, and «Agregar aniversario»'s with a «+». */
+/** A date row's icon (T40): the picker's month sheet, and «Agregar fecha especial»'s with a «+». */
 internal enum class DateIcon { SHEET, SHEET_PLUS }
 
 /** A straight stroke of an icon, in its viewport's units. */
@@ -247,7 +257,7 @@ internal object DateIconGeometry {
     /** The band's two rings, short bars. */
     val rings = listOf(IconLine(7.5f, 6f, 9f, 6f), IconLine(15f, 6f, 16.5f, 6f))
 
-    /** «Agregar aniversario»'s «+», 5.5 across, centred on the face. */
+    /** «Agregar fecha especial»'s «+», 5.5 across, centred on the face. */
     val plus = listOf(IconLine(12f, 12f, 12f, 17.5f), IconLine(9.25f, 14.75f, 14.75f, 14.75f))
 }
 

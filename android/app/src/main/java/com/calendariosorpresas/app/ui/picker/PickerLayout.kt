@@ -365,12 +365,13 @@ internal class PickerGeometry(
      * beside the sheet from [PickerSize.BUTTONS_X] to the region's edge, the
      * column centred on the sheet's height, «Cambiar» on top. The hero: across
      * the region from [actionsTop], ending it, «Cambiar» at the bottom, nearest
-     * the thumb. A button the result does not have has no place.
+     * the thumb (an anniversary's reads «Quitar», «Cambiar nombre», «Cambiar
+     * fecha»). A button the result does not have has no place.
      */
     fun button(button: ResultButton): Rect {
         val order = when (layout) {
-            ResultLayout.INLINE -> resultButtons(mode)
-            ResultLayout.HERO -> resultButtons(mode).asReversed()
+            ResultLayout.INLINE -> resultButtons(mode, layout)
+            ResultLayout.HERO -> resultButtons(mode, layout).asReversed()
         }
         val index = order.indexOf(button)
         require(index >= 0) { "A ${mode.name.lowercase()} result has no $button" }
@@ -386,7 +387,7 @@ internal class PickerGeometry(
 
     /** The result's buttons' column, top to bottom. */
     private fun stackHeight(): Float {
-        val count = resultButtons(mode).size
+        val count = resultButtons(mode, layout).size
         return count * buttonHeight + (count - 1) * PickerSize.BUTTON_GAP
     }
 }
@@ -401,9 +402,9 @@ internal fun captionStyle(typography: Typography): TextStyle = typography.bodySm
  */
 internal fun captionBoxHeight(lineDp: Float): Float = maxOf(PickerSize.CAPTION_LINE, lineDp)
 
-/** A result button's line and words: «Cambiar» a Secondary's, «Quitar» a Destructive's (F2). */
+/** A result button's line and words: «Cambiar» and «Cambiar nombre» a Secondary's, «Quitar» a Destructive's (F2). */
 internal fun resultButtonLook(scheme: ColorScheme, button: ResultButton): OutlinedLook = when (button) {
-    ResultButton.CAMBIAR -> secondaryLook(scheme, enabled = true)
+    ResultButton.CAMBIAR, ResultButton.RENAME -> secondaryLook(scheme, enabled = true)
     ResultButton.QUITAR -> destructiveLook(scheme, enabled = true)
 }
 

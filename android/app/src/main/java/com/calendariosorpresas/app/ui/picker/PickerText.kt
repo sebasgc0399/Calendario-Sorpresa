@@ -7,7 +7,8 @@ import java.util.Locale
 
 /*
  * What the picker prints and says. The words come from the ticket's answers
- * (S7: 80 A «¿En qué mes?», «¿Qué día?» and «Cambiar», 86 A «Quitar») and
+ * (S7: 80 A «¿En qué mes?», «¿Qué día?» and «Cambiar», 86 A «Quitar»; answer
+ * 105's «Cambiar nombre» and «Cambiar fecha» on an anniversary's page) and
  * from selector-cumple's layout (the sheets' ENE…DIC, the page's band, the
  * result «7 / ABRIL»). A date is said as the pairing pages already say it
  * ([birthdayLabel], «7 de abril»).
@@ -58,9 +59,19 @@ internal data class ResultText(val number: String, val month: String, val spoken
 internal fun resultText(date: MonthDay): ResultText =
     ResultText(number = "${date.dayOfMonth}", month = pageMonth(date), spoken = dayDescription(date))
 
-/** [button]'s label. */
-internal fun buttonLabel(button: ResultButton): String = when (button) {
-    ResultButton.CAMBIAR -> CAMBIAR
+/** Answer 105: an anniversary's «Cambiar», beside «Cambiar nombre», says that it changes the date. */
+internal const val CAMBIAR_FECHA = "Cambiar fecha"
+
+/** Answer 105: an anniversary's button that renames the date. */
+internal const val CAMBIAR_NOMBRE = "Cambiar nombre"
+
+/** [button]'s label in [mode]: a birthday's «Cambiar» stays bare, on P1, P4 and in «Tu cuenta». */
+internal fun buttonLabel(button: ResultButton, mode: PickerMode): String = when (button) {
+    ResultButton.CAMBIAR -> when (mode) {
+        PickerMode.BIRTHDAY -> CAMBIAR
+        PickerMode.ANNIVERSARY -> CAMBIAR_FECHA
+    }
+    ResultButton.RENAME -> CAMBIAR_NOMBRE
     ResultButton.QUITAR -> QUITAR
 }
 
