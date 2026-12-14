@@ -46,12 +46,23 @@ const pesos = new Intl.NumberFormat('es-CO')
 
 /**
  * Whether a day is due to be judged empty at [now]: its unlockAt has passed,
- * the day existed before that midnight (its builder could have filled it), and
- * it is not marked empty yet. Whether it has a surprise is read apart. Times
- * are milliseconds; [emptyAt] is anything, or nothing.
+ * it is not marked empty yet, and the day ([createdAt]) or else its calendar
+ * ([calendarCreatedAt]) existed before that midnight. A day written after its
+ * midnight in a calendar that already existed is a missing day the app
+ * repaired: the rules refuse it a surprise, so it is due too ([isLate]). The
+ * days before a calendar's creation are never due. Whether it has a surprise
+ * is read apart. Times are milliseconds; [emptyAt] is anything, or nothing.
  */
-export function isDue({ unlockAt, createdAt, emptyAt }, now) {
-  return !emptyAt && unlockAt <= now && createdAt < unlockAt
+export function isDue({ unlockAt, createdAt, emptyAt, calendarCreatedAt }, now) {
+  return !emptyAt && unlockAt <= now && (createdAt < unlockAt || calendarCreatedAt < unlockAt)
+}
+
+/**
+ * Whether a day document was written after its midnight. Such a day is
+ * judged as a grace day: its builder never had it to fill, so it costs no X.
+ */
+export function isLate({ unlockAt, createdAt }) {
+  return createdAt >= unlockAt
 }
 
 /**
@@ -183,12 +194,13 @@ function monthOf(calendar) {
   }
 }
 
-/** The times [isDue] reads, from a day document snapshot. */
-function dayTimes(day) {
+/** The times [isDue] reads, from a day document snapshot and its calendar's. */
+function dayTimes(day, calendar) {
   return {
     unlockAt: day.get('unlockAt')?.toMillis(),
     createdAt: day.createTime.toMillis(),
     emptyAt: day.get('emptyAt'),
+    calendarCreatedAt: calendar.createTime.toMillis(),
   }
 }
 
@@ -215,7 +227,7 @@ export async function judgeDueDays(now = Timestamp.now()) {
       .where('unlockAt', '<=', now)
       .get()
     for (const day of days.docs) {
-      if (isDue(dayTimes(day), nowMs)) due.push({ calendar, day })
+      if (isDue(dayTimes(day, calendar), nowMs)) due.push({ calendar, day })
     }
   }
   due.sort((a, b) => a.day.get('unlockAt').toMillis() - b.day.get('unlockAt').toMillis())
@@ -246,7 +258,8 @@ export async function judgeDueDays(now = Timestamp.now()) {
  * In one transaction, reads the day, its surprise and the couple again, and,
  * when the day is still due and its surprise is still missing or unfilled
  * ([isFilled]), marks it empty and adds the X (and the debt), unless the
- * calendar's month is a grace month ([isGraceMonth]). An unfilled surprise
+ * calendar's month is a grace month ([isGraceMonth]) or the day was written
+ * after its midnight ([isLate]): those are grace days. An unfilled surprise
  * document stays as it is: the rules refuse to fill it after the day's
  * midnight. Returns what the notice needs, or null when nothing changed.
  */
@@ -261,11 +274,15 @@ export async function judgeDay(db, calendar, dayRef, now) {
   if (coupleRef) refs.push(coupleRef)
   return db.runTransaction(async (transaction) => {
     const [day, surprise, couple] = await transaction.getAll(...refs)
-    if (!day.exists || isFilled(surprise.data()) || !isDue(dayTimes(day), now.toMillis())) return null
+    if (!day.exists || isFilled(surprise.data())) return null
+    const times = dayTimes(day, calendar)
+    if (!isDue(times, now.toMillis())) return null
     const number = day.get('number') ?? Number.parseInt(day.id, 10)
-    transaction.update(dayRef, grace ? { emptyAt: now, grace: true } : { emptyAt: now })
-    if (grace) {
-      logger.info('An empty day in a grace month: no X', { calendarId: calendar.id, dayId: day.id })
+    const late = isLate(times)
+    transaction.update(dayRef, grace || late ? { emptyAt: now, grace: true } : { emptyAt: now })
+    if (grace || late) {
+      const reason = late ? 'An empty day written after its midnight: no X' : 'An empty day in a grace month: no X'
+      logger.info(reason, { calendarId: calendar.id, dayId: day.id })
       return { number, x: null, debt: null }
     }
     if (!couple?.exists) {

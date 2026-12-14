@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -5,6 +7,19 @@ plugins {
     // R.string.default_web_client_id for Google sign-in.
     alias(libs.plugins.google.services)
 }
+
+// Release signing lives outside the repo, next to the keystore: keystore.properties
+// holds storeFile, storePassword, keyAlias and keyPassword. RELEASE_KEYSTORE_PROPERTIES
+// points to another copy. Without the file, assembleRelease leaves an unsigned APK
+// that no phone installs.
+val releaseSigning: Properties? =
+    (System.getenv("RELEASE_KEYSTORE_PROPERTIES")
+        ?: "${System.getProperty("user.home")}/.android/keys/calendario-sorpresas/keystore.properties")
+        .let(::file)
+        .takeIf { it.isFile }
+        ?.let { source -> Properties().apply { source.inputStream().use(::load) } }
+        // A file without storeFile signs nothing, rather than breaking every build.
+        ?.takeIf { it.getProperty("storeFile") != null }
 
 android {
     namespace = "com.calendariosorpresas.app"
@@ -25,8 +40,30 @@ android {
         targetSdk {
             version = release(36)
         }
-        versionCode = 1
-        versionName = "0.1.0"
+        // versionCode is major * 10000 + minor * 100 + patch, so every release
+        // installs over the one before it.
+        versionCode = 10000
+        versionName = "1.0.0"
+    }
+
+    signingConfigs {
+        if (releaseSigning != null) {
+            create("release") {
+                storeFile = file(releaseSigning.getProperty("storeFile"))
+                storePassword = releaseSigning.getProperty("storePassword")
+                keyAlias = releaseSigning.getProperty("keyAlias")
+                keyPassword = releaseSigning.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // R8 stays off: the app was tested unshrunk, and shrinking needs its
+            // own keep rules and its own phone pass.
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     compileOptions {
