@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.calendariosorpresas.app.ui.ButtonStack
 import com.calendariosorpresas.app.ui.CANCEL_TEXT
 import com.calendariosorpresas.app.ui.SecondaryButton
@@ -196,6 +197,19 @@ private val weekdayInitials = listOf("L", "M", "X", "J", "V", "S", "D")
 /** A week's row in the picker: a day's least touch target, 48 (UX batch K7). */
 internal val DeadlineDayRow: Dp = 48.dp
 
+/** The month's inset inside the sheet, its weekday row's too (UX window 2, item 2): the sheet's words and buttons keep [SheetPadding]. */
+private val DeadlineGridInset: Dp = 4.dp
+
+/** The sheet's inner side padding for its title, its lines and its buttons. */
+private val SheetPadding: Dp = 20.dp
+
+/**
+ * A day's width in a window [windowWidth] wide: the sheet on the page's side
+ * margins ([Spacing.Side]) and the month [DeadlineGridInset] in it, so (344 - 8)
+ * / 7 = 48 on a 384 dp phone and over 44 on a 360 (UX window 2, item 2).
+ */
+internal fun deadlineCellWidth(windowWidth: Dp): Dp = (windowWidth - Spacing.Side * 2 - DeadlineGridInset * 2) / 7
+
 /**
  * The picker as a sheet torn off the almanac (board Armar-Vale): [title], the
  * month, its weeks from Monday with Sundays in the primary, and only
@@ -214,16 +228,18 @@ private fun DeadlinePicker(
     onDone: (LocalDate) -> Unit,
 ) {
     var selected by remember { mutableStateOf(initial) }
-    Dialog(onDismissRequest = onDismiss) {
+    // Not the platform's dialog width (320 at 384 dp, a day 40 wide): the page's margins (deadlineCellWidth).
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val scheme = MaterialTheme.colorScheme
         val palette = LocalPalette.current
         val days = deadlineDays(firstDay)
         Column(
             modifier = Modifier
+                .padding(horizontal = Spacing.Side)
                 .fillMaxWidth()
                 .background(scheme.background, TornTop)
                 .semantics { paneTitle = title }
-                .padding(start = 20.dp, top = 26.dp, end = 20.dp, bottom = 20.dp),
+                .padding(top = 26.dp, bottom = 20.dp),
         ) {
             // As in Material's date picker dialog: in a short window (landscape, split
             // screen, a large font) the month scrolls, so «Listo» never leaves the screen.
@@ -236,13 +252,15 @@ private fun DeadlinePicker(
                     text = title,
                     style = MaterialTheme.typography.headlineSmall,
                     color = scheme.onSurface,
-                    modifier = Modifier.semantics { heading() },
+                    modifier = Modifier
+                        .padding(horizontal = SheetPadding)
+                        .semantics { heading() },
                 )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 14.dp)
+                        .padding(start = SheetPadding, top = 14.dp, end = SheetPadding)
                         .heightIn(min = 44.dp),
                 ) {
                     Text(
@@ -254,7 +272,7 @@ private fun DeadlinePicker(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp)
+                        .padding(start = DeadlineGridInset, top = 6.dp, end = DeadlineGridInset)
                         .clearAndSetSemantics {}
                         .drawBehind {
                             val rule = 1.dp.toPx()
@@ -272,7 +290,7 @@ private fun DeadlinePicker(
                         )
                     }
                 }
-                Column(Modifier.padding(top = 4.dp).selectableGroup()) {
+                Column(Modifier.padding(start = DeadlineGridInset, top = 4.dp, end = DeadlineGridInset).selectableGroup()) {
                     deadlineMonthCells(firstDay).chunked(7).forEach { week ->
                         Row(Modifier.fillMaxWidth()) {
                             repeat(7) { i ->
@@ -291,13 +309,13 @@ private fun DeadlinePicker(
                         style = MaterialTheme.typography.labelLarge,
                         color = scheme.onSurface,
                         modifier = Modifier
-                            .padding(top = 10.dp)
+                            .padding(start = SheetPadding, top = 10.dp, end = SheetPadding)
                             .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }
             // The sheet keeps its drawing; its buttons are the set's (F9): «Listo» on top, «Cancelar» under it.
-            ButtonStack(Modifier.padding(top = Spacing.TextToControl)) {
+            ButtonStack(Modifier.padding(start = SheetPadding, top = Spacing.TextToControl, end = SheetPadding)) {
                 EditorPrimaryButton("Listo", enabled = deadlineDone(selected, initial) != DeadlineDone.Off) {
                     when (val done = deadlineDone(selected, initial)) {
                         DeadlineDone.Off -> Unit
