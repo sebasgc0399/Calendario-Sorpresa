@@ -42,8 +42,8 @@ android {
         }
         // versionCode is major * 10000 + minor * 100 + patch, so every release
         // installs over the one before it.
-        versionCode = 10000
-        versionName = "1.0.0"
+        versionCode = 10001
+        versionName = "1.0.1"
     }
 
     signingConfigs {
