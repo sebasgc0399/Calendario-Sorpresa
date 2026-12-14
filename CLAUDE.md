@@ -327,6 +327,29 @@ brackets. She can change any of them later.
 - **108** [a calendar's title for a named date]: «{name} {year}», as typed
   («El día que nos conocimos 2027»). It follows a rename until the calendar's
   month ends; after that it stays, as the album's record.
+- **109** [Amor y Amistad, from 1.1.0; the user: «Si la fecha o fechas que son
+  para colombia y mexico»]: Colombia's Día del Amor y la Amistad, the third
+  Saturday of September, is a fixed special day for every couple, like
+  Christmas and Valentine's Day (Mexico's is 14 February, already San
+  Valentín). Title «Amor y Amistad»; countdown with no article, like
+  «Navidad»: «Faltan 17 días para Amor y Amistad», «¡Hoy es Amor y Amistad!»;
+  calendar title «Amor y Amistad 2027»; the same special mark on the grid.
+- **110** [the personal days, from 1.1.0; the user: «Tambien agrega el dia del
+  hombre y la mujer y dia del ingeniero», «Y tambien el dia de la madre»]: each
+  member marks the days they celebrate; the app never infers them. In «Tu
+  cuenta», the row «Días que celebras» under «Tu cumpleaños», its summary the
+  marked names joined by «, ». Its page: header «Días que celebras», intro
+  «Marca los que celebras. Cada uno será un día especial en el calendario que
+  te arma tu pareja.», question «¿De qué país son tus fechas?» with «Colombia»
+  and «México», then the switches «Día de la Mujer» («8 de marzo»), «Día del
+  Hombre» («19 de marzo» / «19 de noviembre»), «Día de la Madre» («Segundo
+  domingo de mayo» / «10 de mayo») and «Día del Ingeniero» («17 de agosto» /
+  «1 de julio»), each date by the chosen country, and «Listo». The partner's
+  marked days are not listed there: they show where they act.
+- **111** [a personal day's names]: titles «Día de la Mujer», «Día del Hombre»,
+  «Día de la Madre», «Día del Ingeniero»; in the countdown with «el»: «Faltan
+  17 días para el Día de la Madre», «¡Hoy es el Día de la Madre!»; calendar
+  title «Día de la Madre 2027». The album dialog: «Día 10 · Día de la Madre».
 
 ## Stack
 

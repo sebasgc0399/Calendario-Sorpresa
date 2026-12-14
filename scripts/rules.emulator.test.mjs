@@ -93,6 +93,11 @@ test('a name of 30 characters is stored, accents counted as one', async () => {
   await allowed(updateDoc(ref, { anniversaryNames: { [MET]: 'á'.repeat(30) } }))
 })
 
+test('a name with a non-breaking space between words is stored', async () => {
+  const ref = await coupleWith({ anniversaries: [MET] })
+  await allowed(updateDoc(ref, { anniversaryNames: { [MET]: 'Nuestra boda' } }))
+})
+
 test('removing a named date removes its name in the same write', async () => {
   const ref = await coupleWith({ anniversaries: [MET, WED], anniversaryNames: { [MET]: 'Nos conocimos', [WED]: 'Boda' } })
   await allowed(updateDoc(ref, { anniversaries: [WED], anniversaryNames: { [WED]: 'Boda' } }))
@@ -115,6 +120,10 @@ for (const [label, name] of [
   ['a name with a line break', 'Nos\nconocimos'],
   ['a name with two line breaks', 'a\nb\nc'],
   ['a name with a carriage return', 'Nos\rconocimos'],
+  ['a name with a Unicode line separator', 'Nos conocimos'],
+  ['a name with a next-line character', 'Nos\u0085conocimos'],
+  ['a name with a vertical tab', 'Nos\u000Bconocimos'],
+  ['a name of non-breaking spaces only', '   '],
   ['a name that is not a string', 7],
 ]) {
   test(`${label} is refused`, async () => {
@@ -138,6 +147,62 @@ test('a member still stores and clears the dates alone', async () => {
   const ref = await coupleWith()
   await allowed(updateDoc(ref, { anniversaries: [MET, WED] }))
   await allowed(updateDoc(ref, { anniversaries: [] }))
+})
+
+test('the dates with an empty name map are stored, also on a couple that never had names', async () => {
+  const ref = await coupleWith()
+  await allowed(updateDoc(ref, { anniversaries: [MET], anniversaryNames: {} }))
+})
+
+// Personal days (couples/{id}.personalDays { uid: [id] }): each member marks the
+// general days they celebrate as their own, and writes only their own entry.
+const PERSONAL = ['womens-day', 'mens-day-co', 'mens-day-mx', 'engineers-day-co', 'engineers-day-mx', 'mothers-day-co', 'mothers-day-mx']
+
+test('a member marks their own personal days, changes them and clears them', async () => {
+  const ref = await coupleWith()
+  await allowed(updateDoc(ref, { personalDays: { [member.uid]: ['womens-day', 'mothers-day-co'] } }))
+  await allowed(updateDoc(ref, { personalDays: { [member.uid]: ['engineers-day-mx'] } }))
+  await allowed(updateDoc(ref, { personalDays: { [member.uid]: [] } }))
+  await allowed(updateDoc(ref, { personalDays: {} }))
+})
+
+test('a member marks every personal day there is', async () => {
+  const ref = await coupleWith()
+  await allowed(updateDoc(ref, { personalDays: { [member.uid]: PERSONAL } }))
+})
+
+for (const [label, days] of [
+  ['a day that does not exist', ['fathers-day']],
+  ['the same day twice', ['womens-day', 'womens-day']],
+  ['a list that is not a list', 'womens-day'],
+]) {
+  test(`${label} is refused as a personal day`, async () => {
+    const ref = await coupleWith()
+    await denied(updateDoc(ref, { personalDays: { [member.uid]: days } }))
+  })
+}
+
+test("a member cannot mark another person's personal days", async () => {
+  const ref = await coupleWith()
+  await denied(updateDoc(ref, { personalDays: { [outsider.uid]: ['womens-day'] } }))
+})
+
+test('personal days that are not a map are refused', async () => {
+  const ref = await coupleWith()
+  await denied(updateDoc(ref, { personalDays: ['womens-day'] }))
+})
+
+test('someone outside the couple cannot mark personal days on it', async () => {
+  const ref = await coupleWith()
+  await denied(updateDoc(doc(outsider.db, ref.path), { personalDays: { [outsider.uid]: ['womens-day'] } }))
+})
+
+// The settings the personal days sit beside behave as before.
+test('a member still writes their own birthday and pay account, and not the other one', async () => {
+  const ref = await coupleWith()
+  await allowed(updateDoc(ref, { birthdays: { [member.uid]: '--11-03' } }))
+  await allowed(updateDoc(ref, { payAccounts: { [member.uid]: 'Nequi 300 000 0000' } }))
+  await denied(updateDoc(ref, { birthdays: { [outsider.uid]: '--11-03' } }))
 })
 
 for (const [label, anniversaries] of [
