@@ -487,6 +487,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // cost an X up to the debt's opening, which the third X opened; a grace
     // month's empty days cost none ([xDays]).
     val building = onScreen?.all?.building.orEmpty()
+    // A calendar for one of the couple's own dates follows its rename until its month
+    // ends (answer 108): the builder rewrites the titles of their own, decided again on
+    // each load and each change of the names ([calendarRetitles]), only once the server
+    // has confirmed both, so a stale cache never writes an old name. The partner's app
+    // catches up on its next load.
+    val namesConfirmed = (state as? ScreenState.Ready)?.provisional == false && ledger?.fromCache == false
+    val retitles = if (namesConfirmed) calendarRetitles(user.uid, building, coupleDates, now) else emptyList()
+    LaunchedEffect(retitles) { retitleCalendars(retitles) }
     val debtKey = ledger?.takeIf { owesDebt }?.let {
         DebtKey(it.debts[user.uid]?.since, debtCardMarks(it.xCount(user.uid)), building.map(Calendar::id))
     }

@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.calendar
 
+import android.util.Log
 import com.calendariosorpresas.app.couple.Couple
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
@@ -41,6 +42,64 @@ internal fun plansToCreate(
 }
 
 /**
+ * A new calendar's title: «{name} {year}» for one of the couple's own [dates],
+ * the name as typed («El día que nos conocimos 2027», answer 108), «Aniversario
+ * {year}» with none; its occasion's title and year for the others («Navidad 2026»).
+ */
+internal fun calendarTitle(plan: PlannedCalendar, dates: CoupleDates): String {
+    val ownDate = dates.ownDateOn(plan.date).takeIf { plan.occasion == Occasion.ANNIVERSARY }
+    val name = ownDate?.let(dates::anniversaryName) ?: plan.occasion.title
+    return "$name ${plan.date.year}"
+}
+
+/** The [title] a builder writes on their calendar [calendarId] ([calendarRetitles]). */
+data class CalendarRetitle(val calendarId: String, val title: String)
+
+/**
+ * The titles [uid] rewrites on the calendars they build, so a calendar for one
+ * of the couple's own dates follows its rename until its month ends, then stays
+ * as the album's record (answer 108): each of [uid]'s calendars for a couple's
+ * date whose month has not ended at [now] in its zone takes [calendarTitle] for
+ * the date its target day falls on. A calendar another member builds (theirs to
+ * rewrite), one for another occasion, one whose target day is no longer one of
+ * the couple's [dates], and one already so titled are left alone.
+ */
+internal fun calendarRetitles(uid: String, building: List<Calendar>, dates: CoupleDates, now: Instant): List<CalendarRetitle> =
+    building.mapNotNull { calendar ->
+        val target = targetDay(calendar)
+        val title = calendarTitle(PlannedCalendar(Occasion.ANNIVERSARY, target), dates)
+        CalendarRetitle(calendar.id, title).takeIf {
+            calendar.builderUid == uid &&
+                calendar.occasion == Occasion.ANNIVERSARY.id &&
+                !calendar.isMonthOver(now) &&
+                dates.ownDateOn(target) != null &&
+                calendar.title != title
+        }
+    }
+
+/**
+ * Writes each of [retitles] ([calendarRetitles]) to its calendar's `title`,
+ * leaving every other field as it is; the rules let its builder change it. The
+ * writes go out together. A failure is logged, never thrown: the next load
+ * decides again.
+ */
+suspend fun retitleCalendars(retitles: List<CalendarRetitle>) {
+    coroutineScope {
+        retitles.map { retitle ->
+            async {
+                try {
+                    FirebaseFirestore.getInstance().collection("calendars").document(retitle.calendarId)
+                        .update("title", retitle.title)
+                        .await()
+                } catch (e: FirebaseFirestoreException) {
+                    Log.w("CalendarCreation", "Could not retitle ${retitle.calendarId}", e)
+                }
+            }
+        }.awaitAll()
+    }
+}
+
+/**
  * Creates the calendars [uid] builds for their partner in [couple] that do not
  * exist yet ([plansToCreate]), each with all its day documents, and returns
  * them. [building] must be the server's complete list of the calendars [uid]
@@ -73,7 +132,7 @@ suspend fun createMissingCalendars(
     var failure: FirebaseFirestoreException? = null
     for ((id, plan) in plans) {
         try {
-            created += createCalendar(id, uid, partnerUid, couple.id, plan, zone)
+            created += createCalendar(id, uid, partnerUid, couple.id, plan, calendarTitle(plan, couple.dates), zone)
         } catch (e: FirebaseFirestoreException) {
             val first = failure
             if (first == null) failure = e else first.addSuppressed(e)
@@ -89,11 +148,12 @@ private suspend fun createCalendar(
     partnerUid: String,
     coupleId: String,
     plan: PlannedCalendar,
+    title: String,
     zone: ZoneId,
 ): Calendar {
     val calendar = Calendar(
         id = id,
-        title = "${plan.occasion.title} ${plan.date.year}",
+        title = title,
         occasion = plan.occasion.id,
         builderUid = uid,
         recipientUid = partnerUid,
