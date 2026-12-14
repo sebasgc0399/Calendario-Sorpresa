@@ -1,0 +1,36 @@
+# Release 1.0.0: the signed app and a clean database for the couple
+
+Objective: version 1.0.0, signed for release, installed on both phones, with Firestore and Storage wiped so the user and the partner start from nothing.
+Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendario-sorpresas-r`). Delivery: work-unit commits, merged into main by the parent; tag `v1.0.0` on main at go-live. Test runner: `./gradlew assembleRelease testDebugUnitTest` (JAVA_HOME = Android Studio's jbr), `npm test` in `functions/`, `npm run lint`.
+
+## Specs
+
+- **S1** Signed release, version 1.0.0. The user, verbatim: «Configura la versión firmada para mi pareja, cuando sea posible y dejar todo listo y la BD, para ya usarlo mi pareja y yo, que sera la version 1.0.0». The keystore and its passwords stay outside every repo, in `~/.android/keys/calendario-sorpresas/` (`release.jks` and `keystore.properties`). `versionName` is "1.0.0" and `versionCode` is 10000 (major * 10000 + minor * 100 + patch). R8 stays off (assumption: the app was tested unshrunk; shrinking needs its own keep rules and pass).
+- **S2** Google sign-in works on the signed build: the release SHA-1 and SHA-256 are registered on the Firebase Android app.
+- **S3** The database. The user, verbatim (2026-12-12): «la idea es borrar todos los datos storage y BD, cuando lo vaya a usar con mi pareja». Now: «dejar todo listo y la BD, para ya usarlo mi pareja y yo». Firestore and Storage are wiped at go-live. Auth accounts stay (assumption: the wipe names only Storage and the database; the real accounts sign in with Google, and the test accounts keep `npm run check:lock` working).
+- **S4** «cuando sea posible»: the wipe and the install come after window 2 and its fixes are on main, and after a smoke pass on the release build.
+- **S5** Window 2 moves to the emulator. The user, verbatim: «Sabes mejor, yo usar mi celular mejor trabaja con el emulador, porque pronto ire a dormir, espero que tengas mi aplicacion para mañana».
+- **S6** Before real use (the parent's advisories, L7 of ux-contract.md and engram 8201):
+  - New accounts stop after both real accounts exist: the user unticks «Enable create (sign-up)» in the Firebase console (Authentication, Settings, User actions). A sign-up probe must then fail. This closes the Email/Password hole (setsOwnEmail trusts token.email) and strangers' AI calls.
+  - App Check is not enforced in 1.0.0 (decision): the app has no App Check client, the APK is sideloaded, and a wrong Play Integrity setting would lock both phones out. With sign-up off, only the four known accounts can call the AI.
+  - A day document written after its midnight but due after the calendar existed is judged empty with grace (no X); days before the calendar's creation stay unjudged, as today.
+- **S7** Install: the user's phone has the debug app (another signer), so 1.0.0 installs only after uninstalling it once, which needs the user's OK. The partner's phone gets the APK file from the user.
+
+## Tasks
+
+| ID | Specs | Route | Status | Evidence |
+|---|---|---|---|---|
+| T1 | S1 | inline (parent) | in progress | |
+| T2 | S2 | inline (parent) | done | `firebase apps:android:sha:list` shows SHA_1 7428e12f… and SHA_256 f6cf397f… |
+| T3 | S6 (late days) | inline (parent) | open | |
+| T4 | S1 | inline (parent): README, how to build and back up | open | |
+| T5 | S4, S5 | AO: window 2 on the emulator and its fixes; parent: merge, release build, smoke | open | |
+| T6 | S3 | parent, at go-live | open | |
+| T7 | S6 (sign-up), S7 | user: console toggle, installs; parent: probe | open | |
+| T8 | S1 | parent: tag v1.0.0 on main | open | |
+
+## Log
+
+- **L1** 2026-12-13 21:55, the user, verbatim: «Configura la versión firmada para mi pareja, cuando sea posible y dejar todo listo y la BD, para ya usarlo mi pareja y yo, que sera la version 1.0.0».
+- **L2** Keystore created by a script that never prints the password (PKCS12, RSA 4096, alias `calendario`, valid 10000 days). SHA-1 74:28:E1:2F:1A:33:BE:1F:E6:F9:C5:A9:30:1C:FE:35:1E:A2:D6:05 and SHA-256 F6:CF:39:7F:75:36:E8:B7:98:35:85:A2:6B:1C:0F:AC:08:3B:94:CD:AD:A0:D6:1C:75:17:C3:FC:01:9B:D5:97, both registered on app 1:1005617935926:android:16929e7a76bf937b278a97.
+- **L3** 2026-12-13 22:05, the user, verbatim: «Sabes mejor, yo usar mi celular mejor trabaja con el emulador, porque pronto ire a dormir, espero que tengas mi aplicacion para mañana». AO was told: window 2 on the emulator, hands off the phone.

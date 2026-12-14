@@ -70,6 +70,32 @@ cd android
 Google sign-in uses Credential Manager and works only when the SHA-1 of the
 keystore that signed the build is registered in the Firebase project.
 
+### The release build
+
+The release build is signed with a keystore that never enters the repo. It
+lives in `~/.android/keys/calendario-sorpresas/`:
+
+- `release.jks`: the keystore (PKCS12, alias `calendario`).
+- `keystore.properties`: `storeFile`, `storePassword`, `keyAlias` and `keyPassword`.
+
+Set `RELEASE_KEYSTORE_PROPERTIES` to read that file from somewhere else.
+
+```sh
+cd android
+./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk
+```
+
+Without `keystore.properties` the build still succeeds, but it leaves
+`app-release-unsigned.apk`, which no phone installs.
+
+Back up the whole folder. Every update must be signed with the same key: a
+build signed with another key installs only after uninstalling the app.
+
+The SHA-1 and SHA-256 of this key are registered on the Firebase Android app.
+
+The version is `versionName` in `android/app/build.gradle.kts`. `versionCode`
+is major * 10000 + minor * 100 + patch, so 1.0.0 is 10000.
+
 ## Seed and lock check
 
 ```sh
