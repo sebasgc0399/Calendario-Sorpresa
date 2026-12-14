@@ -20,11 +20,11 @@ Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendari
 
 | ID | Specs | Route | Status | Evidence |
 |---|---|---|---|---|
-| T1 | S1 | inline (parent) | in progress | |
+| T1 | S1 | inline (parent) | done | d592a50; `apksigner verify` shows SHA-1 7428e12f…, `aapt` shows versionCode 10000, versionName 1.0.0; 1112 unit tests, 0 failures |
 | T2 | S2 | inline (parent) | done | `firebase apps:android:sha:list` shows SHA_1 7428e12f… and SHA_256 f6cf397f… |
-| T3 | S6 (late days) | inline (parent) | open | |
-| T4 | S1 | inline (parent): README, how to build and back up | open | |
-| T5 | S4, S5 | AO: window 2 on the emulator and its fixes; parent: merge, release build, smoke | open | |
+| T3 | S6 (late days) | inline (parent) | done, deploy at go-live | e490e9f; RED 2 of 43, GREEN 43 of 43 (`npm test` in functions); oxlint exit 0 |
+| T4 | S1 | inline (parent): README, how to build and back up | done | d592a50 |
+| T5 | S4, S5 | AO: window 2 on the emulator and its fixes; parent: merge, release build, smoke on the emulator (Google sign-in with the release key) | open | |
 | T6 | S3 | parent, at go-live | open | |
 | T7 | S6 (sign-up), S7 | user: console toggle, installs; parent: probe | open | |
 | T8 | S1 | parent: tag v1.0.0 on main | open | |
@@ -34,3 +34,5 @@ Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendari
 - **L1** 2026-12-13 21:55, the user, verbatim: «Configura la versión firmada para mi pareja, cuando sea posible y dejar todo listo y la BD, para ya usarlo mi pareja y yo, que sera la version 1.0.0».
 - **L2** Keystore created by a script that never prints the password (PKCS12, RSA 4096, alias `calendario`, valid 10000 days). SHA-1 74:28:E1:2F:1A:33:BE:1F:E6:F9:C5:A9:30:1C:FE:35:1E:A2:D6:05 and SHA-256 F6:CF:39:7F:75:36:E8:B7:98:35:85:A2:6B:1C:0F:AC:08:3B:94:CD:AD:A0:D6:1C:75:17:C3:FC:01:9B:D5:97, both registered on app 1:1005617935926:android:16929e7a76bf937b278a97.
 - **L3** 2026-12-13 22:05, the user, verbatim: «Sabes mejor, yo usar mi celular mejor trabaja con el emulador, porque pronto ire a dormir, espero que tengas mi aplicacion para mañana». AO was told: window 2 on the emulator, hands off the phone.
+- **L4** AO started window 2 at 22:02 on emulator-5554 (AVD calendario_pixel, signed in as 104bZ, time zone America/Bogota, density 450). NEEDS USER: sounds, haptics, Samsung UI. nqYS day 14 runs after 00:00.
+- **L5** Next, tomorrow: merge AO's fixes and this branch into main; build the release from main; smoke it on the emulator once window 2 is over (the debug app must go first there: another signer); deploy judgeEmptyDays; wipe; tag v1.0.0; the user installs and pairs; the user unticks sign-up; the parent runs the sign-up probe.
