@@ -12,8 +12,10 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -76,6 +79,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -84,6 +88,7 @@ import com.calendariosorpresas.app.sound.AppSounds
 import com.calendariosorpresas.app.sound.TickSound
 import com.calendariosorpresas.app.ui.AppButtonSize
 import com.calendariosorpresas.app.ui.PrimaryState
+import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.primaryLabel
 import com.calendariosorpresas.app.ui.primaryLook
 import com.calendariosorpresas.app.ui.primaryState
@@ -176,6 +181,9 @@ private class Flight(
  * keeps the wheel where it stopped and «Reintentar» saves the same type again.
  *
  * [save] returns the type that stands and throws [FirebaseFirestoreException].
+ * [room] is the height the roulette fills under the day's header: the page's
+ * content padding ends it 24 dp over the navigation bar, so «¡Girar!» is
+ * pinned there, with the wheel centred above it (UX window 2, item 10).
  */
 @Composable
 internal fun Roulette(
@@ -183,6 +191,7 @@ internal fun Roulette(
     header: DayHeaderSlot,
     onFilled: (SurpriseType) -> Unit,
     onLanded: (SurpriseType) -> Unit,
+    room: Dp = 0.dp,
 ) {
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
@@ -217,24 +226,35 @@ internal fun Roulette(
     Box(Modifier.fillMaxWidth()) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = room),
         ) {
             Text(
                 text = "Gira la ruleta para saber qué sorpresa va este día.",
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.fillMaxWidth(),
             )
+            // The wheel centred between the intro line and the pinned block: the two
+            // spacers share what [room] leaves, and fold to nothing on a short screen,
+            // where the page scrolls instead.
+            Spacer(Modifier.weight(1f))
             Wheel(
                 screen = screen,
                 glyphs = glyphs,
                 spins = screen.row == SpinRow.Ready,
                 onRelease = ::release,
+                // At least a section's gap from the intro line and from the block, the same both ways.
                 modifier = Modifier
-                    .padding(top = 22.dp)
+                    .padding(vertical = Spacing.Section)
                     .widthIn(max = BOARD.dp)
                     .fillMaxWidth()
                     .aspectRatio(1f),
             )
+            Spacer(Modifier.weight(1f))
+            // The pinned block. «¡Girar!», «Girando…» and the result line share one slot,
+            // so nothing moves between them; a failed save puts its line and «Reintentar»
+            // under the slot, and «Reintentar» takes the pinned place.
             SpinRowView(
                 row = screen.row,
                 haptics = haptics,
@@ -246,12 +266,15 @@ internal fun Roulette(
                         draw.spin(screen, omega = 0f, dir = 1f)
                     }
                 },
-                modifier = Modifier.padding(top = 24.dp),
+                modifier = Modifier,
             )
+            // The block grows upward from its pinned bottom: the slot and the wheel slide
+            // to make room for the failure rather than jump.
             AnimatedVisibility(
                 visible = screen.showsError,
-                enter = fadeIn(tween(FADE_MS)),
-                exit = fadeOut(tween(FADE_MS, easing = StandardAccelerate)),
+                enter = fadeIn(tween(FADE_MS)) + expandVertically(tween(FADE_MS, easing = Standard)),
+                exit = fadeOut(tween(FADE_MS, easing = StandardAccelerate)) +
+                    shrinkVertically(tween(FADE_MS, easing = StandardAccelerate)),
             ) {
                 // The failure under «¡Girar!» (F5), with «Reintentar» under it.
                 RetryStatus(
