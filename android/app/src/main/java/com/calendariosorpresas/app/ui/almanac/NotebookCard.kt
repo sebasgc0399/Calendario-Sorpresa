@@ -5,17 +5,14 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -25,10 +22,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.ui.theme.AlmanacType
@@ -42,46 +42,83 @@ private val NotebookShape = RoundedCornerShape(2.dp)
 internal val RuleUnderBaseline = 2.dp
 
 /**
- * Where a notebook's rules go: [RuleUnderBaseline] under each line's
- * baseline, rounded to whole px. The first line's baseline is [firstBaseline],
- * as its text lays it out; the next rules follow one [line] apart, under the
- * text too, while above [end]. Both notebooks (the page and the ruled field)
- * place their rules with it, so they can't drift apart. No baseline
- * ([AlignmentLine.Unspecified]): no rules.
+ * One block of a notebook's text, as it is laid out: the baselines of its
+ * first and last lines, in px down the notebook. A row of texts aligned by
+ * baseline is one line, its two baselines a hair apart at most.
  */
-internal fun Density.notebookRulesUnder(firstBaseline: Int, line: Float, end: Float): List<Float> {
-    if (firstBaseline == AlignmentLine.Unspecified) return emptyList()
+internal data class NotebookBlock(val firstBaseline: Int, val lastBaseline: Int)
+
+/**
+ * Where a notebook's rules go: [RuleUnderBaseline] under each of its text's
+ * lines, rounded to whole px, each from its own [blocks]' baselines, so text
+ * of mixed sizes can't drift off its rules. A block's lines are evenly spaced
+ * between its first and last baselines; a block whose two are less than half
+ * a [line] apart is one line, ruled under the lower. Between blocks and under
+ * the text the rules go on one [line] apart, while above [end]. Both
+ * notebooks (the page and the ruled field) place their rules with it, so they
+ * can't drift apart. No text, no rules.
+ */
+internal fun Density.notebookRulesUnder(blocks: List<NotebookBlock>, line: Float, end: Float): List<Float> {
+    val under = RuleUnderBaseline.toPx()
+    val baselines = blocks.flatMap { block ->
+        val span = (block.lastBaseline - block.firstBaseline).toFloat()
+        val lines = (span / line).roundToInt()
+        if (lines <= 0) {
+            listOf(block.lastBaseline.toFloat())
+        } else {
+            (0..lines).map { block.firstBaseline + span * it / lines }
+        }
+    }.sorted()
     val rules = mutableListOf<Float>()
-    var y = (firstBaseline + RuleUnderBaseline.toPx()).roundToInt().toFloat()
+    for (baseline in baselines) {
+        val y = (baseline + under).roundToInt().toFloat()
+        val above = rules.lastOrNull()
+        if (above != null) {
+            // An empty stretch between two blocks keeps the page's lines.
+            var fill = above + line
+            while (fill < y - line / 2) {
+                rules += fill
+                fill += line
+            }
+        }
+        rules += y
+    }
+    var y = (rules.lastOrNull() ?: return emptyList()) + line
     while (y < end) {
         rules += y
         y += line
     }
-    return rules
+    return rules.filter { it < end }
 }
 
 /**
  * Where a notebook page's rules go, down from its top, on a page [height]
- * high: under its first line's [firstBaseline], then one every
- * [AlmanacType.notebookLine] line as it is laid out ([textLinePx]). With a
- * larger font, Android's nonlinear scaling included, the rules move with the
+ * high: under each line of its text ([blocks], as it is laid out), then one
+ * every [AlmanacType.notebookLine] line as it is laid out ([textLinePx]). With
+ * a larger font, Android's nonlinear scaling included, the rules move with the
  * lines and stay under the letters.
  */
-internal fun Density.notebookCardRules(height: Float, firstBaseline: Int): List<Float> =
-    notebookRulesUnder(firstBaseline, textLinePx(AlmanacType.notebookLine), end = height)
+internal fun Density.notebookCardRules(height: Float, blocks: List<NotebookBlock>): List<Float> =
+    notebookRulesUnder(blocks, textLinePx(AlmanacType.notebookLine), end = height)
+
+/** The page's padding around its text: the margin's side, the right, and above and under the text. */
+private val PageStart = 26.dp
+private val PageEnd = 14.dp
+private val PageTopBottom = 12.dp
 
 /**
- * A notebook page (board "Main", «Las X»): a rule under each of its 24-high
- * lines ([notebookCardRules]), placed from the first line's baseline as
- * [content] lays it out, so its text sits on the rules at any font size, and a
- * margin line on the left. Its tones follow the palette on screen.
+ * A notebook page (boards "Main", Cuenta-Monto, «Las X»): a rule under each
+ * line of [content], from each line's own baseline as it lays out
+ * ([notebookCardRules]), so its text sits on the rules at any font size and in
+ * mixed sizes, and a margin line on the left. [content]'s children stack as in
+ * a Column. Its tones follow the palette on screen.
  */
 @Composable
-fun NotebookCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun NotebookCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val tones = LocalPalette.current.almanac
-    // Read in the draw phase only: a new baseline redraws the rules, it doesn't recompose.
-    var firstBaseline by remember { mutableIntStateOf(AlignmentLine.Unspecified) }
-    Column(
+    // Read in the draw phase only: new baselines redraw the rules, they don't recompose.
+    var blocks by remember { mutableStateOf(emptyList<NotebookBlock>()) }
+    Layout(
         content = content,
         modifier = modifier
             .fillMaxWidth()
@@ -92,19 +129,40 @@ fun NotebookCard(modifier: Modifier = Modifier, content: @Composable ColumnScope
             .background(tones.notebook, NotebookShape)
             .drawBehind {
                 val rule = 1.dp.toPx()
-                for (y in notebookCardRules(size.height, firstBaseline)) {
+                for (y in notebookCardRules(size.height, blocks)) {
                     drawRect(tones.notebookRule, Offset(0f, y), size.copy(height = rule))
                 }
                 drawRect(tones.notebookMargin, Offset(16.dp.toPx(), 0f), size.copy(width = rule))
+            },
+    ) { measurables, constraints ->
+        val start = PageStart.roundToPx()
+        val end = PageEnd.roundToPx()
+        val edge = PageTopBottom.roundToPx()
+        val inner = Constraints(
+            maxWidth = if (constraints.hasBoundedWidth) (constraints.maxWidth - start - end).coerceAtLeast(0) else Constraints.Infinity,
+            maxHeight = if (constraints.hasBoundedHeight) (constraints.maxHeight - 2 * edge).coerceAtLeast(0) else Constraints.Infinity,
+        )
+        val placeables = measurables.map { it.measure(inner) }
+        val tops = placeables.runningFold(edge) { top, placeable -> top + placeable.height }
+        // Each child's lines, in the page's coordinates: a Text's, or a Row's or Column's inherited from its texts.
+        blocks = placeables.mapIndexedNotNull { index, placeable ->
+            val first = placeable[FirstBaseline]
+            val last = placeable[LastBaseline]
+            if (first == AlignmentLine.Unspecified) {
+                null
+            } else {
+                NotebookBlock(tops[index] + first, tops[index] + if (last == AlignmentLine.Unspecified) first else last)
             }
-            .layout { measurable, constraints ->
-                // The content's first baseline, in the page's coordinates (its padding included).
-                val page = measurable.measure(constraints)
-                firstBaseline = page[FirstBaseline]
-                layout(page.width, page.height) { page.place(0, 0) }
-            }
-            .padding(start = 26.dp, top = 12.dp, end = 14.dp, bottom = 12.dp),
-    )
+        }
+        val width = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            (placeables.maxOfOrNull { it.width } ?: 0) + start + end
+        }
+        layout(width, constraints.constrainHeight(tops.last() + edge)) {
+            placeables.forEachIndexed { index, placeable -> placeable.placeRelative(start, tops[index]) }
+        }
+    }
 }
 
 /**

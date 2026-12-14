@@ -17,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,6 +34,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -59,6 +59,7 @@ import com.calendariosorpresas.app.ui.PrimaryButton
 import com.calendariosorpresas.app.ui.RETRY_TEXT
 import com.calendariosorpresas.app.ui.SecondaryButton
 import com.calendariosorpresas.app.ui.Spacing
+import com.calendariosorpresas.app.ui.almanac.NotebookBlock
 import com.calendariosorpresas.app.ui.almanac.notebookRulesUnder
 import com.calendariosorpresas.app.ui.theme.AppType
 import com.calendariosorpresas.app.ui.theme.LocalPalette
@@ -220,16 +221,16 @@ internal val NotebookLine = 28.sp
 
 /**
  * Where a ruled [NotebookField]'s rules go, down from the top of its paper,
- * [paperHeight] high: under the text's first line, whose baseline is
- * [firstBaseline] as the field lays it out, then one every [NotebookLine] of
- * the body's text as it is laid out ([textLinePx]), none in the paper's last
- * 4. The notebook page places its rules the same way ([notebookRulesUnder]):
- * with a larger font, Android's nonlinear scaling included, they move with
- * the lines and stay under the letters.
+ * [paperHeight] high: under each line of its [text], whose first and last
+ * baselines the field lays out, then one every [NotebookLine] of the body's
+ * text as it is laid out ([textLinePx]), none in the paper's last 4. The
+ * notebook page places its rules the same way ([notebookRulesUnder]): with a
+ * larger font, Android's nonlinear scaling included, they move with the lines
+ * and stay under the letters. No text laid out yet: plain paper.
  */
-internal fun Density.notebookRules(paperHeight: Float, firstBaseline: Int): List<Float> =
+internal fun Density.notebookRules(paperHeight: Float, text: NotebookBlock?): List<Float> =
     notebookRulesUnder(
-        firstBaseline = firstBaseline,
+        blocks = listOfNotNull(text),
         line = textLinePx(AppType.body.copy(lineHeight = NotebookLine)),
         end = paperHeight - 4.dp.toPx(),
     )
@@ -366,8 +367,8 @@ private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, isErr
     val palette = LocalPalette.current
     val tones = palette.almanac
     var labelSize by remember { mutableStateOf(IntSize.Zero) }
-    // The text's first baseline on the paper, as the layout measures it; read in the draw phase only.
-    var firstBaseline by remember { mutableIntStateOf(AlignmentLine.Unspecified) }
+    // The text's first and last baselines on the paper, as the layout measures them; read in the draw phase only.
+    var textLines by remember { mutableStateOf<NotebookBlock?>(null) }
     val accent = when {
         isError -> scheme.error
         focused -> scheme.primary
@@ -399,7 +400,7 @@ private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, isErr
                         drawRoundRect(tones.notebook, size = paper, cornerRadius = corner)
                         if (ruled) {
                             val rule = 1.dp.toPx()
-                            for (y in notebookRules(paper.height, firstBaseline)) {
+                            for (y in notebookRules(paper.height, textLines)) {
                                 drawRect(tones.notebookRule, Offset(rule, y), Size(paper.width - 2 * rule, rule))
                             }
                         }
@@ -421,8 +422,13 @@ private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, isErr
         val side = (if (ruled) 12.dp else 14.dp).roundToPx()
         val textTop = notebookTextTop(labelPlaceable.height, ruled)
         val fieldPlaceable = measurables[0].measure(Constraints(maxWidth = (width - 2 * side).coerceAtLeast(0)))
-        val fieldBaseline = fieldPlaceable[FirstBaseline]
-        firstBaseline = if (fieldBaseline == AlignmentLine.Unspecified) fieldBaseline else textTop + fieldBaseline
+        val first = fieldPlaceable[FirstBaseline]
+        val last = fieldPlaceable[LastBaseline]
+        textLines = if (first == AlignmentLine.Unspecified) {
+            null
+        } else {
+            NotebookBlock(textTop + first, textTop + if (last == AlignmentLine.Unspecified) first else last)
+        }
         // Under the text: 8 on the ruled paper; 14 on one line, at least 52 high in all.
         val paper = if (ruled) {
             textTop + fieldPlaceable.height + 8.dp.roundToPx()

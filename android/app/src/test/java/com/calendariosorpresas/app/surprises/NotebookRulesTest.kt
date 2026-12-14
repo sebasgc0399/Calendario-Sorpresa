@@ -1,8 +1,8 @@
 package com.calendariosorpresas.app.surprises
 
-import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.ui.almanac.NotebookBlock
 import com.calendariosorpresas.app.ui.theme.AppType
 import com.calendariosorpresas.app.ui.theme.NonLinear130
 import com.calendariosorpresas.app.ui.theme.textLinePx
@@ -22,7 +22,7 @@ class NotebookRulesTest {
     fun atTheDefaultFontSizeEachRuleSitsTwoUnderItsLinesBaseline() {
         // The phone's 28 sp line is 105 px; 2 dp is 7,5 px, rounded to 8.
         val baseline = 117
-        val rules = phone.notebookRules(paperHeight = 900f, firstBaseline = baseline)
+        val rules = phone.notebookRules(paperHeight = 900f, text = NotebookBlock(baseline, baseline))
         assertEquals(baseline + 8f, rules[0], 0f)
         val last = rules.lastIndex
         assertEquals(baseline + last * 105f + 8f, rules[last], 0f)
@@ -30,9 +30,15 @@ class NotebookRulesTest {
     }
 
     @Test
+    fun aMessageOfSeveralLinesHasARuleUnderEachLineThenEmptyRulesBelow() {
+        val rules = phone.notebookRules(paperHeight = 900f, text = NotebookBlock(117, 117 + 2 * 105))
+        assertEquals(listOf(125f, 230f, 335f, 440f, 545f, 650f, 755f, 860f), rules)
+    }
+
+    @Test
     fun withALargerFontEachRuleStaysOneTextLineBelowTheLast() {
         val large = Density(density = 3.75f, fontScale = 1.3f)
-        val rules = large.notebookRules(paperHeight = 1200f, firstBaseline = 140)
+        val rules = large.notebookRules(paperHeight = 1200f, text = NotebookBlock(140, 140))
         val line = large.textLinePx(AppType.body.copy(lineHeight = NotebookLine))
         assertTrue(rules.size > 2)
         rules.zipWithNext { above, below -> assertEquals(line, below - above, 0f) }
@@ -45,7 +51,7 @@ class NotebookRulesTest {
         // 2 dp is 5,625 px, rounded to 6.
         val emulator = NonLinear130(density = 2.8125f)
         val baseline = 95
-        val rules = emulator.notebookRules(paperHeight = 1200f, firstBaseline = baseline)
+        val rules = emulator.notebookRules(paperHeight = 1200f, text = NotebookBlock(baseline, baseline))
         assertEquals(baseline + 6f, rules[0], 0f)
         val last = rules.lastIndex
         assertEquals(baseline + last * 103f + 6f, rules[last], 0f)
@@ -54,7 +60,7 @@ class NotebookRulesTest {
 
     @Test
     fun aFieldNotLaidOutYetHasNoRules() {
-        assertTrue(phone.notebookRules(paperHeight = 600f, firstBaseline = AlignmentLine.Unspecified).isEmpty())
+        assertTrue(phone.notebookRules(paperHeight = 600f, text = null).isEmpty())
     }
 
     @Test
@@ -82,7 +88,7 @@ class NotebookRulesTest {
 
     @Test
     fun noRuleFallsInThePapersLastFour() {
-        val rules = phone.notebookRules(paperHeight = 600f, firstBaseline = 117)
+        val rules = phone.notebookRules(paperHeight = 600f, text = NotebookBlock(117, 117))
         val end = 600f - 4 * 3.75f
         assertTrue(rules.last() < end)
         assertTrue(rules.last() + 105f >= end)
