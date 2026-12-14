@@ -190,9 +190,12 @@ fun AccountAction(
             // On a page, back returns to the list; on the list, the sheet closes.
             BackHandler(enabled = page != AccountPage.Home) { go(AccountPage.Home) }
             PaperTop(height = 14, handle = true)
+            // Every page, the list included, fills the sheet, so it opens at one height, expanded,
+            // whatever its content (UX window 2, item 4); a taller page scrolls inside it.
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .graphicsLayer { alpha = pageAlpha.value }
                     .then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier),
