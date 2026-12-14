@@ -35,6 +35,7 @@ internal fun plansToCreate(
         partnerBirthday = couple.dates.birthdays[partnerUid],
         anniversaries = couple.dates.anniversaries,
         today = today,
+        partnerPersonalDays = couple.dates.personalDays[partnerUid].orEmpty(),
     )
         .filter { plan -> building.none { it.month() == YearMonth.from(plan.date) } }
         .map { plan -> calendarId(YearMonth.from(plan.date), uid) to plan }

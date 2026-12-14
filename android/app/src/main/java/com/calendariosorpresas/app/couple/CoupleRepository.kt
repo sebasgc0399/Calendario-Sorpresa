@@ -3,6 +3,7 @@ package com.calendariosorpresas.app.couple
 import android.util.Log
 import com.calendariosorpresas.app.calendar.CoupleDates
 import com.calendariosorpresas.app.calendar.Occasion
+import com.calendariosorpresas.app.calendar.PersonalDay
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -24,8 +25,8 @@ private const val TAG = "CoupleRepository"
  * `coupleId`, and the rules let a builder create a calendar only for the other
  * member of a complete couple.
  *
- * [dates]: each member's own birthday and the couple's anniversaries, which
- * decide who builds which month ([com.calendariosorpresas.app.calendar.plannedCalendars]).
+ * [dates]: each member's own birthday and personal days and the couple's
+ * anniversaries, which decide who builds which month ([com.calendariosorpresas.app.calendar.plannedCalendars]).
  * [inviteCode]: the pending invitation's code, while nobody has joined.
  */
 data class Couple(
@@ -214,12 +215,15 @@ data class Anniversaries(val dates: List<MonthDay>, val names: Map<MonthDay, Str
 
 /**
  * The «Tu cuenta» settings write (the contract's call sequence 6): any mix of
- * [uid]'s own pay account ([ledgerSettingsWrite]), their own birthday and the
+ * [uid]'s own pay account ([ledgerSettingsWrite]), their own birthday, the
  * couple's anniversaries, which either member edits (the last write wins), and
- * nothing else. A null leaves that field as it is; empty [anniversaries]
- * clear them. Anniversaries are written distinct and ascending, as the rules
- * require, and with them the whole `anniversaryNames` map: one entry per
- * named date among them, so a removed date's name goes in the same write.
+ * [uid]'s own personal days, and nothing else. A null leaves that field as it
+ * is; empty [anniversaries] or [personalDays] clear them. Anniversaries are
+ * written distinct and ascending, as the rules require, and with them the
+ * whole `anniversaryNames` map: one entry per named date among them, so a
+ * removed date's name goes in the same write. Personal days are written as
+ * [uid]'s whole list of ids, distinct and in [PersonalDay]'s order, under
+ * `personalDays.<uid>` (special-day-names S9).
  *
  * Throws [IllegalArgumentException] for more than [MAX_ANNIVERSARIES] distinct
  * anniversaries, or a name the rules refuse (see [anniversaryNameOf]).
@@ -229,6 +233,7 @@ internal fun coupleSettingsWrite(
     account: String? = null,
     birthday: MonthDay? = null,
     anniversaries: Anniversaries? = null,
+    personalDays: List<PersonalDay>? = null,
 ): Map<String, Any> = buildMap {
     account?.let { putAll(ledgerSettingsWrite(uid, it)) }
     // Firebase Auth uids hold no dots, so "birthdays.<uid>" names one map entry.
@@ -242,6 +247,8 @@ internal fun coupleSettingsWrite(
         // The whole map, never "anniversaryNames.--MM-DD" paths.
         put("anniversaryNames", named.associate { (day, name) -> day.toString() to name })
     }
+    // Like "birthdays.<uid>": one member's entry, their whole list.
+    personalDays?.let { days -> put("personalDays.$uid", days.distinct().sorted().map(PersonalDay::id)) }
 }
 
 /**
@@ -259,8 +266,9 @@ suspend fun saveCoupleSettings(
     account: String? = null,
     birthday: MonthDay? = null,
     anniversaries: Anniversaries? = null,
+    personalDays: List<PersonalDay>? = null,
 ) {
-    val write = coupleSettingsWrite(uid, account, birthday, anniversaries)
+    val write = coupleSettingsWrite(uid, account, birthday, anniversaries, personalDays)
     if (write.isNotEmpty()) couples().document(coupleId).update(write).await()
 }
 
@@ -397,7 +405,7 @@ internal fun coupleFrom(id: String, data: Map<String, Any?>): Couple? {
         id = id,
         memberUids = members,
         createdBy = data["createdBy"] as? String ?: "",
-        dates = coupleDatesFrom(data["birthdays"], data["anniversaries"], data["anniversaryNames"]),
+        dates = coupleDatesFrom(data["birthdays"], data["anniversaries"], data["anniversaryNames"], data["personalDays"]),
         inviteCode = data["inviteCode"] as? String,
         memberEmails = (data["memberEmails"] as? Map<*, *>).orEmpty().entries
             .mapNotNull { (uid, email) -> (uid as? String)?.let { key -> (email as? String)?.let { key to it } } }
@@ -411,9 +419,16 @@ internal fun coupleFrom(id: String, data: Map<String, Any?>): Couple? {
  * the year (--02-30, --04-31) or not text is left out; 29 February is a day.
  * The anniversaries read distinct and ascending, at most [MAX_ANNIVERSARIES].
  * Their `anniversaryNames` ("--MM-DD" → name) keep only the names of those
- * dates that read as the rules store them.
+ * dates that read as the rules store them. Each member's `personalDays` (uid →
+ * a list of ids) keeps the ids this version knows, distinct and in
+ * [PersonalDay]'s order; an entry that is not a list, or keeps none, is left out.
  */
-internal fun coupleDatesFrom(birthdays: Any?, anniversaries: Any?, anniversaryNames: Any? = null): CoupleDates {
+internal fun coupleDatesFrom(
+    birthdays: Any?,
+    anniversaries: Any?,
+    anniversaryNames: Any? = null,
+    personalDays: Any? = null,
+): CoupleDates {
     val days = (anniversaries as? List<*>).orEmpty()
         .mapNotNull(::monthDayOf)
         .distinct()
@@ -428,8 +443,18 @@ internal fun coupleDatesFrom(birthdays: Any?, anniversaries: Any?, anniversaryNa
             .mapNotNull { (day, name) -> monthDayOf(day)?.takeIf { it in days }?.let { key -> (name as? String)?.let { key to it } } }
             .filter { (_, name) -> isRulesName(name) }
             .toMap(),
+        personalDays = (personalDays as? Map<*, *>).orEmpty().entries
+            .mapNotNull { (uid, ids) -> (uid as? String)?.let { key -> personalDaysOf(ids)?.let { key to it } } }
+            .toMap(),
     )
 }
+
+/** A stored list of personal day ids: the known ones, distinct, in [PersonalDay]'s order; null for no list or none known. */
+private fun personalDaysOf(value: Any?): List<PersonalDay>? =
+    (value as? List<*>)?.mapNotNull { id -> (id as? String)?.let(PersonalDay::fromId) }
+        ?.distinct()
+        ?.sorted()
+        ?.takeIf { it.isNotEmpty() }
 
 /** "--MM-DD" ([MonthDay.toString]) as a day of the year; null for anything else. */
 private fun monthDayOf(value: Any?): MonthDay? = (value as? String)?.let { text ->

@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.couple
 
 import com.calendariosorpresas.app.calendar.CoupleDates
+import com.calendariosorpresas.app.calendar.PersonalDay
 import com.google.firebase.Timestamp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -372,5 +373,76 @@ class CoupleDataTest {
             assertNull(raw, anniversaryNameOf(raw))
         }
         assertEquals("Aniversario de novios", anniversaryNameOf("Aniversario de novios"))
+    }
+
+    // ── Personal days (special-day-names S9) ──
+
+    @Test
+    fun `a couple reads each member's personal days`() {
+        val stored = mapOf(
+            "memberUids" to listOf("dev", "partner"),
+            "personalDays" to mapOf(
+                "dev" to listOf("engineers-day-co", "womens-day"),
+                "partner" to listOf("mothers-day-mx"),
+            ),
+        )
+        val dates = CoupleDates(
+            personalDays = mapOf(
+                "dev" to listOf(PersonalDay.WOMENS_DAY, PersonalDay.ENGINEERS_DAY_CO),
+                "partner" to listOf(PersonalDay.MOTHERS_DAY_MX),
+            ),
+        )
+        assertEquals(dates, coupleFrom("couple-1", stored)?.dates)
+        assertEquals(dates, ledgerFrom("couple-1", stored)?.dates)
+    }
+
+    @Test
+    fun `unknown ids and repeats are dropped, and anything but a list is ignored`() {
+        assertEquals(
+            mapOf("a" to listOf(PersonalDay.WOMENS_DAY, PersonalDay.MOTHERS_DAY_CO)),
+            coupleDatesFrom(
+                birthdays = null,
+                anniversaries = null,
+                personalDays = mapOf(
+                    "a" to listOf("mothers-day-co", "teachers-day", "womens-day", "mothers-day-co", 7),
+                    "b" to "womens-day",
+                    "c" to mapOf("0" to "womens-day"),
+                    "d" to listOf("teachers-day"),
+                    "e" to emptyList<String>(),
+                    3 to listOf("womens-day"),
+                ),
+            ).personalDays,
+        )
+        listOf("womens-day", listOf("womens-day"), 7).forEach { raw ->
+            assertEquals(emptyMap<String, List<PersonalDay>>(), coupleDatesFrom(null, null, null, raw).personalDays)
+        }
+    }
+
+    @Test
+    fun `a couple with no personal days reads as before`() {
+        val stored = mapOf("memberUids" to listOf("dev", "partner"), "birthdays" to mapOf("dev" to "--11-03"))
+        assertEquals(CoupleDates(mapOf("dev" to nov3)), coupleFrom("couple-1", stored)?.dates)
+        assertEquals(CoupleDates(mapOf("dev" to nov3)), ledgerFrom("couple-1", stored)?.dates)
+    }
+
+    @Test
+    fun `a member writes their own whole list of personal days, distinct and in a stable order`() {
+        assertEquals(
+            mapOf("personalDays.ana" to listOf("womens-day", "mothers-day-co")),
+            coupleSettingsWrite(
+                "ana",
+                personalDays = listOf(PersonalDay.MOTHERS_DAY_CO, PersonalDay.WOMENS_DAY, PersonalDay.MOTHERS_DAY_CO),
+            ),
+        )
+        assertEquals(
+            mapOf("birthdays.ana" to "--04-07", "personalDays.ana" to listOf("engineers-day-mx")),
+            coupleSettingsWrite("ana", birthday = apr7, personalDays = listOf(PersonalDay.ENGINEERS_DAY_MX)),
+        )
+    }
+
+    @Test
+    fun `an empty list clears the member's personal days, and none leaves them as they are`() {
+        assertEquals(mapOf("personalDays.ana" to emptyList<String>()), coupleSettingsWrite("ana", personalDays = emptyList()))
+        assertEquals(mapOf("birthdays.ana" to "--04-07"), coupleSettingsWrite("ana", birthday = apr7, personalDays = null))
     }
 }
