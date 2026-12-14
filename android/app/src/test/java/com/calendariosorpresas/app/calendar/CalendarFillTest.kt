@@ -328,7 +328,10 @@ class CalendarFillTest {
     fun `a day's spoken description keeps its words and adds its type, and the builder's fill state`() {
         assertEquals("Día 4, un mensaje", dayDescription(day(4), null, locked = false, look = look(4)))
         assertEquals("Día 5", dayDescription(day(5), null, locked = false, look = look(5)))
-        assertEquals("Día 24, Navidad, cerrado", dayDescription(day(24), "Navidad", locked = true, look = look(24)))
+        assertEquals(
+            "Día 24, Navidad, cerrado",
+            dayDescription(day(24), SpecialDay(CHRISTMAS_DATE, Occasion.CHRISTMAS), locked = true, look = look(24)),
+        )
         assertEquals("Día 7, quedó vacío", dayDescription(day(7, emptied), null, false, look(7, emptyAt = emptied)))
         val graceDay = day(7, emptied, grace = true)
         assertEquals("Día 7, quedó vacío", dayDescription(graceDay, null, false, dayLook(graceDay, false, now, today, false)))

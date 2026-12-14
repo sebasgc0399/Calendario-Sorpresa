@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -91,14 +92,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -178,6 +180,7 @@ import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
 import com.calendariosorpresas.app.ui.theme.DisplayText
 import com.calendariosorpresas.app.ui.theme.LocalPalette
+import com.calendariosorpresas.app.ui.theme.lineInEm
 import com.calendariosorpresas.app.ui.theme.paletteById
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -484,6 +487,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // cost an X up to the debt's opening, which the third X opened; a grace
     // month's empty days cost none ([xDays]).
     val building = onScreen?.all?.building.orEmpty()
+    // A calendar for one of the couple's own dates follows its rename until its month
+    // ends (answer 108): the builder rewrites the titles of their own, decided again on
+    // each load and each change of the names ([calendarRetitles]), only once the server
+    // has confirmed both, so a stale cache never writes an old name. The partner's app
+    // catches up on its next load.
+    val namesConfirmed = (state as? ScreenState.Ready)?.provisional == false && ledger?.fromCache == false
+    val retitles = if (namesConfirmed) calendarRetitles(user.uid, building, coupleDates, now) else emptyList()
+    LaunchedEffect(retitles) { retitleCalendars(retitles) }
     val debtKey = ledger?.takeIf { owesDebt }?.let {
         DebtKey(it.debts[user.uid]?.since, debtCardMarks(it.xCount(user.uid)), building.map(Calendar::id))
     }
@@ -575,7 +586,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         unlockingToday(shownCalendar, isBuilderShown, now) { gridBlocked(owesDebt, seenDayIds, it) }
     }
     val circleMark = unlocking?.let { PendingMark("ritual/${it.date}", it.date, draw = PencilDraw.CIRCLE, stored = false) }
-    val tears = current != null && calendarInfo(countdownSheet(current.calendar, now), isBuilderShown, countdownHidden).sheet != null
+    val tears = current != null && calendarInfo(countdownSheet(current.calendar, now, coupleDates), isBuilderShown, countdownHidden).sheet != null
     val planned = buildList {
         current?.let { shownCalendar -> gridXMarks(shownCalendar).forEach { add(it to marks.ink(it)) } }
         debtSlots?.filterNotNull()?.forEach { add(it to marks.ink(it)) }
@@ -799,7 +810,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                 scope = writes,
                             )
                         }
-                        CalendarInfo(current.calendar, isBuilder, countdownHidden, now, ritual, lastCount)
+                        CalendarInfo(current.calendar, coupleDates, isBuilder, countdownHidden, now, ritual, lastCount)
                         MonthLine(calendar = current.calendar)
                         val seen = seenDayIds
                         val blockedByDebt: (CalendarDay) -> Boolean = { day ->
@@ -1601,16 +1612,18 @@ internal fun underNumberDp(look: DayLook, isBuilder: Boolean): Float =
     }
 
 /**
- * What a screen reader hears for a day of the grid: «Día 4», its [occasion],
- * «cerrado» while [locked], «quedó vacío» once left empty (a grace month's day
- * too, and on the builder's grid a day whose midnight passed with no complete
- * surprise), then what its [look] shows: on the builder's grid its fill state in
- * the legend's words (board Cal-Armo), and the type, as the album speaks it.
+ * What a screen reader hears for a day of the grid: «Día 4», the name of the
+ * [special] day it is (the couple's name for one of their own dates, answer
+ * 102), «cerrado» while [locked], «quedó vacío» once left empty (a grace month's
+ * day too, and on the builder's grid a day whose midnight passed with no
+ * complete surprise), then what its [look] shows: on the builder's grid its fill
+ * state in the legend's words (board Cal-Armo), and the type, as the album
+ * speaks it.
  */
-internal fun dayDescription(day: CalendarDay, occasion: String?, locked: Boolean, look: DayLook): String =
+internal fun dayDescription(day: CalendarDay, special: SpecialDay?, locked: Boolean, look: DayLook): String =
     listOfNotNull(
         "Día ${day.number}",
-        occasion,
+        special?.name,
         if (locked) "cerrado" else null,
         if (day.leftEmpty || look.empty) "quedó vacío" else null,
         when (look.fill) {
@@ -1952,20 +1965,22 @@ private fun Modifier.tabUnderline(): Modifier = layout { measurable, constraints
  * The countdown on its sheet, with the builder's line on it (board Cal-Armo);
  * no sheet while either member owes ([coupleOwes]). At today's [ritual] the sheet
  * with the [lastCount] the person saw lies on top and tears off (decision 2: one
- * sheet whatever the gap).
+ * sheet whatever the gap). A calendar for one of the couple's own dates counts
+ * down to the name [dates] give it (answer 107).
  */
 @Composable
 private fun CalendarInfo(
     calendar: Calendar,
+    dates: CoupleDates,
     isBuilder: Boolean,
     coupleOwes: Boolean,
     now: Instant,
     ritual: DailyRitual,
     lastCount: Long?,
 ) {
-    val (sheet, hint) = calendarInfo(countdownSheet(calendar, now), isBuilder, coupleOwes)
+    val (sheet, hint) = calendarInfo(countdownSheet(calendar, now, dates), isBuilder, coupleOwes)
     if (sheet != null) {
-        val old = if (ritual.sheetGone) null else countdownSheetAt(calendar, tornCount(lastCount, daysLeft(calendar, now)))
+        val old = if (ritual.sheetGone) null else countdownSheetAt(calendar, tornCount(lastCount, daysLeft(calendar, now)), dates)
         val tear = ritual.tear
         val torn = remember(ritual, old, hint) {
             if (old == null || tear == null) {
@@ -2013,13 +2028,45 @@ private fun CountdownOnSheet(sheet: CountdownSheet, hint: String?, torn: TornShe
     }
 }
 
+/** The smallest the sheet's name block shrinks to, in sp (answer 107's UX spec). */
+internal const val SHEET_NAME_MIN_SP = 18
+
+/** The lines the sheet's name block shrinks to fit, «días para» included. */
+internal const val SHEET_NAME_LINES = 4
+
+/** How the sheet's name block lays out at one size: its [lines], and whether a word runs past its width ([overflows]). */
+internal data class SheetFit(val lines: Int, val overflows: Boolean)
+
+/**
+ * The size of the sheet's name block in whole sp, from [maxSp] down to
+ * [SHEET_NAME_MIN_SP], 1 sp a step ([fitAt] lays it out at a size): the
+ * largest that fits it in [SHEET_NAME_LINES] lines; when none does,
+ * [SHEET_NAME_MIN_SP], where it takes the lines it needs and the sheet grows.
+ * It is never cut.
+ */
+internal fun sheetNameSizeSp(maxSp: Int, fitAt: (Int) -> SheetFit): Int =
+    (maxSp downTo SHEET_NAME_MIN_SP).firstOrNull { sp ->
+        val fit = fitAt(sp)
+        !fit.overflows && fit.lines <= SHEET_NAME_LINES
+    } ?: SHEET_NAME_MIN_SP
+
+/** [sheetNameSizeSp] as Compose's auto-size, laid out with no line limit. */
+private data class SheetNameAutoSize(val maxSp: Int) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        sheetNameSizeSp(maxSp) { sp ->
+            val layout = performLayout(constraints, text, sp.sp)
+            SheetFit(layout.lineCount, layout.didOverflowWidth)
+        }.sp
+}
+
 /** What a countdown sheet reads (see [CountdownOnSheet]). */
 @Composable
 private fun SheetFace(sheet: CountdownSheet, hint: String?) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    // A long name ("el cumpleaños") shrinks to keep its line on a narrow phone;
-    // at a large font size it wraps instead, as it did before.
+    // The name block is never cut (answer 107): a long name, the couple's own
+    // included, shrinks to fit its lines ([sheetNameSizeSp]) and past that the
+    // sheet grows. At a large font size it keeps its size and wraps, as before.
     val fits = LocalDensity.current.fontScale <= 1.15f
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         if (sheet.number != null) {
@@ -2034,14 +2081,9 @@ private fun SheetFace(sheet: CountdownSheet, hint: String?) {
         ) {
             BasicText(
                 text = sheet.rest,
-                style = typography.headlineSmall.copy(color = colors.onSurface),
-                maxLines = if (fits) maxOf(2, sheet.rest.lines().size) else Int.MAX_VALUE,
-                overflow = if (fits) TextOverflow.Ellipsis else TextOverflow.Clip,
-                autoSize = if (fits) {
-                    TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = typography.headlineSmall.fontSize)
-                } else {
-                    null
-                },
+                // The line shrinks with the words, so a smaller size keeps its spacing.
+                style = typography.headlineSmall.lineInEm().copy(color = colors.onSurface),
+                autoSize = if (fits) SheetNameAutoSize(maxSp = typography.headlineSmall.fontSize.value.toInt()) else null,
             )
             Text(text = hint ?: sheet.date, style = typography.bodySmall, color = LocalPalette.current.muted)
         }
@@ -2278,7 +2320,7 @@ private fun DayCell(
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
-    val description = dayDescription(day, special?.occasion?.title, locked, look)
+    val description = dayDescription(day, special, locked, look)
     fun toneOf(tone: DayTone): Color {
         val hue = when (toneHue(tone)) {
             DayTone.INK -> colors.onSurface

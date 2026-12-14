@@ -30,6 +30,8 @@ class AlbumTest {
         palette = null,
     )
 
+    private val christmas = SpecialDay(CHRISTMAS_DATE, Occasion.CHRISTMAS)
+
     private fun at(year: Int, month: Int, day: Int, hour: Int = 0): Instant =
         LocalDate.of(year, month, day).atTime(hour, 0).atZone(bogota).toInstant()
 
@@ -88,7 +90,7 @@ class AlbumTest {
             "7 de diciembre: quedó vacío",
             albumDayDescription(day.copy(emptyAt = at(2026, 12, 8)), special = null, locked = false),
         )
-        assertEquals("7 de diciembre, Navidad, cerrado", albumDayDescription(day, special = "Navidad", locked = true))
+        assertEquals("7 de diciembre, Navidad, cerrado", albumDayDescription(day, special = christmas, locked = true))
     }
 
     @Test
@@ -108,7 +110,7 @@ class AlbumTest {
         val christmasEve = day.copy(id = "24", number = 24, date = LocalDate.of(2026, 12, 24))
         assertEquals(
             "24 de diciembre, Nochebuena, abierto: un audio",
-            albumDayDescription(christmasEve, special = "Nochebuena", locked = false, type = SurpriseType.AUDIO),
+            albumDayDescription(christmasEve, special = christmas.copy(name = "Nochebuena"), locked = false, type = SurpriseType.AUDIO),
         )
     }
 
@@ -128,7 +130,7 @@ class AlbumTest {
         )
         assertEquals(
             "7 de diciembre, Navidad, cerrado",
-            albumDayDescription(day, special = "Navidad", locked = true, type = SurpriseType.PHOTO),
+            albumDayDescription(day, special = christmas, locked = true, type = SurpriseType.PHOTO),
         )
     }
 
