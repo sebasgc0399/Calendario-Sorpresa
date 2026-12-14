@@ -14,7 +14,7 @@ Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendari
   - New accounts stop after both real accounts exist: the user unticks «Enable create (sign-up)» in the Firebase console (Authentication, Settings, User actions). A sign-up probe must then fail. This closes the Email/Password hole (setsOwnEmail trusts token.email) and strangers' AI calls.
   - App Check is not enforced in 1.0.0 (decision): the app has no App Check client, the APK is sideloaded, and a wrong Play Integrity setting would lock both phones out. With sign-up off, only the four known accounts can call the AI.
   - A day document written after its midnight but due after the calendar existed is judged empty with grace (no X); days before the calendar's creation stay unjudged, as today.
-- **S7** Install: the user's phone has the debug app (another signer), so 1.0.0 installs only after uninstalling it once, which needs the user's OK. The partner's phone gets the APK file from the user.
+- **S7** Install: the user's phone has the debug app (another signer), so 1.0.0 installs only after uninstalling it once. The user, verbatim: «Sí, desinstálala mañana e instala la 1.0.0». This is a one-time exception to the never-uninstall rule, for this install only. The partner's phone gets the APK file from the user.
 
 ## Tasks
 
@@ -36,3 +36,4 @@ Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendari
 - **L3** 2026-12-13 22:05, the user, verbatim: «Sabes mejor, yo usar mi celular mejor trabaja con el emulador, porque pronto ire a dormir, espero que tengas mi aplicacion para mañana». AO was told: window 2 on the emulator, hands off the phone.
 - **L4** AO started window 2 at 22:02 on emulator-5554 (AVD calendario_pixel, signed in as 104bZ, time zone America/Bogota, density 450). NEEDS USER: sounds, haptics, Samsung UI. nqYS day 14 runs after 00:00.
 - **L5** Next, tomorrow: merge AO's fixes and this branch into main; build the release from main; smoke it on the emulator once window 2 is over (the debug app must go first there: another signer); deploy judgeEmptyDays; wipe; tag v1.0.0; the user installs and pairs; the user unticks sign-up; the parent runs the sign-up probe.
+- **L6** 2026-12-13, the user, verbatim: «Sí, desinstálala mañana e instala la 1.0.0». S7 updated: the parent uninstalls the debug app from R5CW30T2FDV once, on 12-14, then installs 1.0.0 (check the signer is 7428e12f… first).
