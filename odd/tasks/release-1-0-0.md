@@ -45,3 +45,8 @@ Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendari
   - The wipe: `gcloud storage rm --recursive gs://calendario-sorpresa.firebasestorage.app/calendars --project calendario-sorpresa`, then `firebase firestore:delete --all-collections --force --project calendario-sorpresa`.
   - The sign-up probe (scratchpad `signup-probe.mjs`, run with `node --input-type=module <` from the repo root) tries a throwaway Email/Password sign-up. Run tonight, it said `OPEN` and deleted the account again. After the user's toggle it must say `CLOSED: auth/admin-restricted-operation`.
   - An independent verifier is checking T1 and T3 (high-risk items 2 and 5: the signing key and the release).
+- **L11** The verifier found no blockers. S1, S2 and the late-days part of S6 PASS; the rest is not yet due.
+  - Evidence: the functions tests pass 43 of 43. A differential against 43e40cd showed 8 of 168 isDue cases and 32 of 648 judgeDay cases changed, all of them the intended late day in an existing calendar. No secret is in the repo's history.
+  - Advisories fixed in d278313: a keystore.properties without storeFile no longer breaks every build (signingReport probe: release "Config: none", debug unchanged), and the README says storeFile must be an absolute path.
+  - Accepted for 1.0.0: a day repaired more than 48 h after its midnight stays unjudged, as before, because LOOKBACK_MS is 48 h.
+  - The verifier's scratch was removed; the node_modules junction was unlinked first.
