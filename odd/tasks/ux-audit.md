@@ -278,8 +278,8 @@ So "ready for the phone pass" means:
 | A12 | S1–S7 (addendum 8, 9, 13, 14, 15 sheet and photo) | The quick-messages heading fit, the empty past day centred, the top bar's NBSP, the overline's dot | delegated writer, parallel, branch `feat/ux-w2-day` | done, merged (7f5ce1e); photo ✕ ab3bc57, «·» 955545e | 876e213..8cd58db |
 | A13 | S1–S7 (addendum 11, 12, 5's calendar wiring) | The legend's 16 dp FlowRow, the notice clear of the bar | inline | done; 5 needs no calendar wiring (L21) | 33bbe00 |
 | A14 | F1 (back-tail check 1) | Open for 1.0.1 by the parent's ruling: re-check with a finger on the phone once 1.0.0 is installed | — | open | |
-| A15 | S1 (UX eye review, L22) | Quick replies: on a reply of 2–3 lines the leading dash centres on the whole row; align it with the first line's centre, like a bullet (the «+» stays centred) | — | open for 1.0.1, not gating | |
-| A16 | S1 (UX eye review, L22) | «A la tercera, se paga» wraps at fs 1.3 as «A la tercera, se / paga», a one-word orphan; give the caption a balanced line break (LineBreak.Heading, or Paragraph with the balanced strategy) so it reads «A la tercera, / se paga» | — | open for 1.0.1, not gating | |
+| A15 | S1 (UX eye review, L22) | Quick replies: on a reply of 2–3 lines the leading dash centres on the whole row; align it with the first line's centre, like a bullet (the «+» stays centred) | inline | done, held for 1.0.1 | 1552698 (RED compile, GREEN 2/2) |
+| A16 | S1 (UX eye review, L22) | «A la tercera, se paga» wraps at fs 1.3 as «A la tercera, se / paga», a one-word orphan; give the caption a balanced line break (LineBreak.Heading, or Paragraph with the balanced strategy) so it reads «A la tercera, / se paga» | inline | done, held for 1.0.1 (a no-break space, the repo's way for «Tú lo armas») | f9b9eb1 (RED compile, GREEN 3/3) |
 
 ## Log
 
@@ -465,3 +465,14 @@ So "ready for the phone pass" means:
     - 15a stays for real use;
     - the parent wipes Firestore and Storage after this.
   - **Emulator:** 1.0.0 stays installed and signed out.
+- **L24** (2026-12-14) A15 and A16 for 1.0.1, on feat/1.0.1-polish from main 2484b1f. The parent's go, verbatim: «Go for A15 and A16, test-first … JVM tests only. Tell me when it's merge-ready; I'll hold it for 1.0.1».
+  - **A16 (f9b9eb1):**
+    - One shared `THIRD_X_PAYS` = «A la tercera, se\u00A0paga», used under «Las X» and the ledger's boxes. The no-break space keeps «se paga» together, so a large font wraps after the comma.
+    - I chose it over LineBreak.Heading: it is deterministic, testable on the JVM, and the same means as «Tú lo armas».
+  - **A15 (1552698):**
+    - An idea's dash centres in a slot one text line tall, top-aligned with the text, so on a reply of several lines it sits on the first. The slot is `ideaFirstLinePx()`, from `textLinePx` on the row's own style.
+    - A one-line row draws as before, and the «+» stays centred.
+    - The component is shared, so the editor's ideas get the same bullet.
+  - **Checks:** RED was a compile failure. GREEN: IdeaDashTest 2/2, ThirdXPaysTest 3/3, the full suite 1156 tests with 0 failures, and assembleDebug built.
+  - **Not checked on screen:** the cloud is production now, and no emulator sign-in is allowed. The eye check goes with A14, on the phone with the user present.
+  - **Risk:** none of items 1–5. Item 6 in part: the tests pin the slot's height and the string, not the Compose wiring.
