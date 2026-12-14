@@ -60,6 +60,12 @@ data class CoupleDates(
     /** What the couple's own [date] is called: its name, or «Aniversario» with none (answer 102). */
     fun anniversaryName(date: MonthDay): String = anniversaryNames[date] ?: Occasion.ANNIVERSARY.title
 
+    /**
+     * The couple's own date that falls on [day], if any: a 29 February is on
+     * the 28th in other years (answer 83 A), as [specialDayOn] reads it.
+     */
+    fun ownDateOn(day: LocalDate): MonthDay? = anniversaries.firstOrNull { it.atYear(day.year) == day }
+
     companion object {
         /** A couple that entered no dates: only Christmas and Valentine's Day are special. */
         val NONE = CoupleDates()
@@ -169,10 +175,11 @@ data class CountdownSheet(
 /**
  * The calendar's only countdown (answer 56: "Only the month's countdown"), in
  * whole days between today and its target date, both in the calendar's zone.
- * Null once the date has passed.
+ * Null once the date has passed. [dates] name a calendar for one of the
+ * couple's own dates ([countdownName]).
  */
-fun countdownSheet(calendar: Calendar, now: Instant): CountdownSheet? =
-    countdownSheetAt(calendar, daysLeft(calendar, now))
+fun countdownSheet(calendar: Calendar, now: Instant, dates: CoupleDates): CountdownSheet? =
+    countdownSheetAt(calendar, daysLeft(calendar, now), dates)
 
 /** Whole days from [now] to the calendar's target date, both in its zone; negative once it passed. */
 fun daysLeft(calendar: Calendar, now: Instant): Long =
@@ -182,16 +189,51 @@ fun daysLeft(calendar: Calendar, now: Instant): Long =
  * The calendar's sheet as it read with [daysLeft] to go: the one the daily
  * ritual tears off shows the last count the person saw. Null for a past date.
  */
-fun countdownSheetAt(calendar: Calendar, daysLeft: Long): CountdownSheet? {
+fun countdownSheetAt(calendar: Calendar, daysLeft: Long, dates: CoupleDates): CountdownSheet? {
     val target = targetDay(calendar)
     return countdownSheet(
         today = target.minusDays(daysLeft),
         target = target,
-        name = Occasion.fromId(calendar.occasion)?.countdownName ?: "el gran día",
+        name = countdownName(calendar, dates),
     )
 }
 
-private fun targetDay(calendar: Calendar): LocalDate = calendar.targetDate.atZone(calendar.timeZone).toLocalDate()
+/**
+ * What [calendar] counts down to: for one of the couple's own dates, the name
+ * the couple gave the date its target day falls on, in running text
+ * ([inRunningText], answer 107), or «el aniversario» with none, as before; for
+ * the others, their occasion's [Occasion.countdownName]; «el gran día» for an
+ * occasion the app does not know.
+ */
+private fun countdownName(calendar: Calendar, dates: CoupleDates): String {
+    val occasion = Occasion.fromId(calendar.occasion) ?: return "el gran día"
+    if (occasion != Occasion.ANNIVERSARY) return occasion.countdownName
+    val name = dates.ownDateOn(targetDay(calendar))?.let { dates.anniversaryNames[it] }
+    return name?.let(::inRunningText) ?: occasion.countdownName
+}
+
+/** The first words a name lowercases in running text (answer 107): the articles and the possessives. */
+private val RunningTextLowercase = setOf(
+    "el", "la", "los", "las", "lo", "un", "una", "unos", "unas",
+    "mi", "mis", "tu", "tus", "su", "sus", "nuestro", "nuestra", "nuestros", "nuestras",
+)
+
+private val spanish: Locale = Locale.forLanguageTag("es")
+
+/**
+ * A couple's [name] for a date as running text says it (answer 107): its first
+ * word lowercased when it is an article or a possessive («El día que nos
+ * conocimos» → «Faltan 17 días para el día que nos conocimos»); otherwise as
+ * written («Faltan 17 días para Aniversario de novios»).
+ */
+internal fun inRunningText(name: String): String {
+    val first = name.substringBefore(' ')
+    val lowered = first.lowercase(spanish)
+    return if (lowered in RunningTextLowercase) lowered + name.substring(first.length) else name
+}
+
+/** The calendar's target day, in its zone. */
+internal fun targetDay(calendar: Calendar): LocalDate = calendar.targetDate.atZone(calendar.timeZone).toLocalDate()
 
 /** The sheet for [target], named [name], seen on [today]; null once [target] has passed. */
 fun countdownSheet(today: LocalDate, target: LocalDate, name: String): CountdownSheet? {

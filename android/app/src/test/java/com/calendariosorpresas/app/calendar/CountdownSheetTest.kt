@@ -75,14 +75,14 @@ class CountdownSheetTest {
 
     @Test
     fun `the sheet the ritual tears off reads the count it had`() {
-        val torn = countdownSheetAt(christmasCalendar, daysLeft = 16)!!
+        val torn = countdownSheetAt(christmasCalendar, daysLeft = 16, CoupleDates.NONE)!!
         assertEquals(16L, torn.number)
         assertEquals("Faltan", torn.lead)
         assertEquals("días para\nNavidad", torn.rest)
         assertEquals("Jueves 24 de diciembre", torn.date)
         assertEquals(
-            countdownSheet(christmasCalendar, Instant.parse("2026-12-09T15:00:00Z")),
-            countdownSheetAt(christmasCalendar, daysLeft = 15),
+            countdownSheet(christmasCalendar, Instant.parse("2026-12-09T15:00:00Z"), CoupleDates.NONE),
+            countdownSheetAt(christmasCalendar, daysLeft = 15, CoupleDates.NONE),
         )
     }
 
