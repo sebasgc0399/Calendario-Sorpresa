@@ -48,9 +48,9 @@ Branch: `feat/special-day-names` from main `dcb543f` (contract side, worktree `D
 | T11 | S9 | UX session: the personal days' copy and «Tu cuenta» screen | done | answers 110-111 (`d376abc`) |
 | T12 | S9 | AO: the app, personal days in «Tu cuenta», the grid, the month rule | done | `e7bd077` in `0fdc62d` |
 | T13 | S7 | inline (parent): the first load's PERMISSION_DENIED on a calendar this phone is still creating (pre-existing, found by AO) | done | `fecee32`; RED (unresolved), GREEN `CalendarLoadTest` 6/6; emulator (AO): the error on 6 of 7 fresh first loads at `0fdc62d`, 0 of 7 at `dde5403` |
-| T15 | S7 | inline (parent): the recipient's repeated denied surprise reads (pre-existing, found by AO) | done, emulator check pending | `5a1c7ac`; RED (unresolved), GREEN `WaitingSurpriseSearchTest` 3/3, notifications package green |
-| T14 | S5 | AO: UX's must-ship fixes (a)-(e), (g), (i), (j), answer 112's muted line, re-shoots | in progress | `feat/special-day-names-app` |
-| T5 | S7 | parent: merge, deploy rules and functions, release build, tag | in progress | fast-forward to `0fdc62d`; rules 36/36, functions 57/57, lint 0; rules and functions deployed 2026-12-14 |
+| T15 | S7 | inline (parent): the recipient's repeated denied surprise reads (pre-existing, found by AO) | done | `5a1c7ac`; RED (unresolved), GREEN `WaitingSurpriseSearchTest` 3/3, notifications package green; emulator (AO, merged build, real date): 0 surprise denials |
+| T14 | S5 | AO: UX's must-ship fixes (a)-(e), (g), (i), (j), answer 112's muted line, re-shoots | done | `44fa55d` merged as `b449b27`; JVM 1302/0, assembleRelease OK; UX signed off 1.1.0 |
+| T5 | S7 | parent: merge, deploy rules and functions, release build, tag | done, install on both phones pending (the couple) | fast-forward to `0fdc62d`; rules 36/36, functions 57/57, lint 0; rules and functions deployed 2026-12-14; `b449b27` merge of T14, `bfd0f5d` version 1.1.0 (10100); JVM 160 suites 1302/0, assembleRelease OK, same signing certificate as 1.0.1; tag `v1.1.0` |
 
 ## Log
 
@@ -74,3 +74,18 @@ Branch: `feat/special-day-names` from main `dcb543f` (contract side, worktree `D
 - **L18** 2026-12-14: mapped (read-only explorer, spot-checked at `WaitingSurprise.kt:155`): the denials come from `findWaitingSurprise`, which read up to 7 opened days including `leftEmpty` ones (before the calendar existed, or judged empty), and restarts on each new `LoadedCalendar` (6 runs while the seed's 6 months were created). Fixed as T15 (`5a1c7ac`): `waitingCandidates` drops `leftEmpty` days. Kept the restart on reload (its comment wants a fresh search). Left: one denied read per run for an opened, undrawn day in the hour before `judgeEmptyDays` marks it; the rules cannot tell it apart.
 - **L19** 2026-12-14, the user asked: «Por cierto contemplan el escenario donde ella es de mexico y yo de colombia? por eso dije los 2 paises y sus fechas». Verified in AO's code (`CelebratedDays.kt`, `AccountDates.kt`): each member's country comes from their own stored ids (else the phone's region, else Colombia), and `personalDays` is keyed by uid. So a mixed couple gets each member's own country's dates, plus both Amor y Amistad dates. Answered yes.
 - **L20** 2026-12-14: UX's T14 verdict: everything passes, the 112 line included, except one point of (g). In the recipient's grid, today's numeral sits about 6 dp below its row. This predates 1.1.0, and the new oval makes it more visible. Fix: reserve the same empty glyph row as the neighbouring days and re-shoot one shot; then UX signs off 1.1.0. Sent to AO as part of T14. After 1.1.0, not in this feature: oval A for the picker's and deadline field's selection rings, and balanced fs13 line breaks for two texts alongside A16.
+- **L21** 2026-12-14: T14 done by AO at `44fa55d`.
+  - (g): every grid cell keeps a 12 dp room under its numeral, so each row shares one baseline. Before, the builder's grid already had 12 dp, and the recipient's grid varied from 0 to 12 dp. Today's oval circles the number, not the cell.
+  - UX confirmed one change: the unlock ritual U2 now fills in place, with no 6.5 dp drop.
+  - T15 checked on the emulator: on the merged build, at the real date, 0 surprise denials.
+  - AO's Risk line named item 3. I ruled it not high-risk:
+    - `pencilPaths` gained an optional parameter whose default keeps the old shape.
+    - The removed `underNumberDp` and `LOCKED_RISE_DP` were internal, with no other users.
+    - The recipient grid's layout changed on request.
+    - So no independent verifier ran; RDD is off globally.
+  - UX signed off 1.1.0.
+  - Merged as `b449b27`, version 1.1.0 (10100) in `bfd0f5d`.
+  - Checks: JVM 160 suites, 1302 tests, 0 failures; assembleRelease OK.
+  - `aapt` reads versionCode 10100 / versionName 1.1.0. `apksigner` shows the same certificate SHA-256 as the 1.0.1 APK, so 1.1.0 installs over it.
+  - APK at `C:/Users/fuelc/Downloads/calendario-sorpresas-1.1.0.apk`.
+  - Left for the couple: install it over 1.0.1 on both phones, without uninstalling, and each member picks their country in «Días que celebras».
