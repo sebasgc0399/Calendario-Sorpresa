@@ -89,23 +89,21 @@ internal fun unsentRetitles(retitles: List<CalendarRetitle>, lastSent: MutableMa
 
 /**
  * Writes each of [retitles] ([calendarRetitles]) to its calendar's `title`,
- * leaving every other field as it is; the rules let its builder change it. The
- * writes go out together. A failure is logged, never thrown: the next load
+ * leaving every other field as it is; the rules let its builder change it.
+ * Every write goes out before the first wait, so a wait cancelled with the
+ * page never leaves one of them unsent. A failure is logged, never thrown:
+ * the page does not send that title again ([unsentRetitles]); its next visit
  * decides again.
  */
 suspend fun retitleCalendars(retitles: List<CalendarRetitle>) {
-    coroutineScope {
-        retitles.map { retitle ->
-            async {
-                try {
-                    FirebaseFirestore.getInstance().collection("calendars").document(retitle.calendarId)
-                        .update("title", retitle.title)
-                        .await()
-                } catch (e: FirebaseFirestoreException) {
-                    Log.w("CalendarCreation", "Could not retitle ${retitle.calendarId}", e)
-                }
-            }
-        }.awaitAll()
+    val calendars = FirebaseFirestore.getInstance().collection("calendars")
+    val writes = retitles.map { retitle -> retitle to calendars.document(retitle.calendarId).update("title", retitle.title) }
+    for ((retitle, write) in writes) {
+        try {
+            write.await()
+        } catch (e: FirebaseFirestoreException) {
+            Log.w("CalendarCreation", "Could not retitle ${retitle.calendarId}", e)
+        }
     }
 }
 

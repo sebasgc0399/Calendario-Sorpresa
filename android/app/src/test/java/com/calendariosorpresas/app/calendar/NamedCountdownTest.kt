@@ -129,6 +129,18 @@ class NamedCountdownTest {
     }
 
     @Test
+    fun `a word that no size down to 18 sp keeps whole shrinks below it, to 13 sp at most, as before names`() {
+        val tried = mutableListOf<Int>()
+        // «el aniversario» beside a 3-digit count on a 360 dp phone: whole from 15 sp.
+        assertEquals(15, sheetNameSizeSp(maxSp = 24, unwrappedLines = 2) { sp -> tried += sp; SheetFit(lines = 3, overflows = sp > 15) })
+        assertEquals((24 downTo 15).toList(), tried)
+        // Split even at 13: 18, the smallest the sheet's name reads at.
+        assertEquals(18, sheetNameSizeSp(maxSp = 24, unwrappedLines = 2) { SheetFit(lines = 3, overflows = true) })
+        // Whole at 18 on more lines than 4: 18, and the sheet grows, as before.
+        assertEquals(18, sheetNameSizeSp(maxSp = 24, unwrappedLines = 2) { sp -> SheetFit(lines = 5, overflows = sp > 18) })
+    }
+
+    @Test
     fun `a line that ends inside a word splits it, a line that ends at a space, a hyphen or a hard break does not`() {
         val text = "días para\nel aniversario"
         // After «días para\n» and after «el ».

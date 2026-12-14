@@ -2050,23 +2050,36 @@ internal fun breaksAWord(text: String, lineEnds: List<Int>): Boolean =
     lineEnds.any { end -> end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit() }
 
 /**
+ * The smallest the sheet's name block goes to keep a word whole, in sp: the
+ * size every name could shrink to before names (a 3-digit count on a 360 dp
+ * phone leaves «aniversario» less than its width at 18).
+ */
+internal const val SHEET_WORD_MIN_SP = 13
+
+/**
  * The size of the sheet's name block in whole sp, from [maxSp] down to
  * [SHEET_NAME_MIN_SP], 1 sp a step ([fitAt] lays it out at a size), never
  * splitting a word: the largest that keeps it on its [unwrappedLines], the
  * name on its own line as before names (the day's sentence on one); when none
  * does, the largest that fits it in [SHEET_NAME_LINES] lines; when none does
- * either, [SHEET_NAME_MIN_SP], where it takes the lines it needs and the sheet
- * grows. It is never cut.
+ * either, [SHEET_NAME_MIN_SP] if it keeps every word whole there, where it
+ * takes the lines it needs and the sheet grows. When even that splits a word,
+ * the largest size below it, down to [SHEET_WORD_MIN_SP], that keeps them
+ * whole; past that, [SHEET_NAME_MIN_SP]. It is never cut.
  */
 internal fun sheetNameSizeSp(maxSp: Int, unwrappedLines: Int, fitAt: (Int) -> SheetFit): Int {
     var withinLines: Int? = null
+    var wholeAtMin = false
     for (sp in maxSp downTo SHEET_NAME_MIN_SP) {
         val fit = fitAt(sp)
         if (fit.overflows) continue
         if (fit.lines <= unwrappedLines) return sp
         if (withinLines == null && fit.lines <= SHEET_NAME_LINES) withinLines = sp
+        if (sp == SHEET_NAME_MIN_SP) wholeAtMin = true
     }
-    return withinLines ?: SHEET_NAME_MIN_SP
+    if (withinLines != null) return withinLines
+    if (wholeAtMin) return SHEET_NAME_MIN_SP
+    return (SHEET_NAME_MIN_SP - 1 downTo SHEET_WORD_MIN_SP).firstOrNull { !fitAt(it).overflows } ?: SHEET_NAME_MIN_SP
 }
 
 /** [sheetNameSizeSp] as Compose's auto-size, laid out with no line limit. */
