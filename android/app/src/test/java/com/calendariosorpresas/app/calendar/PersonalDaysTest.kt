@@ -152,11 +152,25 @@ class PersonalDaysTest {
     }
 
     @Test
-    fun `a builder still skips their own birthday month, whatever the partner marked in it`() {
+    fun `the partner's personal day in the builder's birthday month makes both build it, as the partner's birthday does`() {
+        val mar2 = MonthDay.of(3, 2)
+        assertEquals(
+            listOf(PlannedCalendar(Occasion.WOMENS_DAY, LocalDate.of(2027, 3, 8))),
+            plannedCalendars(mar2, apr7, emptyList(), today, listOf(PersonalDay.WOMENS_DAY)).filter { it.date.monthValue == 3 },
+        )
+    }
+
+    @Test
+    fun `a builder still skips their own birthday month when the partner marked nothing in it`() {
         // Answer 21: in their own birthday month only the partner builds.
         val mar2 = MonthDay.of(3, 2)
         assertTrue(
-            plannedCalendars(mar2, apr7, emptyList(), today, listOf(PersonalDay.WOMENS_DAY)).none { it.date.monthValue == 3 },
+            plannedCalendars(mar2, apr7, emptyList(), today, listOf(PersonalDay.ENGINEERS_DAY_CO)).none { it.date.monthValue == 3 },
+        )
+        // An anniversary in it does not lift the skip either.
+        assertTrue(
+            plannedCalendars(mar2, apr7, listOf(MonthDay.of(3, 25)), today, listOf(PersonalDay.ENGINEERS_DAY_CO))
+                .none { it.date.monthValue == 3 },
         )
     }
 
