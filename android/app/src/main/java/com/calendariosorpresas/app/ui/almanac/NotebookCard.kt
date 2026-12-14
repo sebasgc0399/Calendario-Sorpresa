@@ -166,6 +166,13 @@ fun NotebookCard(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 }
 
 /**
+ * The X's rule, under «Las X» and the ledger's boxes. A no-break space keeps
+ * «se paga» together, so a large font wraps it after the comma, never as
+ * «A la tercera, se / paga» (UX, A16).
+ */
+internal const val THIRD_X_PAYS = "A la tercera, se paga"
+
+/**
  * «Las X» on the notebook: both members' X, a count above zero in the
  * palette's primary, and the rule in a line ("A la tercera, se paga", answer
  * 65). A screen reader hears the counts and the rule in one sentence. While a
@@ -204,7 +211,7 @@ fun XCard(
             }
         }
         Text(
-            text = "A la tercera, se paga",
+            text = THIRD_X_PAYS,
             style = AlmanacType.notebookLine.copy(fontSize = 12.sp),
             color = palette.muted,
         )

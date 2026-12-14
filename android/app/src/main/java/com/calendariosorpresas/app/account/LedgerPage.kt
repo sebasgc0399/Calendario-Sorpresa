@@ -76,6 +76,7 @@ import com.calendariosorpresas.app.ui.almanac.PENCIL_READ_MS
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
 import com.calendariosorpresas.app.ui.almanac.PencilMark
 import com.calendariosorpresas.app.ui.almanac.PencilSeen
+import com.calendariosorpresas.app.ui.almanac.THIRD_X_PAYS
 import com.calendariosorpresas.app.ui.almanac.animatorsEnabled
 import com.calendariosorpresas.app.ui.almanac.markInView
 import com.calendariosorpresas.app.ui.theme.AlfaSlabOne
@@ -237,7 +238,7 @@ private fun XBoxesSection(uid: String, partnerUid: String, ledger: Ledger, modif
             BoxesOf("Tu pareja", theirs, queue, Modifier.weight(1f))
         }
         Text(
-            text = "A la tercera, se paga",
+            text = THIRD_X_PAYS,
             style = MaterialTheme.typography.bodySmall,
             color = muted,
             modifier = Modifier.padding(top = 10.dp),

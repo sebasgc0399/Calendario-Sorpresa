@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -100,7 +101,9 @@ import com.calendariosorpresas.app.ui.almanac.rememberHaptics
 import com.calendariosorpresas.app.ui.almanac.rememberPressVeil
 import com.calendariosorpresas.app.ui.outlinedButtonTextStyle
 import com.calendariosorpresas.app.ui.secondaryLook
+import com.calendariosorpresas.app.ui.theme.AppType
 import com.calendariosorpresas.app.ui.theme.LocalPalette
+import com.calendariosorpresas.app.ui.theme.textLinePx
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -152,6 +155,12 @@ private val TipDx = 2.6.dp
 
 /** The board's line: the body style on an 18 line, in graphite. */
 private val LineStyle = TextStyle(lineHeight = 18.sp)
+
+/** An idea's text: the body style (the theme's bodyLarge) on the board's line. */
+private val IdeaText = AppType.body.merge(LineStyle)
+
+/** One line of an idea's text, in px, as Compose lays it out: the dash's slot (A15). */
+internal fun Density.ideaFirstLinePx(): Float = textLinePx(IdeaText)
 
 /** The tip's sharpened wood and its body (the boards' pencil). */
 private val Wood = Color(0xFFE8CBA2)
@@ -606,39 +615,46 @@ private fun IdeaLine(row: PenRow, graphite: Color, enabled: Boolean, onClick: ()
             .padding(vertical = 6.dp)
             .graphicsLayer { alpha = row.alpha },
     ) {
-        Icon(
-            painter = painterResource(R.drawable.armar_dash),
-            contentDescription = null,
-            tint = graphite,
-            modifier = Modifier
-                .size(width = BulletWidth, height = 10.dp)
-                .drawWithContent {
-                    val ms = row.writtenMs
-                    val shown = if (ms == null) 1f else row.rhythm.at(ms).let { if (it.word < 0) it.progress.toFloat() else 1f }
-                    if (shown > 0f) clipRect(right = size.width * shown) { this@drawWithContent.drawContent() }
-                },
-        )
-        // The rest of the row holds the text at its own width (the eraser's smudge follows it).
-        Box(Modifier.weight(1f)) {
-            Text(
-                text = row.text,
-                style = MaterialTheme.typography.bodyLarge.merge(LineStyle),
-                color = graphite,
-                onTextLayout = { row.layout = it },
-                modifier = Modifier
-                    .onGloballyPositioned { row.coordinates = it }
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        val ms = row.writtenMs
-                        val layout = row.layout
-                        if (ms == null || layout == null) {
-                            drawContent()
-                            return@drawWithContent
-                        }
-                        val edge = edgeOf(row, layout, ms) ?: return@drawWithContent
-                        revealUpTo(layout, edge) { this@drawWithContent.drawContent() }
-                    },
-            )
+        // The dash and the text, top-aligned: the dash centres in a slot one line tall, so on a
+        // reply of several lines it sits on the first, like a bullet; the «+» stays centred (A15).
+        Row(horizontalArrangement = Arrangement.spacedBy(BulletGap), modifier = Modifier.weight(1f)) {
+            val slot = with(LocalDensity.current) { ideaFirstLinePx().toDp() }
+            Box(Modifier.height(slot), contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(R.drawable.armar_dash),
+                    contentDescription = null,
+                    tint = graphite,
+                    modifier = Modifier
+                        .size(width = BulletWidth, height = 10.dp)
+                        .drawWithContent {
+                            val ms = row.writtenMs
+                            val shown = if (ms == null) 1f else row.rhythm.at(ms).let { if (it.word < 0) it.progress.toFloat() else 1f }
+                            if (shown > 0f) clipRect(right = size.width * shown) { this@drawWithContent.drawContent() }
+                        },
+                )
+            }
+            // The rest of the row holds the text at its own width (the eraser's smudge follows it).
+            Box(Modifier.weight(1f)) {
+                Text(
+                    text = row.text,
+                    style = IdeaText,
+                    color = graphite,
+                    onTextLayout = { row.layout = it },
+                    modifier = Modifier
+                        .onGloballyPositioned { row.coordinates = it }
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            val ms = row.writtenMs
+                            val layout = row.layout
+                            if (ms == null || layout == null) {
+                                drawContent()
+                                return@drawWithContent
+                            }
+                            val edge = edgeOf(row, layout, ms) ?: return@drawWithContent
+                            revealUpTo(layout, edge) { this@drawWithContent.drawContent() }
+                        },
+                )
+            }
         }
         // The «+»: drawing only, in graphite, once the pencil has finished the line.
         Canvas(Modifier.size(PlusSize)) {
