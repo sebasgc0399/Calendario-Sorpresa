@@ -297,7 +297,7 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 
 | Path                               | Fields                                                                                        | Who reads                                 |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `couples/{id}`                     | memberUids, createdBy, createdAt, memberEmails, birthdays, anniversaries, anniversaryNames, inviteCode; the ledger (below) | its members                |
+| `couples/{id}`                     | memberUids, createdBy, createdAt, memberEmails, birthdays, personalDays, anniversaries, anniversaryNames, inviteCode; the ledger (below) | its members |
 | `invites/{code}`                   | coupleId, inviterUid, inviterName, createdAt                                                  | anyone signed in, by its code (no list)   |
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette, scratch | both members                        |
 | `calendars/{id}/days/{dayId}`      | number, unlockAt; emptyAt, grace (server only)                                                | both members, always (the grid)           |
@@ -325,7 +325,12 @@ must read every day, while the surprise content stays locked.
   anyone else, so «Tu cuenta» shows «Tu pareja: <email>»: a forwarded link can
   reach the wrong person, and this is how the inviter sees who joined.
   `birthdays` maps each member's uid to their own birthday (`--11-03`,
-  `java.time.MonthDay`), which only they write; `anniversaries` holds 0 to 2
+  `java.time.MonthDay`), which only they write; `personalDays` maps each
+  member's uid to the general days they celebrate as their own, which only they
+  mark: `womens-day` (8 March), `mens-day-co` (19 March), `mens-day-mx`
+  (19 November), `engineers-day-co` (17 August), `engineers-day-mx` (1 July),
+  `mothers-day-co` (the second Sunday of May) and `mothers-day-mx` (10 May);
+  `anniversaries` holds 0 to 2
   of them, distinct and ascending, which either member writes, and
   `anniversaryNames` maps each of those dates to the name the couple gives it
   (1 to 30 characters, one line; a date with no entry reads «Aniversario»):

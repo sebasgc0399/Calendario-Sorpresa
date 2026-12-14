@@ -140,6 +140,62 @@ test('a member still stores and clears the dates alone', async () => {
   await allowed(updateDoc(ref, { anniversaries: [] }))
 })
 
+test('the dates with an empty name map are stored, also on a couple that never had names', async () => {
+  const ref = await coupleWith()
+  await allowed(updateDoc(ref, { anniversaries: [MET], anniversaryNames: {} }))
+})
+
+// Personal days (couples/{id}.personalDays { uid: [id] }): each member marks the
+// general days they celebrate as their own, and writes only their own entry.
+const PERSONAL = ['womens-day', 'mens-day-co', 'mens-day-mx', 'engineers-day-co', 'engineers-day-mx', 'mothers-day-co', 'mothers-day-mx']
+
+test('a member marks their own personal days, changes them and clears them', async () => {
+  const ref = await coupleWith()
+  await allowed(updateDoc(ref, { personalDays: { [member.uid]: ['womens-day', 'mothers-day-co'] } }))
+  await allowed(updateDoc(ref, { personalDays: { [member.uid]: ['engineers-day-mx'] } }))
+  await allowed(updateDoc(ref, { personalDays: { [member.uid]: [] } }))
+  await allowed(updateDoc(ref, { personalDays: {} }))
+})
+
+test('a member marks every personal day there is', async () => {
+  const ref = await coupleWith()
+  await allowed(updateDoc(ref, { personalDays: { [member.uid]: PERSONAL } }))
+})
+
+for (const [label, days] of [
+  ['a day that does not exist', ['fathers-day']],
+  ['the same day twice', ['womens-day', 'womens-day']],
+  ['a list that is not a list', 'womens-day'],
+]) {
+  test(`${label} is refused as a personal day`, async () => {
+    const ref = await coupleWith()
+    await denied(updateDoc(ref, { personalDays: { [member.uid]: days } }))
+  })
+}
+
+test("a member cannot mark another person's personal days", async () => {
+  const ref = await coupleWith()
+  await denied(updateDoc(ref, { personalDays: { [outsider.uid]: ['womens-day'] } }))
+})
+
+test('personal days that are not a map are refused', async () => {
+  const ref = await coupleWith()
+  await denied(updateDoc(ref, { personalDays: ['womens-day'] }))
+})
+
+test('someone outside the couple cannot mark personal days on it', async () => {
+  const ref = await coupleWith()
+  await denied(updateDoc(doc(outsider.db, ref.path), { personalDays: { [outsider.uid]: ['womens-day'] } }))
+})
+
+// The settings the personal days sit beside behave as before.
+test('a member still writes their own birthday and pay account, and not the other one', async () => {
+  const ref = await coupleWith()
+  await allowed(updateDoc(ref, { birthdays: { [member.uid]: '--11-03' } }))
+  await allowed(updateDoc(ref, { payAccounts: { [member.uid]: 'Nequi 300 000 0000' } }))
+  await denied(updateDoc(ref, { birthdays: { [outsider.uid]: '--11-03' } }))
+})
+
 for (const [label, anniversaries] of [
   ['three dates', ['--01-01', '--02-02', '--03-03']],
   ['the same date twice', [MET, MET]],
