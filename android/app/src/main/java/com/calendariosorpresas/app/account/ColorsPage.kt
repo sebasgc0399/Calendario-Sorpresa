@@ -38,11 +38,12 @@ internal fun ColorsPage(calendarTitle: String, paletteId: String?, choice: Palet
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val colors = MaterialTheme.colorScheme
         Surface(modifier = Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
+            val scroll = rememberScrollState()
             Column(Modifier.fillMaxSize()) {
                 Column(
                     Modifier
                         .weight(1f)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(scroll),
                 ) {
                     PageHeader(
                         title = COLORS_TITLE,
@@ -62,7 +63,8 @@ internal fun ColorsPage(calendarTitle: String, paletteId: String?, choice: Palet
                     )
                     Spacer(Modifier.height(Spacing.Section))
                 }
-                PinnedActions {
+                // On its band, with the rule while palettes sit under it (UX window 2, item 5).
+                PinnedActions(contentUnder = scroll.canScrollForward) {
                     choice.message?.let { EditorStatus(it, failed = true, placement = StatusPlacement.ABOVE_ACTIONS) }
                     PrimaryButton(text = "Listo", onClick = onBack)
                 }

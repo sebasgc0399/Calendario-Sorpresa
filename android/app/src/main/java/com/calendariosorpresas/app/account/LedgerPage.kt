@@ -132,11 +132,12 @@ internal fun LedgerPage(uid: String, ledger: Ledger, onBack: () -> Unit) {
     Dialog(onDismissRequest = leave, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val colors = MaterialTheme.colorScheme
         Surface(modifier = Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
+            val scroll = rememberScrollState()
             Column(Modifier.fillMaxSize()) {
                 Column(
                     Modifier
                         .weight(1f)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(scroll),
                 ) {
                     // While it saves the page can't be left, so the arrow shows as disabled, as it did before F6.
                     PageHeader(
@@ -157,8 +158,9 @@ internal fun LedgerPage(uid: String, ledger: Ledger, onBack: () -> Unit) {
                     )
                     Spacer(Modifier.height(Spacing.Section))
                 }
-                // Pinned at the bottom (F8): the failure directly above the block (F5), «Guardar» on top.
-                PinnedActions {
+                // Pinned at the bottom (F8): the failure directly above the block (F5), «Guardar» on top; on
+                // its band, with the rule while the page's fields sit under it (UX window 2, item 5).
+                PinnedActions(contentUnder = scroll.canScrollForward) {
                     problem?.let { EditorStatus(it, failed = true, placement = StatusPlacement.ABOVE_ACTIONS) }
                     ButtonStack {
                         PrimaryButton(text = "Guardar", onClick = ::save, busy = saving, busyText = "Guardando…")
