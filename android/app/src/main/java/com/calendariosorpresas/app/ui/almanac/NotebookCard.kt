@@ -14,12 +14,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Density
@@ -28,21 +34,26 @@ import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.calendariosorpresas.app.ui.theme.textLinePx
+import kotlin.math.roundToInt
 
 private val NotebookShape = RoundedCornerShape(2.dp)
 
+/** How far under a line's baseline a notebook's rule sits: the letters rest on it, the descenders cross it. */
+internal val RuleUnderBaseline = 2.dp
+
 /**
- * Where a notebook page's rules go, down from its top, on a page [height]
- * high: 11/24 into the first line of text, which starts under the page's 12
- * of padding, then one every [AlmanacType.notebookLine] line as it is laid out
- * ([textLinePx]): with a larger font the rules spread with the lines instead
- * of running through the letters, Android's nonlinear scaling included.
+ * Where a notebook's rules go: [RuleUnderBaseline] under each line's
+ * baseline, rounded to whole px. The first line's baseline is [firstBaseline],
+ * as its text lays it out; the next rules follow one [line] apart, under the
+ * text too, while above [end]. Both notebooks (the page and the ruled field)
+ * place their rules with it, so they can't drift apart. No baseline
+ * ([AlignmentLine.Unspecified]): no rules.
  */
-internal fun Density.notebookCardRules(height: Float): List<Float> {
+internal fun Density.notebookRulesUnder(firstBaseline: Int, line: Float, end: Float): List<Float> {
+    if (firstBaseline == AlignmentLine.Unspecified) return emptyList()
     val rules = mutableListOf<Float>()
-    val line = textLinePx(AlmanacType.notebookLine)
-    var y = 12.dp.toPx() + line * 11 / 24
-    while (y < height) {
+    var y = (firstBaseline + RuleUnderBaseline.toPx()).roundToInt().toFloat()
+    while (y < end) {
         rules += y
         y += line
     }
@@ -50,14 +61,26 @@ internal fun Density.notebookCardRules(height: Float): List<Float> {
 }
 
 /**
+ * Where a notebook page's rules go, down from its top, on a page [height]
+ * high: under its first line's [firstBaseline], then one every
+ * [AlmanacType.notebookLine] line as it is laid out ([textLinePx]). With a
+ * larger font, Android's nonlinear scaling included, the rules move with the
+ * lines and stay under the letters.
+ */
+internal fun Density.notebookCardRules(height: Float, firstBaseline: Int): List<Float> =
+    notebookRulesUnder(firstBaseline, textLinePx(AlmanacType.notebookLine), end = height)
+
+/**
  * A notebook page (board "Main", «Las X»): a rule under each of its 24-high
- * lines ([notebookCardRules]), so [content] set in them sits on the rules at
- * any font size, and a margin line on the left. Its tones follow the palette
- * on screen.
+ * lines ([notebookCardRules]), placed from the first line's baseline as
+ * [content] lays it out, so its text sits on the rules at any font size, and a
+ * margin line on the left. Its tones follow the palette on screen.
  */
 @Composable
 fun NotebookCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val tones = LocalPalette.current.almanac
+    // Read in the draw phase only: a new baseline redraws the rules, it doesn't recompose.
+    var firstBaseline by remember { mutableIntStateOf(AlignmentLine.Unspecified) }
     Column(
         content = content,
         modifier = modifier
@@ -69,10 +92,16 @@ fun NotebookCard(modifier: Modifier = Modifier, content: @Composable ColumnScope
             .background(tones.notebook, NotebookShape)
             .drawBehind {
                 val rule = 1.dp.toPx()
-                for (y in notebookCardRules(size.height)) {
+                for (y in notebookCardRules(size.height, firstBaseline)) {
                     drawRect(tones.notebookRule, Offset(0f, y), size.copy(height = rule))
                 }
                 drawRect(tones.notebookMargin, Offset(16.dp.toPx(), 0f), size.copy(width = rule))
+            }
+            .layout { measurable, constraints ->
+                // The content's first baseline, in the page's coordinates (its padding included).
+                val page = measurable.measure(constraints)
+                firstBaseline = page[FirstBaseline]
+                layout(page.width, page.height) { page.place(0, 0) }
             }
             .padding(start = 26.dp, top = 12.dp, end = 14.dp, bottom = 12.dp),
     )
