@@ -404,7 +404,11 @@ must read every day, while the surprise content stays locked.
   (front B's words for that day) with the X it cost. The rules apply as everywhere: a debtor's days never opened stay
   closed.
 
-- `occasion`: `christmas`, `valentines`, `anniversary` or `birthday`
+- `occasion`: `christmas`, `valentines`, `friendship` (Colombia's Día del Amor y
+  la Amistad, the third Saturday of September), `anniversary`, `birthday`, or
+  the id of the partner's personal day that picked the month (`womens-day`,
+  `mens-day-co`, `mens-day-mx`, `engineers-day-co`, `engineers-day-mx`,
+  `mothers-day-co`, `mothers-day-mx`)
   (`calendar/Occasions.kt`). A calendar covers the whole month of its
   `targetDate`, and the app counts down to that date. Christmas counts down to
   the 24th (`CHRISTMAS_DATE`).

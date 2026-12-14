@@ -123,6 +123,8 @@ function dayFacts(calendar, day, hints, dates) {
     hints: hints.text,
     register: hints.register,
     dates,
+    builderUid: calendar.get('builderUid') ?? null,
+    recipientUid: calendar.get('recipientUid') ?? null,
   }
 }
 

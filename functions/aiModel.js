@@ -65,7 +65,6 @@ The builder writes every line to the recipient, in the builder's register. Use t
 
 const REPLY_GUIDE = `Here you suggest replies in the day's conversation. You get only the message being answered, which the partner wrote. Its names were replaced: ${PARTNER} is the partner who wrote it and ${REPLIER} the person replying; write ${PARTNER} where a reply names the partner, and the real names go back in later. Emails, links and long numbers were removed. Each reply answers that message, in the replier's register, warm and short.`
 
-const OCCASIONS = { christmas: 'Navidad', valentines: 'San Valentín', anniversary: 'aniversario', birthday: 'cumpleaños' }
 // Christmas and Valentine's Day, as in the app's Occasions.kt (CHRISTMAS_DATE, VALENTINES_DATE).
 const CHRISTMAS_DAY = '12-24'
 const VALENTINES_DAY = '02-14'
@@ -74,8 +73,46 @@ const MONTH_DAY = /^--((0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]))$/
 const MAX_NAME = 30
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** A couple that entered no dates: only Christmas and Valentine's Day are special. */
-export const NO_DATES = Object.freeze({ birthdays: [], anniversaries: [] })
+/** "05-09": the [nth] [weekday] (0 Sunday to 6 Saturday) of [month] (1-12) in [year]. */
+function nthWeekday(year, month, weekday, nth) {
+  const first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay()
+  const day = 1 + ((weekday - first + 7) % 7) + 7 * (nth - 1)
+  return `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+/** Colombia's Día del Amor y la Amistad: the third Saturday of September. */
+const friendshipDay = (year) => nthWeekday(year, 9, 6, 3)
+
+// The personal days a member may mark as their own (firestore.rules,
+// setsOwnPersonalDays): each one's name and its date in a given year. Where
+// Colombia and Mexico differ, each country's date is its own day.
+const PERSONAL_DAYS = {
+  'womens-day': { name: 'Día de la Mujer', on: () => '03-08' },
+  'mens-day-co': { name: 'Día del Hombre', on: () => '03-19' },
+  'mens-day-mx': { name: 'Día del Hombre', on: () => '11-19' },
+  'engineers-day-co': { name: 'Día del Ingeniero', on: () => '08-17' },
+  'engineers-day-mx': { name: 'Día del Ingeniero', on: () => '07-01' },
+  'mothers-day-co': { name: 'Día de la Madre', on: (year) => nthWeekday(year, 5, 0, 2) },
+  'mothers-day-mx': { name: 'Día de la Madre', on: () => '05-10' },
+}
+
+// How a prompt names a calendar by the `occasion` stored on it.
+const OCCASIONS = {
+  christmas: 'Navidad',
+  valentines: 'San Valentín',
+  friendship: 'Amor y Amistad',
+  anniversary: 'aniversario',
+  birthday: 'cumpleaños',
+  ...Object.fromEntries(Object.entries(PERSONAL_DAYS).map(([id, { name }]) => [id, name])),
+}
+
+/** A couple that entered no dates: only Christmas, Valentine's Day and Amor y Amistad are special. */
+export const NO_DATES = Object.freeze({ birthdays: [], personalDays: [], anniversaries: [] })
+
+/** The object [value] is, when it is a plain map; null otherwise. */
+function mapOf(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null
+}
 
 /** "07-09" from the "--07-09" java.time.MonthDay stores, or null. */
 function monthDayOf(value) {
@@ -95,16 +132,21 @@ function dayName(value) {
 }
 
 /**
- * The couple's dates (couples/{id}: birthdays, anniversaries and their names)
- * as the prompts read them: "MM-DD" days, each anniversary with its name or
- * null. Whatever is malformed is left out.
+ * The couple's dates (couples/{id}: birthdays, personal days, anniversaries
+ * and their names) as the prompts read them: "MM-DD" days and personal-day ids,
+ * each with the uid it belongs to, and each anniversary with its name or null.
+ * Whatever is malformed is left out.
  */
 export function coupleDates(couple) {
-  const birthdays = couple?.birthdays !== null && typeof couple?.birthdays === 'object' ? Object.values(couple.birthdays) : []
+  const birthdays = Object.entries(mapOf(couple?.birthdays) ?? {})
+  const personalDays = Object.entries(mapOf(couple?.personalDays) ?? {})
   const anniversaries = Array.isArray(couple?.anniversaries) ? couple.anniversaries : []
-  const names = couple?.anniversaryNames !== null && typeof couple?.anniversaryNames === 'object' && !Array.isArray(couple?.anniversaryNames) ? couple.anniversaryNames : {}
+  const names = mapOf(couple?.anniversaryNames) ?? {}
   return {
-    birthdays: birthdays.map(monthDayOf).filter((day) => day !== null),
+    birthdays: birthdays.map(([uid, value]) => ({ day: monthDayOf(value), uid })).filter(({ day }) => day !== null),
+    personalDays: personalDays.flatMap(([uid, ids]) =>
+      (Array.isArray(ids) ? [...new Set(ids)] : []).filter((id) => Object.hasOwn(PERSONAL_DAYS, id)).map((id) => ({ id, uid })),
+    ),
     anniversaries: anniversaries
       .map((value) => ({ day: monthDayOf(value), name: dayName(names[value]) }))
       .filter(({ day }) => day !== null),
@@ -122,18 +164,27 @@ function onYear(monthDay, year) {
   return monthDay === '02-29' && !leap ? '02-28' : monthDay
 }
 
+/** Whose a member's day is, as the prompt says it: the builder's, the recipient's, or nothing when unknown. */
+function whose(uid, { builderUid, recipientUid }) {
+  return uid === recipientUid ? " (the recipient's)" : uid === builderUid ? " (the builder's)" : ''
+}
+
 /**
  * What special day [date] ("2026-12-04") is for the couple of [dates], or null:
- * a birthday, Christmas, Valentine's Day or an anniversary, named in that order
- * when one day is several, as the app's specialDayOn does.
+ * a birthday, Christmas, Valentine's Day, Amor y Amistad, an anniversary or a
+ * personal day, named in that order when one day is several, as the app's
+ * specialDayOn does. A member's day says whose it is ([roles]: the calendar's
+ * builderUid and recipientUid).
  */
-function specialDayOn(date, dates) {
+function specialDayOn(date, dates, roles) {
   const year = Number(date.slice(0, 4))
   const days = [
-    ...dates.birthdays.map((day) => [day, 'cumpleaños']),
+    ...dates.birthdays.map(({ day, uid }) => [day, `cumpleaños${whose(uid, roles)}`]),
     [CHRISTMAS_DAY, 'Navidad'],
     [VALENTINES_DAY, 'San Valentín'],
+    [friendshipDay(year), 'Amor y Amistad'],
     ...dates.anniversaries.map(({ day, name }) => [day, anniversaryLabel(name)]),
+    ...dates.personalDays.map(({ id, uid }) => [PERSONAL_DAYS[id].on(year), `${PERSONAL_DAYS[id].name}${whose(uid, roles)}`]),
   ]
   return days.find(([day]) => onYear(day, year) === date.slice(5))?.[1] ?? null
 }
@@ -161,14 +212,16 @@ function longDate(millis, timeZone) {
  * ([targetDate]), its own date ([unlockAt], local midnight in [timeZone]), how
  * many days are left, and whether it is one of the special days of the couple
  * ([dates], from coupleDates). A date the couple named is called by its name,
- * quoted. Times are milliseconds.
+ * quoted; a member's birthday or personal day says whether it is the
+ * [builderUid]'s or the [recipientUid]'s, which never reach the prompt
+ * themselves. Times are milliseconds.
  */
-export function describeDay({ occasion, targetDate, unlockAt, timeZone = DEFAULT_TIME_ZONE, dates = NO_DATES }) {
+export function describeDay({ occasion, targetDate, unlockAt, timeZone = DEFAULT_TIME_ZONE, dates = NO_DATES, builderUid = null, recipientUid = null }) {
   const date = localDate(unlockAt, timeZone)
   const targetDay = localDate(targetDate, timeZone)
   const left = Math.round((Date.parse(`${targetDay}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / DAY_MS)
   const countdown = left > 1 ? `${left} days before the big day` : left === 1 ? 'the day before the big day' : left === 0 ? 'the big day itself' : 'after the big day'
-  const special = specialDayOn(date, dates)
+  const special = specialDayOn(date, dates, { builderUid, recipientUid })
   return [
     `Calendar: ${calendarLabel(occasion, targetDay, dates)} (the big day is ${longDate(targetDate, timeZone)}).`,
     `Day of this surprise: ${longDate(unlockAt, timeZone)}, ${countdown}.`,

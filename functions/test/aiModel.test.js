@@ -121,9 +121,59 @@ test("the couple's dates leave out what is malformed, and a name typed as the de
     anniversaries: ['7-9', '--12-04', '--13-01'],
     anniversaryNames: { '--12-04': '  aniversario ', '--01-01': 'Sin fecha' },
   })
-  assert.deepEqual(dates, { birthdays: [], anniversaries: [{ day: '12-04', name: null }] })
+  assert.deepEqual(dates, { birthdays: [], personalDays: [], anniversaries: [{ day: '12-04', name: null }] })
   assert.deepEqual(coupleDates(undefined), NO_DATES)
-  assert.deepEqual(coupleDates({ anniversaries: '--12-04', anniversaryNames: ['x'] }), NO_DATES)
+  assert.deepEqual(coupleDates({ anniversaries: '--12-04', anniversaryNames: ['x'], personalDays: ['womens-day'] }), NO_DATES)
+  assert.deepEqual(coupleDates({ personalDays: { a: ['womens-day', 'fathers-day', 'womens-day'], b: 'mens-day-co' } }).personalDays, [
+    { id: 'womens-day', uid: 'a' },
+  ])
+})
+
+test("Colombia's Amor y Amistad, the third Saturday of September, is special for every couple", () => {
+  assert.match(describeDay({ ...DAY, dates: NO_DATES, unlockAt: bogota(2027, 9, 18) }), /Special day: Amor y Amistad\./)
+  assert.match(describeDay({ ...DAY, dates: NO_DATES, unlockAt: bogota(2026, 9, 19) }), /Special day: Amor y Amistad\./)
+  assert.match(describeDay({ ...DAY, dates: NO_DATES, unlockAt: bogota(2027, 9, 19) }), /Special day: none\./)
+  const september = { ...DAY, occasion: 'friendship', targetDate: bogota(2027, 9, 18), unlockAt: bogota(2027, 9, 1) }
+  assert.match(describeDay(september), /Calendar: Amor y Amistad \(the big day is sábado, 18 de septiembre de 2027\)/)
+})
+
+test('a personal day is special for the couple, by whose it is; birthdays say whose too', () => {
+  const dates = coupleDates({
+    birthdays: { builder: '--11-03', recipient: '--04-07' },
+    personalDays: { recipient: ['womens-day', 'mothers-day-co'], builder: ['engineers-day-mx', 'mens-day-mx'] },
+  })
+  const roles = { ...DAY, dates, builderUid: 'builder', recipientUid: 'recipient' }
+  assert.match(describeDay({ ...roles, unlockAt: bogota(2027, 3, 8) }), /Special day: Día de la Mujer \(the recipient's\)\./)
+  assert.match(describeDay({ ...roles, unlockAt: bogota(2027, 5, 9) }), /Special day: Día de la Madre \(the recipient's\)\./)
+  assert.match(describeDay({ ...roles, unlockAt: bogota(2026, 5, 10) }), /Special day: Día de la Madre \(the recipient's\)\./)
+  assert.match(describeDay({ ...roles, unlockAt: bogota(2027, 7, 1) }), /Special day: Día del Ingeniero \(the builder's\)\./)
+  assert.match(describeDay({ ...roles, unlockAt: bogota(2027, 11, 19) }), /Special day: Día del Hombre \(the builder's\)\./)
+  assert.match(describeDay({ ...roles, unlockAt: bogota(2027, 11, 3) }), /Special day: cumpleaños \(the builder's\)\./)
+  assert.match(describeDay({ ...roles, unlockAt: bogota(2027, 4, 7) }), /Special day: cumpleaños \(the recipient's\)\./)
+  assert.match(describeDay({ ...roles, unlockAt: bogota(2027, 3, 19) }), /Special day: none\./)
+})
+
+test('each personal day falls on its own date, the Colombian and the Mexican ones apart', () => {
+  const on = (id, year, month, day) => {
+    const dates = coupleDates({ personalDays: { r: [id] } })
+    return describeDay({ ...DAY, dates, recipientUid: 'r', unlockAt: bogota(year, month, day) })
+  }
+  assert.match(on('mens-day-co', 2027, 3, 19), /Special day: Día del Hombre/)
+  assert.match(on('mens-day-mx', 2027, 11, 19), /Special day: Día del Hombre/)
+  assert.match(on('engineers-day-co', 2027, 8, 17), /Special day: Día del Ingeniero/)
+  assert.match(on('engineers-day-mx', 2027, 7, 1), /Special day: Día del Ingeniero/)
+  assert.match(on('mothers-day-mx', 2027, 5, 10), /Special day: Día de la Madre/)
+  assert.match(on('mothers-day-co', 2027, 5, 10), /Special day: none/)
+  assert.match(on('mothers-day-co', 2028, 5, 14), /Special day: Día de la Madre/)
+})
+
+test('a personal-day calendar is named by its day, and one day that is several is named in order', () => {
+  const april = { ...DAY, occasion: 'mothers-day-co', targetDate: bogota(2027, 5, 9), unlockAt: bogota(2027, 5, 1) }
+  assert.match(describeDay(april), /Calendar: Día de la Madre \(the big day is domingo, 9 de mayo de 2027\)/)
+  const dates = coupleDates({ birthdays: { r: '--03-08' }, personalDays: { r: ['womens-day'] }, anniversaries: ['--09-18'] })
+  const roles = { ...DAY, dates, recipientUid: 'r' }
+  assert.match(describeDay({ ...roles, unlockAt: bogota(2027, 3, 8) }), /Special day: cumpleaños \(the recipient's\)\./)
+  assert.match(describeDay({ ...roles, unlockAt: bogota(2027, 9, 18) }), /Special day: Amor y Amistad\./)
 })
 
 test("renaming a date changes its days' basis, so their ideas are prepared again", () => {

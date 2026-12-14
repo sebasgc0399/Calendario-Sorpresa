@@ -77,10 +77,21 @@ function fakeDb(docs) {
 const calendarOn = (data) => ({ get: (key) => data[key] })
 
 test("the prompts read the dates of the calendar's couple at call time, names included", async () => {
-  const db = fakeDb({ 'couples/c1': { birthdays: { a: '--05-20' }, anniversaries: ['--03-15'], anniversaryNames: { '--03-15': 'Nuestra boda' } } })
+  const db = fakeDb({
+    'couples/c1': {
+      birthdays: { a: '--05-20' },
+      personalDays: { a: ['womens-day'] },
+      anniversaries: ['--03-15'],
+      anniversaryNames: { '--03-15': 'Nuestra boda' },
+    },
+  })
   const dates = await datesOf(db, calendarOn({ coupleId: 'c1' }))
   assert.deepEqual(db.reads, ['couples/c1'])
-  assert.deepEqual(dates, { birthdays: ['05-20'], anniversaries: [{ day: '03-15', name: 'Nuestra boda' }] })
+  assert.deepEqual(dates, {
+    birthdays: [{ day: '05-20', uid: 'a' }],
+    personalDays: [{ id: 'womens-day', uid: 'a' }],
+    anniversaries: [{ day: '03-15', name: 'Nuestra boda' }],
+  })
 })
 
 test('a calendar with no couple, or whose couple is gone, has only the fixed special days', async () => {
