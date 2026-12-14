@@ -14,6 +14,9 @@ import com.calendariosorpresas.app.ui.picker.initialView
 import com.calendariosorpresas.app.ui.picker.parsePickerDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.MonthDay
@@ -48,7 +51,7 @@ class AccountDatesTest {
     // ── The rows ──
 
     @Test
-    fun `the rows are the own birthday, each anniversary by month and day, then «Agregar aniversario»`() {
+    fun `the rows are the own birthday, each anniversary by month and day, then «Agregar fecha especial»`() {
         val one = ledger(CoupleDates(birthdays = both, anniversaries = listOf(december4)))
         assertEquals(
             listOf(DateRow.Birthday(april7), DateRow.Anniversary(december4), DateRow.AddAnniversary),
@@ -59,7 +62,7 @@ class AccountDatesTest {
     }
 
     @Test
-    fun `the anniversaries show sorted by month and day, and «Agregar aniversario» only while fewer than two`() {
+    fun `the anniversaries show sorted by month and day, and «Agregar fecha especial» only while fewer than two`() {
         // Stored out of order: the rows still read July before December.
         val two = ledger(CoupleDates(birthdays = both, anniversaries = listOf(december4, july9)))
         assertEquals(
@@ -88,7 +91,32 @@ class AccountDatesTest {
         assertEquals("Tu cumpleaños", dateRowTitle(DateRow.Birthday(april7)))
         assertEquals("Tu cumpleaños", dateRowTitle(DateRow.Birthday(null)))
         assertEquals("Aniversario", dateRowTitle(DateRow.Anniversary(december4)))
-        assertEquals("Agregar aniversario", dateRowTitle(DateRow.AddAnniversary))
+        // Answer 103, which replaces 85.
+        assertEquals("Agregar fecha especial", dateRowTitle(DateRow.AddAnniversary))
+    }
+
+    @Test
+    fun `a date's row is titled by its name, «Aniversario» with none, over its date`() {
+        val dates = CoupleDates(
+            birthdays = both,
+            anniversaries = listOf(december4, july9),
+            anniversaryNames = mapOf(july9 to "El día que nos conocimos"),
+        )
+        val rows = dateRows(ledger(dates), uid = "partner")
+        assertEquals(
+            listOf(
+                DateRow.Birthday(april7),
+                DateRow.Anniversary(july9, "El día que nos conocimos"),
+                DateRow.Anniversary(december4, "Aniversario"),
+            ),
+            rows,
+        )
+        assertEquals("El día que nos conocimos", dateRowTitle(rows[1]))
+        assertEquals("9 de julio", dateRowSummary(rows[1]))
+        assertEquals("Aniversario", dateRowTitle(rows[2]))
+        assertEquals("4 de diciembre", dateRowSummary(rows[2]))
+        // The row opens its date's page, whatever its name.
+        assertEquals(AccountPage.Anniversary(july9), pageOf(rows[1]))
     }
 
     @Test
@@ -98,7 +126,7 @@ class AccountDatesTest {
         // 29 February can be chosen (83 A), and reads as itself.
         assertEquals("29 de febrero", dateRowSummary(DateRow.Birthday(MonthDay.of(2, 29))))
         assertEquals("29 de febrero", dateRowSummary(DateRow.Anniversary(MonthDay.of(2, 29))))
-        // Nothing saved, and «Agregar aniversario»: no secondary text.
+        // Nothing saved, and «Agregar fecha especial»: no secondary text.
         assertNull(dateRowSummary(DateRow.Birthday(null)))
         assertNull(dateRowSummary(DateRow.AddAnniversary))
     }
@@ -133,7 +161,7 @@ class AccountDatesTest {
         assertEquals(AccountPage.Birthday, pageOf(DateRow.Birthday(april7)))
         assertEquals(AccountPage.Birthday, pageOf(DateRow.Birthday(null)))
         assertEquals(AccountPage.Anniversary(december4), pageOf(DateRow.Anniversary(december4)))
-        // «Agregar aniversario» is the anniversary page with no date yet.
+        // «Agregar fecha especial» is the anniversary page with no date yet.
         assertEquals(AccountPage.Anniversary(null), pageOf(DateRow.AddAnniversary))
     }
 
@@ -160,7 +188,7 @@ class AccountDatesTest {
     }
 
     @Test
-    fun `«Agregar aniversario» is the «Aniversario» page on the month grid, with no value`() {
+    fun `«Agregar fecha especial» is the «Aniversario» page on the month grid, with no value`() {
         val page = datePicker(AccountPage.Anniversary(null), null)!!
         assertEquals("Aniversario", page.question)
         assertEquals(PickerMode.ANNIVERSARY, page.mode)
@@ -276,7 +304,7 @@ class AccountDatesTest {
         assertEquals(AnniversaryEdit.Write(emptyList()), anniversaryEdit(listOf(december4), replacing = december4, chosen = null))
         // Already gone (the partner removed it): nothing to write.
         assertEquals(AnniversaryEdit.Unchanged, anniversaryEdit(listOf(december4), replacing = july9, chosen = null))
-        // «Agregar aniversario» left before a choice: nothing to remove.
+        // «Agregar fecha especial» left before a choice: nothing to remove.
         assertEquals(AnniversaryEdit.Unchanged, anniversaryEdit(listOf(december4), replacing = null, chosen = null))
     }
 
@@ -387,10 +415,69 @@ class AccountDatesTest {
         assertEquals(AnniversaryEdit.Unchanged, anniversaryRename(listOf(july9), named, december4, "Boda civil"))
     }
 
+    // ── The date's page title (answer 105) ──
+
+    @Test
+    fun `the date's page is titled by the name of the date it shows`() {
+        val dates = CoupleDates(anniversaries = listOf(july9, december4), anniversaryNames = mapOf(july9 to "Nos conocimos"))
+        assertEquals("Nos conocimos", anniversaryTitle(dates, shown = july9, carried = "Boda"))
+        assertEquals("Aniversario", anniversaryTitle(dates, shown = december4, carried = "Boda"))
+        // Before the add's first choice, or while a date just chosen is not back from the couple yet,
+        // the page keeps the name it carries.
+        assertEquals("Boda", anniversaryTitle(dates, shown = null, carried = "Boda"))
+        assertEquals("Boda", anniversaryTitle(dates, shown = january15, carried = "Boda"))
+    }
+
+    // ── The saves (DateSaves) ──
+
+    /** One call of the couple's settings write. */
+    private data class Saved(val coupleId: String, val birthday: MonthDay?, val anniversaries: Anniversaries?)
+
+    private fun saves(log: MutableList<Saved>) =
+        DateSaves(CoroutineScope(Dispatchers.Unconfined), "dev") { id, birthday, anniversaries -> log += Saved(id, birthday, anniversaries) }
+
+    @Test
+    fun `choosing the day of a new date writes it with its typed name, in one write`() {
+        val log = mutableListOf<Saved>()
+        val couple = ledger(CoupleDates(anniversaries = listOf(december4), anniversaryNames = mapOf(december4 to "Boda")))
+        val shown = saves(log).setAnniversary(couple, replacing = null, chosen = july9, newName = " El día que nos conocimos ", revert = {})
+        assertEquals(july9, shown)
+        assertEquals(
+            listOf(Saved("couple", null, Anniversaries(listOf(july9, december4), mapOf(july9 to "El día que nos conocimos", december4 to "Boda")))),
+            log,
+        )
+    }
+
+    @Test
+    fun `a new date left unnamed is written with no name entry`() {
+        val log = mutableListOf<Saved>()
+        saves(log).setAnniversary(ledger(CoupleDates()), replacing = null, chosen = july9, newName = "", revert = {})
+        assertEquals(listOf(Saved("couple", null, Anniversaries(listOf(july9), emptyMap()))), log)
+    }
+
+    @Test
+    fun `a rename writes the whole list with the new name, and reports it saved`() {
+        val log = mutableListOf<Saved>()
+        val couple = ledger(CoupleDates(anniversaries = listOf(july9, december4), anniversaryNames = named))
+        assertTrue(runBlocking { saves(log).rename(couple, december4, "Nuestra boda") })
+        assertEquals(
+            listOf(Saved("couple", null, Anniversaries(listOf(july9, december4), mapOf(july9 to "Nos conocimos", december4 to "Nuestra boda")))),
+            log,
+        )
+    }
+
+    @Test
+    fun `a rename's save that reads the same calls no write`() {
+        val log = mutableListOf<Saved>()
+        val couple = ledger(CoupleDates(anniversaries = listOf(july9, december4), anniversaryNames = named))
+        assertTrue(runBlocking { saves(log).rename(couple, december4, "Boda") })
+        assertEquals(emptyList<Saved>(), log)
+    }
+
     // ── The icon (T40) ──
 
     @Test
-    fun `the date rows' icon is the month sheet, «Agregar aniversario»'s with a «+»`() {
+    fun `the date rows' icon is the month sheet, «Agregar fecha especial»'s with a «+»`() {
         assertEquals(DateIcon.SHEET, dateRowIcon(DateRow.Birthday(april7)))
         assertEquals(DateIcon.SHEET, dateRowIcon(DateRow.Birthday(null)))
         assertEquals(DateIcon.SHEET, dateRowIcon(DateRow.Anniversary(december4)))
