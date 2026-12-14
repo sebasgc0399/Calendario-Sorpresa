@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Sorpresas</string>
+    <!-- The OAuth client Google sign-in asks Google for: google-services.json's
+         own, which the google-services plugin generates as default_web_client_id.
+         An alias, so the emulator mode (src/debug/emulators) can replace it. -->
+    <string name="google_sign_in_client_id" translatable="false">@string/default_web_client_id</string>
 </resources>
