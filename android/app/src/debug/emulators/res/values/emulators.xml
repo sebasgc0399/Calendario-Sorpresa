@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Emulator mode only: replaces main's alias of default_web_client_id with
+         an id that names no OAuth client, so Google sign-in never asks Google
+         for the real project's. The test account form signs in instead. -->
+    <string name="google_sign_in_client_id" translatable="false">000000000000-emulators.apps.googleusercontent.com</string>
+</resources>

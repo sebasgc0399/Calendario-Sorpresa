@@ -105,7 +105,9 @@ local Firebase emulators instead of the cloud project, which holds the couple's
 real data. In this mode the app is the project `demo-calendario-sorpresas`,
 which exists nowhere, and sends Auth, Firestore, Storage and Functions to the
 host computer (`10.0.2.2` from the Android emulator). No Functions emulator
-runs, so the AI ideas fail, and FCM fails to register.
+runs, so the AI ideas fail. FCM fails to register, and Google sign-in fails:
+it asks Google for an OAuth client that does not exist, in place of the cloud
+project's.
 
 ```sh
 npm run emulators       # Auth 9099, Firestore 8080, Storage 9199; Java 21+ on the PATH; Ctrl+C stops them
@@ -114,9 +116,8 @@ cd android
 ./gradlew :app:installDebug -PfirebaseEmulators=true   # with only the Android emulator connected
 ```
 
-Sign in with the test account form, not with Google: Google sign-in would still
-ask Google for a token for the cloud project's OAuth client. The accounts are
-`builder@example.com` and `recipient@example.com`, password `demo-password`. The seed makes them in the
+Sign in with the test account form: `builder@example.com` or
+`recipient@example.com`, password `demo-password`. The seed makes them in the
 emulators only and pairs them in `couples/test-couple` as the app does, with
 the birthdays `--11-03` and `--04-07` and the anniversaries `--07-09` and
 `--12-04`, the second named «Nuestra primera cita». It refuses any project that
