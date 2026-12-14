@@ -75,7 +75,7 @@ class PickerSceneTest {
         val number = result.number!!
         assertEquals(april7, number.date)
         assertRect(g.resultNumber, number.number)
-        assertRect(g.resultRing, number.ring)
+        assertRect(g.resultRing(april7.dayOfMonth), number.ring)
         assertEquals(1f, number.primary, 0f)
     }
 

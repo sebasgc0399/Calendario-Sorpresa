@@ -46,14 +46,24 @@ internal sealed interface DateRow {
 
     /** «Agregar fecha especial». */
     data object AddAnniversary : DateRow
+
+    /**
+     * Answer 112: in place of «Agregar fecha especial» once the couple has
+     * [MAX_ANNIVERSARIES] dates, a muted line, not a button ([ANNIVERSARY_CAP_NOTE]).
+     */
+    data object AnniversaryCap : DateRow
 }
+
+/** Answer 112: the line that replaces «Agregar fecha especial» once the couple has two dates. */
+internal val ANNIVERSARY_CAP_NOTE = "Pueden tener hasta $MAX_ANNIVERSARIES fechas especiales."
 
 /**
  * The date rows for [uid] (A19): their own birthday, the personal days they
  * celebrate (answer 110; the partner's are not listed), each of the couple's
  * dates with its name, sorted by month and day, then «Agregar fecha especial»
- * while there are fewer than [MAX_ANNIVERSARIES]. None without a couple of two
- * ([ledger] null): there is nowhere to store the dates.
+ * while there are fewer than [MAX_ANNIVERSARIES], or else the line that says
+ * so (answer 112). None without a couple of two ([ledger] null): there is
+ * nowhere to store the dates.
  */
 internal fun dateRows(ledger: Ledger?, uid: String): List<DateRow> {
     val dates = ledger?.dates ?: return emptyList()
@@ -62,7 +72,7 @@ internal fun dateRows(ledger: Ledger?, uid: String): List<DateRow> {
         add(DateRow.Birthday(dates.birthdays[uid]))
         add(DateRow.CelebratedDays(dates.personalDays[uid].orEmpty()))
         anniversaries.forEach { add(DateRow.Anniversary(it, dates.anniversaryName(it))) }
-        if (anniversaries.size < MAX_ANNIVERSARIES) add(DateRow.AddAnniversary)
+        add(if (anniversaries.size < MAX_ANNIVERSARIES) DateRow.AddAnniversary else DateRow.AnniversaryCap)
     }
 }
 
@@ -72,6 +82,7 @@ internal fun dateRowTitle(row: DateRow): String = when (row) {
     is DateRow.CelebratedDays -> CELEBRATED_DAYS_ENTRY
     is DateRow.Anniversary -> row.name
     DateRow.AddAnniversary -> ADD_ANNIVERSARY_ENTRY
+    DateRow.AnniversaryCap -> ANNIVERSARY_CAP_NOTE
 }
 
 /**
@@ -83,7 +94,7 @@ internal fun dateRowSummary(row: DateRow): String? = when (row) {
     is DateRow.Birthday -> row.date?.let(::birthdayLabel)
     is DateRow.CelebratedDays -> celebratedDaysSummary(row.days)
     is DateRow.Anniversary -> birthdayLabel(row.date)
-    DateRow.AddAnniversary -> null
+    DateRow.AddAnniversary, DateRow.AnniversaryCap -> null
 }
 
 /** One row of the home list: a date row, or one of the entries that follow them. */
@@ -113,12 +124,20 @@ internal sealed interface AccountPage {
     data class Anniversary(val opened: MonthDay?) : AccountPage
 }
 
-/** The page [row] opens: its own, in place, like the other entries' pages. */
-internal fun pageOf(row: DateRow): AccountPage = when (row) {
+/**
+ * Whether [page] takes the sheet's height and scrolls itself, rather than
+ * scrolling in the sheet: the date pages, whose hero ends with its action
+ * block where the thumb is (UX 1.1.0, item a).
+ */
+internal fun fillsSheet(page: AccountPage): Boolean = page == AccountPage.Birthday || page is AccountPage.Anniversary
+
+/** The page [row] opens: its own, in place, like the other entries' pages; none for the cap's line (answer 112). */
+internal fun pageOf(row: DateRow): AccountPage? = when (row) {
     is DateRow.Birthday -> AccountPage.Birthday
     is DateRow.CelebratedDays -> AccountPage.CelebratedDays
     is DateRow.Anniversary -> AccountPage.Anniversary(row.date)
     DateRow.AddAnniversary -> AccountPage.Anniversary(null)
+    DateRow.AnniversaryCap -> null
 }
 
 private const val HOME_KEY = "home"
@@ -287,8 +306,9 @@ internal object DateIconGeometry {
 internal fun dateIconLines(icon: DateIcon): List<IconLine> =
     listOf(DateIconGeometry.bandEdge) + DateIconGeometry.rings + if (icon == DateIcon.SHEET_PLUS) DateIconGeometry.plus else emptyList()
 
-/** [row]'s icon. */
-internal fun dateRowIcon(row: DateRow): DateIcon = when (row) {
+/** [row]'s icon; the cap's line has none (answer 112). */
+internal fun dateRowIcon(row: DateRow): DateIcon? = when (row) {
     DateRow.AddAnniversary -> DateIcon.SHEET_PLUS
     is DateRow.Birthday, is DateRow.CelebratedDays, is DateRow.Anniversary -> DateIcon.SHEET
+    DateRow.AnniversaryCap -> null
 }

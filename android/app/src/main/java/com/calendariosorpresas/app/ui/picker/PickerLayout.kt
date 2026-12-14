@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.TextStyle
 import com.calendariosorpresas.app.ui.AppButtonSize
 import com.calendariosorpresas.app.ui.OutlinedLook
+import com.calendariosorpresas.app.ui.almanac.todayCircleWidth
 import com.calendariosorpresas.app.ui.destructiveLook
 import com.calendariosorpresas.app.ui.secondaryLook
 
@@ -136,6 +137,13 @@ internal object PickerSize {
     const val HERO_RING_HEIGHT = 108f
 
     /**
+     * The least the hero shrinks to, only when it truly does not fit between
+     * the page's title and the action block (UX 1.1.0, item a); below that
+     * the region outgrows the screen's room and the page scrolls.
+     */
+    const val HERO_MIN_SCALE = 0.6f
+
+    /**
      * On every result sheet, the hero and P1's and P4's inline one, the
      * month's caps keep their baseline this far above the circle's ink (UX
      * window 2, item 7, where the circle crossed «JULIO»): the 6 dp UX asks
@@ -192,6 +200,13 @@ internal data class ResultSheet(
 
     /** The number's pencil circle. */
     val ring: Rect get() = around(numberCentre, ringWidth, ringHeight)
+
+    /**
+     * The circle around a numeral [numeral] dp wide (UX 1.1.0, item d): wider
+     * than [ring] when the numeral needs it, as tall and on the same centre, so
+     * the caps keep their place over its ink.
+     */
+    fun ringAround(numeral: Float): Rect = around(numberCentre, todayCircleWidth(numeral, ringWidth), ringHeight)
 }
 
 /**
@@ -221,21 +236,23 @@ private val INLINE_RESULT = ResultSheet(
 
 /**
  * The hero with its top left at ([left], [top]): [INLINE_RESULT] ×
- * [PickerSize.HERO_SCALE], except the month's caps, whose baseline keeps
- * [PickerSize.CAPS_RING_GAP] above the circle's ink.
+ * [PickerSize.HERO_SCALE], everything × [scale] when it shrinks to fit,
+ * except the month's caps, whose baseline keeps [PickerSize.CAPS_RING_GAP]
+ * above the circle's ink.
  */
-private fun heroResult(left: Float, top: Float): ResultSheet {
-    val numberY = PickerSize.RESULT_NUMBER_CENTRE.y * PickerSize.HERO_SCALE
+private fun heroResult(left: Float, top: Float, scale: Float = 1f): ResultSheet {
+    val numberY = PickerSize.RESULT_NUMBER_CENTRE.y * PickerSize.HERO_SCALE * scale
+    val ringHeight = PickerSize.HERO_RING_HEIGHT * scale
     return ResultSheet(
-        bounds = Rect(left, top, left + PickerSize.HERO_WIDTH, top + PickerSize.HERO_HEIGHT),
-        band = PickerSize.HERO_BAND,
-        caps = PickerSize.CAPS * PickerSize.HERO_SCALE,
-        capsPlace = capsOverRing(numberY, PickerSize.HERO_RING_HEIGHT),
-        capsSpacing = PickerSize.BAND_LETTER_SPACING * PickerSize.HERO_SCALE,
-        number = PickerSize.HERO_NUMBER,
-        numberCentre = Offset(left + PickerSize.HERO_WIDTH / 2f, top + numberY),
-        ringWidth = PickerSize.HERO_RING_WIDTH,
-        ringHeight = PickerSize.HERO_RING_HEIGHT,
+        bounds = Rect(left, top, left + PickerSize.HERO_WIDTH * scale, top + PickerSize.HERO_HEIGHT * scale),
+        band = PickerSize.HERO_BAND * scale,
+        caps = PickerSize.CAPS * PickerSize.HERO_SCALE * scale,
+        capsPlace = capsOverRing(numberY, ringHeight),
+        capsSpacing = PickerSize.BAND_LETTER_SPACING * PickerSize.HERO_SCALE * scale,
+        number = PickerSize.HERO_NUMBER * scale,
+        numberCentre = Offset(left + PickerSize.HERO_WIDTH * scale / 2f, top + numberY),
+        ringWidth = PickerSize.HERO_RING_WIDTH * scale,
+        ringHeight = ringHeight,
     )
 }
 
@@ -252,39 +269,63 @@ internal fun pickerHeight(regionHeight: Float): Float = PickerSize.REGION_TOP + 
 /**
  * The picker's places in a region [width] dp wide; [dayNumber]: a day's
  * number in dp, as the cell shows it; [mode]: which buttons the result has;
- * [layout]: how the result shows. The grid and the page are the same in
- * every layout.
+ * [layout]: how the result shows; [numeralEm]: a day's numeral's width per
+ * em of its type, as measured, so the result's circle holds it; [room]: the
+ * hero region's height the screen gives it under the caption, or null for
+ * the fixed height ([PickerSize.GRID_HEIGHT], the gap and the block). The
+ * grid and the page are the same in every layout.
  */
 internal class PickerGeometry(
     val width: Float,
     val dayNumber: Float = PickerSize.DAY_NUMBER,
     val mode: PickerMode = PickerMode.BIRTHDAY,
     val layout: ResultLayout = ResultLayout.INLINE,
+    private val numeralEm: (day: Int) -> Float = { 0f },
+    private val room: Float? = null,
 ) {
-    /**
-     * Where the hero page's action block starts: 24 dp under the picking
-     * states, so a page's days never reach it.
-     */
-    val actionsTop: Float get() = PickerSize.GRID_HEIGHT + PickerSize.ACTIONS_GAP
+    /** The hero's room: the screen's, or the fixed height that keeps a page's days 24 dp over the block. */
+    private val heroRoom: Float get() = room ?: (PickerSize.GRID_HEIGHT + PickerSize.ACTIONS_GAP + stackHeight())
 
     /**
-     * The hero page's one height, in every view and move: the picking states,
-     * the gap and the action block. Its page never resizes, so the block stays
-     * where the thumb is and nothing rides D3f or C5.
+     * The hero page's region on the result (UX 1.1.0, item a): the whole room,
+     * which the action block ends, so the block sits where the thumb is and
+     * shows without a scroll; taller only when even the shrunk sheet does not
+     * fit over the block, and then the page scrolls.
      */
-    private val heroHeight: Float get() = actionsTop + stackHeight()
+    private val heroResultHeight: Float get() = maxOf(
+        heroRoom,
+        PickerSize.HERO_MIN_SCALE * PickerSize.HERO_HEIGHT + PickerSize.REGION_TOP + stackHeight(),
+    )
 
-    /** The region's height while the grid or a page is up. */
+    /**
+     * Where the action block starts: inline, 24 dp under the picking states;
+     * on the hero page, its column's height over the region's end. While a
+     * day is picked the block is away, so the page's days may reach its place.
+     */
+    val actionsTop: Float get() = when (layout) {
+        ResultLayout.INLINE -> PickerSize.GRID_HEIGHT + PickerSize.ACTIONS_GAP
+        ResultLayout.HERO -> heroResultHeight - stackHeight()
+    }
+
+    /** The region's height while the grid or a page is up: on the hero page, the room, or the grid's if it is taller. */
     val pickingHeight: Float get() = when (layout) {
         ResultLayout.INLINE -> PickerSize.GRID_HEIGHT
-        ResultLayout.HERO -> heroHeight
+        ResultLayout.HERO -> maxOf(heroRoom, PickerSize.GRID_HEIGHT)
     }
 
     /** The region's height on the result. */
     val resultHeight: Float get() = when (layout) {
         ResultLayout.INLINE -> PickerSize.RESULT_HEIGHT
-        ResultLayout.HERO -> heroHeight
+        ResultLayout.HERO -> heroResultHeight
     }
+
+    /**
+     * The hero's size: whole, unless it does not fit between the page's title
+     * and the action block; then as much as fits, [PickerSize.HERO_MIN_SCALE]
+     * at least.
+     */
+    private val heroScale: Float get() =
+        ((actionsTop - PickerSize.REGION_TOP) / PickerSize.HERO_HEIGHT).coerceIn(PickerSize.HERO_MIN_SCALE, 1f)
 
     /**
      * The result sheet: inline, [PickerSize.RESULT]; the hero, centred across
@@ -293,10 +334,14 @@ internal class PickerGeometry(
      */
     val result: ResultSheet get() = when (layout) {
         ResultLayout.INLINE -> INLINE_RESULT
-        ResultLayout.HERO -> heroResult(
-            left = (width - PickerSize.HERO_WIDTH) / 2f,
-            top = (actionsTop - PickerSize.REGION_TOP) / 2f - PickerSize.HERO_HEIGHT / 2f,
-        )
+        ResultLayout.HERO -> {
+            val scale = heroScale
+            heroResult(
+                left = (width - PickerSize.HERO_WIDTH * scale) / 2f,
+                top = (actionsTop - PickerSize.REGION_TOP) / 2f - PickerSize.HERO_HEIGHT * scale / 2f,
+                scale = scale,
+            )
+        }
     }
 
     /** [month]'s grid sheet (1-12): 3 columns, the outer ones at the region's edges. */
@@ -335,8 +380,8 @@ internal class PickerGeometry(
     /** The result's number's box. */
     val resultNumber: Rect get() = result.numberBox
 
-    /** The result's pencil circle. */
-    val resultRing: Rect get() = result.ring
+    /** The result's pencil circle around [day]'s number: wider for a numeral that needs it (UX 1.1.0, item d). */
+    fun resultRing(day: Int): Rect = result.ringAround(numeralEm(day) * result.number)
 
     /**
      * A result button's touch box, which [button] places (F2): beside the

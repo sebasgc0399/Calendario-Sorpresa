@@ -4,9 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,7 +48,6 @@ import com.calendariosorpresas.app.surprises.StatusPlacement
 import com.calendariosorpresas.app.ui.ButtonStack
 import com.calendariosorpresas.app.ui.CANCEL_TEXT
 import com.calendariosorpresas.app.ui.PageHeader
-import com.calendariosorpresas.app.ui.PinnedActions
 import com.calendariosorpresas.app.ui.PrimaryButton
 import com.calendariosorpresas.app.ui.SecondaryButton
 import com.calendariosorpresas.app.ui.Spacing
@@ -66,9 +70,9 @@ private val NameInput = InputTransformation {
  * S6), a whole page over the sheet as the ledger's is: the header back to
  * «Tu cuenta y ajustes», «Fecha especial», its question, and the one-line
  * field, focused as it opens with the keyboard up, its placeholder the
- * default name, with the helper and the «N/30» counter 8 dp under it; the
- * pinned block sits over the keyboard. [initial] is the text it opens with,
- * the cursor at its end.
+ * default name, with the helper and the «N/30» counter 8 dp under it, and its
+ * buttons 24 dp under those, in the flow (UX 1.1.0, item c). [initial] is the
+ * text it opens with, the cursor at its end.
  *
  * Adding ([DateNaming.Add]): «Elegir el día», always enabled, and the
  * keyboard's action give the typed name to [onChooseDay]; nothing is written
@@ -118,6 +122,7 @@ internal fun DateNamePage(
         Column(
             Modifier
                 .weight(1f)
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                 .verticalScroll(scroll),
         ) {
             PageHeader(
@@ -137,11 +142,9 @@ internal fun DateNamePage(
             )
             NameNotes(typed, side.padding(top = 8.dp))
             if (failed) EditorStatus(RENAME_FAILED, failed = true, modifier = side, placement = StatusPlacement.UNDER_CONTROL)
-            Spacer(Modifier.height(Spacing.Section))
-        }
-        // Pinned over the keyboard (F8), as the ledger page's block.
-        PinnedActions(contentUnder = scroll.canScrollForward) {
-            ButtonStack {
+            // In the flow, 24 dp under the notes (UX 1.1.0, item c): the field and its action stay together
+            // and the page stays top-aligned, so nothing moves when the keyboard closes.
+            ButtonStack(side.padding(top = Spacing.Section)) {
                 if (renamed == null) {
                     PrimaryButton(text = CHOOSE_DAY, onClick = ::primary)
                 } else {
@@ -149,6 +152,7 @@ internal fun DateNamePage(
                     SecondaryButton(text = CANCEL_TEXT, onClick = onBack, enabled = !saving)
                 }
             }
+            Spacer(Modifier.height(Spacing.Section))
         }
     }
 }

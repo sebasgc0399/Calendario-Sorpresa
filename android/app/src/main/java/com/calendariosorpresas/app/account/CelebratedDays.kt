@@ -67,10 +67,12 @@ internal fun celebratedOf(stored: List<PersonalDay>): Set<CelebratedDay> =
 
 /**
  * The row's summary: the [stored] days' names in the page's order, joined by
- * «, »; none when nothing is marked.
+ * «, »; none when nothing is marked. Each name's words are glued with no-break
+ * spaces (U+00A0), so a wrapped summary breaks only between names (UX 1.1.0,
+ * item e): «Día del Hombre, Día de la Madre, / Día del Ingeniero».
  */
 internal fun celebratedDaysSummary(stored: List<PersonalDay>): String? =
-    celebratedOf(stored).sorted().joinToString(", ", transform = CelebratedDay::title).ifEmpty { null }
+    celebratedOf(stored).sorted().joinToString(", ") { it.title.replace(' ', ' ') }.ifEmpty { null }
 
 /**
  * The country a member's dates follow, read when the page opens: the one of

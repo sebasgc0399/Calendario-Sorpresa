@@ -152,7 +152,7 @@ class PickerMotionTest {
         assertRect(Rect(0f, 0f, 178f, 118f), PickerSize.RESULT)
         assertEquals(14f, PickerSize.RESULT_BAND)
         assertRect(Rect(60f, 43f, 118f, 101f), design.resultNumber)
-        assertRect(Rect(43f, 33f, 135f, 111f), design.resultRing)
+        assertRect(Rect(43f, 33f, 135f, 111f), design.resultRing(day = 7))
         // A: the button column stays at BUTTONS_X; «Cambiar» is 48 dp tall, centred on the 118 dp sheet.
         assertEquals(194f, PickerSize.BUTTONS_X)
         assertRect(Rect(194f, 35f, 372f, 83f), design.button(ResultButton.CAMBIAR))

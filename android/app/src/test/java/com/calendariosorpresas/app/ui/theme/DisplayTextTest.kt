@@ -40,6 +40,41 @@ class DisplayTextTest {
         assertEquals(24, displaySizeSp(36, 24, fitter(widthAt36 = 900f, box = 284f, maxLines = 1)))
     }
 
+    // ── A title that is never cut (UX 1.1.0, item b) ──
+
+    /** Words [widthAt36] wide at 36 sp in a box [box] wide, wrapping freely; [splitsAt] sizes split a word. */
+    private fun titleFitter(widthAt36: Float, box: Float, splitsAt: Set<Int> = emptySet()): (Int) -> DisplayFit = { sp ->
+        DisplayFit(lines = kotlin.math.ceil(widthAt36 * sp / 36f / box).toInt(), overflows = sp in splitsAt)
+    }
+
+    @Test
+    fun `a title keeps the display's one line first, then its two lines down to 24`() {
+        assertEquals(28, titleSizeSp(36, 24, 20, titleFitter(widthAt36 = 353f, box = 284f)))
+        assertEquals(36, titleSizeSp(36, 24, 20, titleFitter(widthAt36 = 463f, box = 284f)))
+    }
+
+    @Test
+    fun `a title that needs three lines at 24 takes them there, instead of «…»`() {
+        // Past two lines at every size down to 24: three lines at 24.
+        assertEquals(24, titleSizeSp(36, 24, 20, titleFitter(widthAt36 = 1100f, box = 284f)))
+    }
+
+    @Test
+    fun `only past three lines at 24 does the title step down, to 20 at most`() {
+        // 867 dp at 24, four lines; 831 dp at 23, three: the largest size within three lines.
+        assertEquals(23, titleSizeSp(36, 24, 20, titleFitter(widthAt36 = 1300f, box = 284f)))
+        // Past three lines even at 20: 20, wrapping further, never cut.
+        assertEquals(20, titleSizeSp(36, 24, 20, titleFitter(widthAt36 = 3000f, box = 284f)))
+    }
+
+    @Test
+    fun `a size that splits a word never counts`() {
+        // One line at 36 would split a word: the next size down that doesn't.
+        assertEquals(35, titleSizeSp(36, 24, 20, titleFitter(widthAt36 = 200f, box = 284f, splitsAt = setOf(36))))
+        // Every size from 36 to 24 splits one: three lines at 23.
+        assertEquals(23, titleSizeSp(36, 24, 20, titleFitter(widthAt36 = 1100f, box = 284f, splitsAt = (24..36).toSet())))
+    }
+
     private val plainDisplay = Regex("""style\s*=\s*(MaterialTheme\.)?typography\.(displaySmall|displayMedium|headlineLarge)\s*[,)]""")
 
     private fun plainDisplayLines(text: String): List<Int> =

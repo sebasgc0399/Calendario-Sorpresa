@@ -79,7 +79,8 @@ internal fun CelebratedDaysPage(uid: String, ledger: Ledger, saves: DateSaves, o
                 CountryOption(label = country.label, selected = choice.country == country, onSelect = { choice.choose(country, save) })
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = side.padding(top = Spacing.TextToControl)) {
+        // 24 dp under the countries, so the two groups read apart (UX 1.1.0, item j).
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = side.padding(top = Spacing.Section)) {
             CelebratedDay.entries.forEach { day ->
                 CelebratedDayRow(
                     title = day.title,
