@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.account
 
+import android.view.WindowManager
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,17 +10,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,10 +43,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.ui.ButtonStack
 import com.calendariosorpresas.app.ui.CANCEL_TEXT
@@ -295,6 +308,58 @@ internal fun PaperDialog(
             PrimaryButton(text = confirmText, onClick = onConfirm, busy = busy, busyText = busyText)
         }
         SecondaryButton(text = CANCEL_TEXT, onClick = onDismissRequest, enabled = !busy)
+    }
+}
+
+/**
+ * A whole page over the sheet (boards Cuenta-Colores and Cuenta-Monto), drawn
+ * under both system bars in the page colour, as the sheet's own pages are (UX
+ * window 2, item 6), with the bars' icons light on a dark palette and dark on
+ * a light one, as MainActivity sets them. [content] starts under the status
+ * bar and ends over an open keyboard; a
+ * [com.calendariosorpresas.app.ui.PinnedActions] last in it takes the
+ * navigation bar's inset. [onDismissRequest] runs on the system's back.
+ */
+@Composable
+internal fun FullPage(onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        PageWindowBars(lightBars = !LocalPalette.current.isDark)
+        val colors = MaterialTheme.colorScheme
+        Surface(modifier = Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+                    .imePadding(),
+                content = content,
+            )
+        }
+    }
+}
+
+/**
+ * The page dialog's own window: its bars transparent over the page (API 35
+ * and later draw them so anyway), their icons dark when [lightBars], and the
+ * window resized by the keyboard, so the insets padding sees it on every API.
+ */
+@Composable
+private fun PageWindowBars(lightBars: Boolean) {
+    val view = LocalView.current
+    val window = (view.parent as? DialogWindowProvider)?.window ?: return
+    SideEffect {
+        @Suppress("DEPRECATION")
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = lightBars
+            isAppearanceLightNavigationBars = lightBars
+        }
     }
 }
 

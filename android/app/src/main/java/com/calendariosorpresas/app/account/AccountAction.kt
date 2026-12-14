@@ -79,8 +79,8 @@ private val Return = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
  * [built], when there is one (board Cuenta-Colores, a page over the sheet),
  * chosen through [colorChoice], shown at once and saved as `PaletteAction` did;
  * the album, which [onAlbum] opens once a month is kept (null until then, when
- * the entry only says that [albumMonth] goes there); and signing out, asked
- * first (board Cuenta-Salir).
+ * the entry only says that [albumMonth] goes there); and signing out, at once
+ * (UX window 2, item 3: leaving is reversible, so nothing asks first).
  *
  * Once paired, «Cuenta y monto» (board Cuenta-Hoja) counts both X from
  * [ledger] and opens its page over the sheet (board Cuenta-Monto): the X
@@ -117,7 +117,6 @@ fun AccountAction(
     val go: (AccountPage) -> Unit = { pageSaved = pageKey(it) }
     var colorsOpen by rememberSaveable { mutableStateOf(false) }
     var ledgerOpen by rememberSaveable { mutableStateOf(false) }
-    var askingSignOut by rememberSaveable { mutableStateOf(false) }
     val sound = rememberMidnightSound()
     val signOut = rememberSignOut()
     // The couple's document is on the phone already, through the ledger's listener, so its email
@@ -191,9 +190,12 @@ fun AccountAction(
             // On a page, back returns to the list; on the list, the sheet closes.
             BackHandler(enabled = page != AccountPage.Home) { go(AccountPage.Home) }
             PaperTop(height = 14, handle = true)
+            // Every page, the list included, fills the sheet, so it opens at one height, expanded,
+            // whatever its content (UX window 2, item 4); a taller page scrolls inside it.
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .graphicsLayer { alpha = pageAlpha.value }
                     .then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier),
@@ -222,7 +224,8 @@ fun AccountAction(
                         onColors = { colorsOpen = true },
                         onLedger = { ledgerOpen = true },
                         onAlbum = onAlbum?.let { openAlbum -> { close(openAlbum) } },
-                        onSignOut = { askingSignOut = true },
+                        signingOut = signOut.signingOut,
+                        onSignOut = signOut::start,
                     )
                     AccountPage.Notices -> NoticesPage(sound = sound, onBack = { go(AccountPage.Home) })
                     // shownPage keeps the date pages for a couple of two, so the ledger is there.
@@ -256,9 +259,6 @@ fun AccountAction(
     }
     if (ledgerOpen && ledgerLine != null && ledger != null) {
         LedgerPage(uid = user.uid, ledger = ledger, onBack = { ledgerOpen = false })
-    }
-    if (askingSignOut) {
-        SignOutDialog(signOut = signOut, onCancel = { askingSignOut = false })
     }
 }
 

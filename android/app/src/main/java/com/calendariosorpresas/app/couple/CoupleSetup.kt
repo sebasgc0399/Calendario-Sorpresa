@@ -4,14 +4,9 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.ui.ButtonStack
+import com.calendariosorpresas.app.ui.PinnedActions
 import com.calendariosorpresas.app.ui.PrimaryButton
 import com.calendariosorpresas.app.ui.SecondaryButton
 import com.calendariosorpresas.app.ui.Spacing
@@ -321,10 +317,11 @@ private fun StartPage(
 /**
  * A pairing step whose actions are pinned at the bottom (S9, F8): the
  * [content] top-aligned under the header, scrolling on a short phone, and
- * the [actions] block at the navigation bar + 24 dp. The calendar screen
- * around the steps already leaves the 20 dp sides, so the block adds only
- * its bottom ([com.calendariosorpresas.app.ui.PinnedActions] would add the
- * sides again).
+ * the [actions] block at the navigation bar + 24 dp, on the pinned block's
+ * band, which draws its rule while content sits under it (UX window 2, item
+ * 5). The calendar screen around the steps already leaves the 20 dp sides,
+ * so the block [bleed]s over them: its band reaches the screen's edges and
+ * its own sides put the buttons back on the margin.
  */
 @Composable
 internal fun PinnedStep(
@@ -332,20 +329,19 @@ internal fun PinnedStep(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val scroll = rememberScrollState()
     Column(modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(vertical = Spacing.Section),
             content = content,
         )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
-                .padding(bottom = Spacing.ActionBlockBottom),
+        PinnedActions(
+            modifier = Modifier.bleed(Spacing.Side),
+            contentUnder = scroll.canScrollForward,
             content = actions,
         )
     }
