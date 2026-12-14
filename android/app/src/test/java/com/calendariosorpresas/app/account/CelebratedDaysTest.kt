@@ -25,6 +25,9 @@ import org.junit.Test
  */
 class CelebratedDaysTest {
 
+    /** [name] with no-break spaces between its words, as the summary shows it. */
+    private fun glued(name: String) = name.replace(' ', ' ')
+
     // ── The row's summary ──
 
     @Test
@@ -34,18 +37,28 @@ class CelebratedDaysTest {
 
     @Test
     fun `one day marked is its full name`() {
-        assertEquals("Día de la Madre", celebratedDaysSummary(listOf(MOTHERS_DAY_MX)))
-        assertEquals("Día del Hombre", celebratedDaysSummary(listOf(MENS_DAY_CO)))
+        assertEquals(glued("Día de la Madre"), celebratedDaysSummary(listOf(MOTHERS_DAY_MX)))
+        assertEquals(glued("Día del Hombre"), celebratedDaysSummary(listOf(MENS_DAY_CO)))
     }
 
     @Test
     fun `three days marked read in the page's order, joined by a comma`() {
         // Stored in PersonalDay's order, the engineers' day before the mothers': the page puts the mothers' first.
         assertEquals(
-            "Día de la Mujer, Día de la Madre, Día del Ingeniero",
+            listOf("Día de la Mujer", "Día de la Madre", "Día del Ingeniero").joinToString(", ", transform = ::glued),
             celebratedDaysSummary(listOf(WOMENS_DAY, ENGINEERS_DAY_CO, MOTHERS_DAY_CO)),
         )
-        assertEquals("Día de la Mujer, Día de la Madre", celebratedDaysSummary(listOf(WOMENS_DAY, MOTHERS_DAY_MX)))
+        assertEquals(
+            listOf("Día de la Mujer", "Día de la Madre").joinToString(", ", transform = ::glued),
+            celebratedDaysSummary(listOf(WOMENS_DAY, MOTHERS_DAY_MX)),
+        )
+    }
+
+    @Test
+    fun `the summary wraps only between names, never inside one (UX 1-1-0 item e)`() {
+        val summary = checkNotNull(celebratedDaysSummary(listOf(MENS_DAY_CO, MOTHERS_DAY_CO, ENGINEERS_DAY_CO)))
+        // The only breakable spaces are the ones after the commas.
+        assertEquals(listOf("Día del Hombre,", "Día de la Madre,", "Día del Ingeniero"), summary.split(' '))
     }
 
     // ── The page ──

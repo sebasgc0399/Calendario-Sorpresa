@@ -14,6 +14,7 @@ import com.calendariosorpresas.app.ui.picker.ResultLayout
 import com.calendariosorpresas.app.ui.picker.initialView
 import com.calendariosorpresas.app.ui.picker.parsePickerDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,12 +71,29 @@ class AccountDatesTest {
         // Stored out of order: the rows still read July before December.
         val two = ledger(CoupleDates(birthdays = both, anniversaries = listOf(december4, july9)))
         assertEquals(
-            listOf(DateRow.Birthday(april7), noneCelebrated, DateRow.Anniversary(july9), DateRow.Anniversary(december4)),
+            listOf(DateRow.Birthday(april7), noneCelebrated, DateRow.Anniversary(july9), DateRow.Anniversary(december4), DateRow.AnniversaryCap),
             dateRows(two, uid = "partner"),
         )
         assertEquals(2, MAX_ANNIVERSARIES)
         val none = ledger(CoupleDates(birthdays = both))
         assertEquals(listOf(DateRow.Birthday(april7), noneCelebrated, DateRow.AddAnniversary), dateRows(none, uid = "partner"))
+    }
+
+    @Test
+    fun `with two dates «Agregar fecha especial» gives way to a muted line, and removing one brings it back (answer 112)`() {
+        val two = ledger(CoupleDates(birthdays = both, anniversaries = listOf(july9, december4)))
+        val rows = dateRows(two, uid = "dev")
+        assertEquals(DateRow.AnniversaryCap, rows.last())
+        assertFalse(DateRow.AddAnniversary in rows)
+        // Its words, verbatim; a line, not a button: no summary, no icon, no page.
+        assertEquals("Pueden tener hasta 2 fechas especiales.", dateRowTitle(DateRow.AnniversaryCap))
+        assertNull(dateRowSummary(DateRow.AnniversaryCap))
+        assertNull(dateRowIcon(DateRow.AnniversaryCap))
+        assertNull(pageOf(DateRow.AnniversaryCap))
+        // One date left: the row is back, and the line is gone.
+        val one = ledger(CoupleDates(birthdays = both, anniversaries = listOf(december4)))
+        assertEquals(DateRow.AddAnniversary, dateRows(one, uid = "dev").last())
+        assertFalse(DateRow.AnniversaryCap in dateRows(one, uid = "dev"))
     }
 
     @Test
@@ -99,11 +117,18 @@ class AccountDatesTest {
                 DateRow.CelebratedDays(listOf(PersonalDay.WOMENS_DAY, PersonalDay.MOTHERS_DAY_CO)),
                 DateRow.Anniversary(july9, "Nos conocimos"),
                 DateRow.Anniversary(december4),
+                DateRow.AnniversaryCap,
             ),
             rows,
         )
-        assertEquals(listOf("Tu cumpleaños", "Días que celebras", "Nos conocimos", "Aniversario"), rows.map(::dateRowTitle))
-        assertEquals(listOf("7 de abril", "Día de la Mujer, Día de la Madre", "9 de julio", "4 de diciembre"), rows.map(::dateRowSummary))
+        assertEquals(
+            listOf("Tu cumpleaños", "Días que celebras", "Nos conocimos", "Aniversario", "Pueden tener hasta 2 fechas especiales."),
+            rows.map(::dateRowTitle),
+        )
+        assertEquals(
+            listOf("7 de abril", "Día de la Mujer, Día de la Madre", "9 de julio", "4 de diciembre", null),
+            rows.map(::dateRowSummary),
+        )
         // Its page, in place like the others', with the dates' month sheet.
         assertEquals(AccountPage.CelebratedDays, pageOf(rows[1]))
         assertEquals(DateIcon.SHEET, dateRowIcon(rows[1]))
@@ -121,7 +146,7 @@ class AccountDatesTest {
         assertEquals(noneCelebrated, partner[1])
         // Nothing marked: the row has no summary.
         assertNull(dateRowSummary(partner[1]))
-        assertEquals("Día del Hombre", dateRowSummary(dateRows(ledger(dates), uid = "dev")[1]))
+        assertEquals("Día del Hombre", dateRowSummary(dateRows(ledger(dates), uid = "dev")[1]))
     }
 
     @Test

@@ -168,7 +168,7 @@ fun AccountAction(
             addName = ""
             openNaming(DateNaming.Add)
         } else {
-            go(pageOf(row))
+            pageOf(row)?.let(go)
         }
     }
 
