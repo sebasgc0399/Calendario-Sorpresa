@@ -136,12 +136,13 @@ internal object PickerSize {
     const val HERO_RING_HEIGHT = 108f
 
     /**
-     * On the hero, the month's caps keep their baseline this far above the
-     * circle's ink (UX window 2, item 7, where the circle crossed «JULIO»):
-     * the 6 dp UX asks for, and 1 more for the pixel each edge rounds to. The
-     * label moves up; the circle keeps its size.
+     * On every result sheet, the hero and P1's and P4's inline one, the
+     * month's caps keep their baseline this far above the circle's ink (UX
+     * window 2, item 7, where the circle crossed «JULIO»): the 6 dp UX asks
+     * for, and 1 more for the pixel each edge rounds to. The label moves up;
+     * the circle keeps its size.
      */
-    const val HERO_CAPS_GAP = 7f
+    const val CAPS_RING_GAP = 7f
 
     /** On the hero page the action block starts this far under the picking states' 464.8 (B2). */
     const val ACTIONS_GAP = 24f
@@ -162,10 +163,10 @@ internal enum class ResultLayout {
 
 /** Where the month's caps hang on the result sheet, in dp from the sheet's top. */
 internal sealed interface CapsPlace {
-    /** Their line's top at [y]: the storyboard's inline result. */
+    /** Their line's top at [y]: the storyboard's first inline result, before item 7 (unused). */
     data class Top(val y: Float) : CapsPlace
 
-    /** Their baseline at [y]: the hero's, kept clear of the pencil circle ([PickerSize.HERO_CAPS_GAP]). */
+    /** Their baseline at [y], kept clear of the pencil circle ([PickerSize.CAPS_RING_GAP]). */
     data class Baseline(val y: Float) : CapsPlace
 }
 
@@ -193,12 +194,24 @@ internal data class ResultSheet(
     val ring: Rect get() = around(numberCentre, ringWidth, ringHeight)
 }
 
-/** P1's and P4's result: the 178 × 118 sheet at the region's top left. */
+/**
+ * Where the month's caps hang over a circle [ringHeight] high around a number
+ * centred [numberY] down the sheet: their baseline [PickerSize.CAPS_RING_GAP]
+ * above the circle's ink.
+ */
+private fun capsOverRing(numberY: Float, ringHeight: Float): CapsPlace =
+    CapsPlace.Baseline(numberY - ringHeight / 2f + PickerSize.RING_INK_TOP * ringHeight - PickerSize.CAPS_RING_GAP)
+
+/**
+ * P1's and P4's result: the 178 × 118 sheet at the region's top left. Its
+ * caps hang over the circle as the hero's do (Video Studio: the storyboard's
+ * 0,2 dp was no decision).
+ */
 private val INLINE_RESULT = ResultSheet(
     bounds = PickerSize.RESULT,
     band = PickerSize.RESULT_BAND,
     caps = PickerSize.CAPS,
-    capsPlace = CapsPlace.Top(PickerSize.CAPS_TOP),
+    capsPlace = capsOverRing(PickerSize.RESULT_NUMBER_CENTRE.y, PickerSize.RESULT_RING_HEIGHT),
     capsSpacing = PickerSize.BAND_LETTER_SPACING,
     number = PickerSize.RESULT_NUMBER,
     numberCentre = PickerSize.RESULT_NUMBER_CENTRE,
@@ -209,16 +222,15 @@ private val INLINE_RESULT = ResultSheet(
 /**
  * The hero with its top left at ([left], [top]): [INLINE_RESULT] ×
  * [PickerSize.HERO_SCALE], except the month's caps, whose baseline keeps
- * [PickerSize.HERO_CAPS_GAP] above the circle's ink.
+ * [PickerSize.CAPS_RING_GAP] above the circle's ink.
  */
 private fun heroResult(left: Float, top: Float): ResultSheet {
     val numberY = PickerSize.RESULT_NUMBER_CENTRE.y * PickerSize.HERO_SCALE
-    val ringInk = numberY - PickerSize.HERO_RING_HEIGHT / 2f + PickerSize.RING_INK_TOP * PickerSize.HERO_RING_HEIGHT
     return ResultSheet(
         bounds = Rect(left, top, left + PickerSize.HERO_WIDTH, top + PickerSize.HERO_HEIGHT),
         band = PickerSize.HERO_BAND,
         caps = PickerSize.CAPS * PickerSize.HERO_SCALE,
-        capsPlace = CapsPlace.Baseline(ringInk - PickerSize.HERO_CAPS_GAP),
+        capsPlace = capsOverRing(numberY, PickerSize.HERO_RING_HEIGHT),
         capsSpacing = PickerSize.BAND_LETTER_SPACING * PickerSize.HERO_SCALE,
         number = PickerSize.HERO_NUMBER,
         numberCentre = Offset(left + PickerSize.HERO_WIDTH / 2f, top + numberY),

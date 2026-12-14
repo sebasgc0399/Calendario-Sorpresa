@@ -59,7 +59,16 @@ class PickerHeroCapsTest {
     }
 
     @Test
-    fun `the inline result keeps the storyboard's caps, their line's top at 31 dp`() {
-        assertEquals(CapsPlace.Top(31f), PickerGeometry(width = PickerSize.DESIGN_WIDTH).result.capsPlace)
+    fun `on the pairing screens' inline result too the circle's ink starts at least 6 dp under the month's baseline`() {
+        // P1 and P4: the storyboard's caps sat about 0,2 dp over the ink (Video Studio: no decision set that clearance).
+        for (mode in PickerMode.entries) {
+            val inline = PickerGeometry(width = PickerSize.DESIGN_WIDTH, mode = mode).result
+            val baseline = (inline.capsPlace as CapsPlace.Baseline).y
+            val ink = inline.ring.top - inline.bounds.top + inkTop * inline.ring.height
+            assertTrue("$mode: ${ink - baseline} dp", ink - baseline >= 6f)
+            // A whole caps line still under the band, and the circle keeps its size.
+            assertTrue("baseline at $baseline dp", baseline - inline.caps >= inline.band)
+            assertEquals(78f, inline.ring.height, 0.001f)
+        }
     }
 }

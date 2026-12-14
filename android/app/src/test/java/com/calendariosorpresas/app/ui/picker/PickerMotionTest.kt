@@ -189,7 +189,8 @@ class PickerMotionTest {
         assertEquals(58f, result.number, 0f)
         assertRect(Rect(43f, 33f, 135f, 111f), result.ring)
         assertEquals(10f, result.caps, 0f)
-        assertEquals(CapsPlace.Top(31f), result.capsPlace)
+        // The caps hang from a baseline 7 above the circle's ink, which starts 7,8 % into its 78 (UX window 2, item 7).
+        assertEquals(33f + 0.078f * 78f - 7f, (result.capsPlace as CapsPlace.Baseline).y, 0.001f)
         assertEquals(2.4f, result.capsSpacing, 0f)
         assertEquals(126f, design.resultHeight, 0f)
         assertEquals(464.8f, design.pickingHeight, 0.001f)
