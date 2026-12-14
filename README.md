@@ -98,6 +98,35 @@ The SHA-1 and SHA-256 of this key are registered on the Firebase Android app.
 The version is `versionName` in `android/app/build.gradle.kts`. `versionCode`
 is major * 10000 + minor * 100 + patch, so 1.0.0 is 10000.
 
+### Emulator mode
+
+For screen checks on the Android emulator, a debug build can run against the
+local Firebase emulators instead of the cloud project, which holds the couple's
+real data. In this mode the app is the project `demo-calendario-sorpresas`,
+which exists nowhere, and sends Auth, Firestore, Storage and Functions to the
+host computer (`10.0.2.2` from the Android emulator). No Functions emulator
+runs, so the AI ideas fail, and FCM fails to register.
+
+```sh
+npm run emulators       # Auth 9099, Firestore 8080, Storage 9199; Java 21+ on the PATH; Ctrl+C stops them
+npm run seed:emulator   # in another terminal, after every start: the emulators keep nothing
+cd android
+./gradlew :app:installDebug -PfirebaseEmulators=true   # with only the Android emulator connected
+```
+
+Sign in with the test account form, not with Google: Google sign-in would still
+ask Google for a token for the cloud project's OAuth client. The accounts are
+`builder@example.com` and `recipient@example.com`, password `demo-password`. The seed makes them in the
+emulators only and pairs them in `couples/test-couple` as the app does, with
+the birthdays `--11-03` and `--04-07` and the anniversaries `--07-09` and
+`--12-04`, the second named «Nuestra primera cita». It refuses any project that
+is not a `demo-` one.
+
+`-PfirebaseEmulators=true` adds `android/app/src/debug/emulators` to the debug
+build only: without it, and in every release build, the app is the usual one.
+Build without it before installing on a phone. After the emulators restart,
+clear the app's data: its session and cache belong to the run before.
+
 ## Seed and lock check
 
 ```sh
