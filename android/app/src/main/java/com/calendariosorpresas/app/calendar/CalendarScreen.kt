@@ -84,6 +84,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -93,6 +94,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -174,7 +177,10 @@ import com.calendariosorpresas.app.ui.almanac.ritualPlan
 import com.calendariosorpresas.app.ui.almanac.ritualRuns
 import com.calendariosorpresas.app.ui.almanac.tearFor
 import com.calendariosorpresas.app.ui.almanac.tearsAtCut
-import com.calendariosorpresas.app.ui.almanac.todayCircleWidth
+import com.calendariosorpresas.app.ui.almanac.TodayCircle
+import com.calendariosorpresas.app.ui.almanac.TodayOval
+import com.calendariosorpresas.app.ui.almanac.rememberPencilPaths
+import com.calendariosorpresas.app.ui.almanac.todayOval
 import com.calendariosorpresas.app.ui.almanac.tornCount
 import com.calendariosorpresas.app.ui.almanac.xWaiting
 import com.calendariosorpresas.app.ui.rememberPaletteChoice
@@ -186,6 +192,7 @@ import com.calendariosorpresas.app.ui.theme.lineInEm
 import com.calendariosorpresas.app.ui.theme.paletteById
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -2249,15 +2256,16 @@ private fun CalendarGrid(
     val rule = LocalPalette.current.muted.copy(alpha = 0.28f)
     val weeks = (List<CalendarDay?>(leadingBlanks(calendar.month())) { null } + loaded.days).chunked(7)
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val numberSize = dayNumberSp(maxWidth.value / 7, LocalDensity.current.fontScale)
+        val cellWidth = maxWidth.value / 7
+        val numberSize = dayNumberSp(cellWidth, LocalDensity.current.fontScale)
         Column {
             WeekdayHeader()
             weeks.forEach { week ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
-                        .drawBehind { drawRect(rule, Offset.Zero, Size(size.width, 1.dp.toPx())) },
+                        .height(DAY_ROW_DP.dp)
+                        .drawBehind { drawRect(rule, Offset.Zero, Size(size.width, DAY_RULE_DP.dp.toPx())) },
                 ) {
                     week.forEach { day ->
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -2275,6 +2283,7 @@ private fun CalendarGrid(
                                     special = special,
                                     locked = locked,
                                     numberSize = numberSize,
+                                    cellWidth = cellWidth,
                                     onClick = { onDayClick(day, locked) },
                                     onPressCancel = onDayPressCancel,
                                     onPress = { onDayPress(day) },
@@ -2345,6 +2354,7 @@ private fun DayCell(
     special: SpecialDay?,
     locked: Boolean,
     numberSize: Float,
+    cellWidth: Float,
     onClick: () -> Unit,
     ink: MarkInk?,
     unlock: Pair<DailyRitual, DayLook>?,
@@ -2367,7 +2377,7 @@ private fun DayCell(
         return if (tone.faint) hue.copy(alpha = FAINT_ALPHA) else hue
     }
     val tone = toneOf(look.tone)
-    val outline = with(LocalDensity.current) { Stroke(width = 1.1.dp.toPx()) }
+    val outline = with(LocalDensity.current) { Stroke(width = DAY_OUTLINE_DP.dp.toPx()) }
     fun numberStyle(outlined: Boolean) = AlmanacType.dayNumber.copy(
         fontSize = numberSize.sp,
         lineHeight = 1.em,
@@ -2428,7 +2438,7 @@ private fun DayCell(
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(DAY_UNDER_GAP_DP.dp),
             modifier = pressed.clearAndSetSemantics {},
         ) {
             if (unlock == null && isBuilder) {
@@ -2496,23 +2506,37 @@ private fun DayCell(
         }
         when (look.overlay) {
             DayOverlay.TODAY_CIRCLE -> {
-                // The circle holds its numeral (UX 1.1.0, item g): «10» crossed the old cell-less-10 dp ring.
-                val measurer = rememberTextMeasurer()
+                // The pencil circles the date number, centred on its ink, and leaves what's under it
+                // outside (UX 1.1.0, item g, answer A): around the whole day it cut through «10» and «28».
                 val style = numberStyle(outlined = false)
-                val numeral = remember(day.number, style, measurer) {
-                    measurer.measure("${day.number}", style, softWrap = false, maxLines = 1).size.width
+                val numeral = rememberNumeralInk("${day.number}", style)
+                val widest = rememberNumeralInk(WIDEST_DAY, style)
+                val circle = rememberTodayCircle()
+                val under = underNumberDp(look, isBuilder)
+                val outlined = look.outlined
+                val oval = remember(numeral, widest, circle, under, cellWidth, outlined) {
+                    val edge = if (outlined) DAY_OUTLINE_DP / 2f else 0f
+                    todayOval(
+                        cellWidth = cellWidth,
+                        numeral = numeralInCell(cellWidth, numeral.line, numeral.ink, under).inflate(edge),
+                        // The neighbours' widest numeral, its outline included.
+                        neighbour = widest.ink.width + DAY_OUTLINE_DP,
+                        above = DAY_RULE_DP,
+                        below = underTop(numeral.line, under),
+                        circle = circle,
+                    )
                 }
                 PencilMark(
                     asset = PencilAsset.TODAY_CIRCLE,
                     color = colors.primary,
                     alpha = 0.92f,
                     progress = progress,
+                    squareness = oval.squareness,
                     modifier = Modifier
                         .matchParentSize()
                         .then(pressed)
                         .markInView(ink)
-                        .todayRing(numeral)
-                        .padding(vertical = 3.dp),
+                        .todayOval(oval, cellWidth),
                 )
             }
             DayOverlay.X -> PencilMark(
@@ -2531,21 +2555,90 @@ private fun DayCell(
     }
 }
 
-/**
- * Today's circle's width in a cell [cellWidth] dp wide around a numeral
- * [numeral] dp wide (UX 1.1.0, item g): wide enough to keep 6 dp of paper on
- * each side of it ([todayCircleWidth]), never narrower than the cell less
- * 5 dp on each side, as it was, nor wider than the cell less 2 dp on each.
- */
-internal fun todayRingWidth(cellWidth: Float, numeral: Float): Float =
-    todayCircleWidth(numeral).coerceIn(cellWidth - 10f, cellWidth - 4f)
+/** A row of the grid, in dp (board Main). */
+internal const val DAY_ROW_DP = 56f
 
-/** Today's circle in its cell: [todayRingWidth] wide around a numeral [numeral] px wide, centred. */
-private fun Modifier.todayRing(numeral: Int): Modifier = layout { measurable, constraints ->
-    val cell = constraints.maxWidth
-    val ring = todayRingWidth(cell.toDp().value, numeral.toDp().value).dp.roundToPx().coerceIn(0, cell)
-    val placeable = measurable.measure(constraints.copy(minWidth = ring, maxWidth = ring))
-    layout(cell, placeable.height) { placeable.place((cell - ring) / 2, 0) }
+/** The rule across the top of each row, in dp. */
+private const val DAY_RULE_DP = 1f
+
+/** The gap between a day's number and what sits under it, in dp. */
+private const val DAY_UNDER_GAP_DP = 4f
+
+/** An outlined day number's stroke, in dp. */
+private const val DAY_OUTLINE_DP = 1.1f
+
+/** The widest day number in Alfa Slab One ([WIDEST_DAY_EM]): what a neighbour may show beside today. */
+private const val WIDEST_DAY = "20"
+
+/**
+ * Where a day's numeral [ink], in dp from its [line]'s top-left, sits in its
+ * [cellWidth] dp cell: the cell's column, the line over [under] dp of room
+ * and the gap between them, is centred in the row and across the cell.
+ */
+internal fun numeralInCell(cellWidth: Float, line: Size, ink: Rect, under: Float): Rect =
+    ink.translate((cellWidth - line.width) / 2f, (DAY_ROW_DP - dayColumn(line, under)) / 2f)
+
+/** The top, in dp down its row, of what sits under a day's number: its room, or with none the next row's rule. */
+internal fun underTop(line: Size, under: Float): Float =
+    if (under > 0f) (DAY_ROW_DP - dayColumn(line, under)) / 2f + line.height + DAY_UNDER_GAP_DP else DAY_ROW_DP
+
+private fun dayColumn(line: Size, under: Float): Float = line.height + if (under > 0f) DAY_UNDER_GAP_DP + under else 0f
+
+/** A numeral's [line] as Compose lays it out and its glyphs' [ink] in it, both in dp. */
+private class NumeralInk(val line: Size, val ink: Rect)
+
+/**
+ * [text]'s line in [style] and its digits' ink: Compose lays out the line, and
+ * the platform's paint measures the glyphs from the same typeface at the same
+ * size, from the line's baseline.
+ */
+@Composable
+private fun rememberNumeralInk(text: String, style: TextStyle): NumeralInk {
+    val measurer = rememberTextMeasurer()
+    val fonts = LocalFontFamilyResolver.current
+    val density = LocalDensity.current
+    return remember(text, style, measurer, fonts, density) {
+        val layout = measurer.measure(text, style, softWrap = false, maxLines = 1)
+        val typeface = fonts.resolve(style.fontFamily, style.fontWeight ?: FontWeight.Normal, style.fontStyle ?: FontStyle.Normal)
+            .value as? android.graphics.Typeface
+        val glyphs = android.graphics.Rect()
+        android.graphics.Paint().apply {
+            this.typeface = typeface
+            textSize = with(density) { style.fontSize.toPx() }
+        }.getTextBounds(text, 0, text.length, glyphs)
+        with(density) {
+            NumeralInk(
+                line = Size(layout.size.width.toDp().value, layout.size.height.toDp().value),
+                ink = Rect(
+                    glyphs.left.toDp().value,
+                    (layout.firstBaseline + glyphs.top).toDp().value,
+                    glyphs.right.toDp().value,
+                    (layout.firstBaseline + glyphs.bottom).toDp().value,
+                ),
+            )
+        }
+    }
+}
+
+/** Today's circle's ink, read once from its asset. */
+@Composable
+private fun rememberTodayCircle(): TodayCircle {
+    val paths = rememberPencilPaths(PencilAsset.TODAY_CIRCLE)
+    return remember(paths) { TodayCircle(paths.shape) }
+}
+
+/**
+ * Today's [oval], laid out from its cell's top-left and past the cell's edges
+ * where it reaches them. The cell is [cellWidth] dp across; its content may be
+ * wider (the 48 dp touch target), centred on it.
+ */
+private fun Modifier.todayOval(oval: TodayOval, cellWidth: Float): Modifier = layout { measurable, constraints ->
+    val box = oval.box
+    val placeable = measurable.measure(Constraints.fixed(box.width.dp.roundToPx(), box.height.dp.roundToPx()))
+    val offset = (constraints.maxWidth - cellWidth.dp.toPx()) / 2f
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.place((box.left.dp.toPx() + offset).roundToInt(), box.top.dp.toPx().roundToInt())
+    }
 }
 
 /** A surprise type's glyph under a day's number (boards Main and Cal-Armo). */

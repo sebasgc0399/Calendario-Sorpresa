@@ -35,10 +35,21 @@ private val library = ConcurrentHashMap<PencilAsset, PencilPaths>()
 fun pencilPaths(context: Context, asset: PencilAsset): PencilPaths =
     library.getOrPut(asset) { PencilPaths(loadPencilShape(context.applicationContext, asset)) }
 
+/** Squared marks ([PencilShape.squared]), built once per process as [library] builds the marks themselves. */
+private val squaredLibrary = ConcurrentHashMap<Pair<PencilAsset, Float>, PencilPaths>()
+
+/** [asset]'s paths squared into a superellipse of exponent [squareness]; at 2 the mark itself. */
+fun pencilPaths(context: Context, asset: PencilAsset, squareness: Float): PencilPaths =
+    if (squareness == 2f) {
+        pencilPaths(context, asset)
+    } else {
+        squaredLibrary.getOrPut(asset to squareness) { PencilPaths(pencilPaths(context, asset).shape.squared(squareness)) }
+    }
+
 @Composable
-fun rememberPencilPaths(asset: PencilAsset): PencilPaths {
+fun rememberPencilPaths(asset: PencilAsset, squareness: Float = 2f): PencilPaths {
     val context = LocalContext.current
-    return remember(asset) { pencilPaths(context, asset) }
+    return remember(asset, squareness) { pencilPaths(context, asset, squareness) }
 }
 
 /**
@@ -90,7 +101,8 @@ class PencilPen {
 /**
  * A pencil mark filling [modifier]'s bounds, in [color]. [progress] is read
  * while drawing, so an animation driving it redraws without recomposing; it
- * defaults to the whole mark, as a mark already seen stays still.
+ * defaults to the whole mark, as a mark already seen stays still. A
+ * [squareness] over 2 squares the mark's corners ([PencilShape.squared]).
  */
 @Composable
 fun PencilMark(
@@ -99,8 +111,9 @@ fun PencilMark(
     modifier: Modifier = Modifier,
     alpha: Float = 1f,
     progress: (stroke: Int) -> Float = { 1f },
+    squareness: Float = 2f,
 ) {
-    val paths = rememberPencilPaths(asset)
+    val paths = rememberPencilPaths(asset, squareness)
     val pen = remember { PencilPen() }
     Canvas(modifier) { pen.draw(this, paths, color, alpha, progress) }
 }
