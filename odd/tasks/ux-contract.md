@@ -103,3 +103,12 @@ Branch: `feat/ux-contract` from main `fc91baf`. Delivery: work-unit commits; the
   - `TEST_PHOTO_DAYS` is now `[24]`, and the README follows.
 
   Rerun: 122 PASS / 0 FAIL, exit 0, 14 SKIP, all waiting for a day with a surprise to open. Day 14 opens at the next midnight with its surprise already seeded, so a run after it proves the open side. No re-seed is needed before that midnight.
+- **L10** (2026-12-14, after 00:17 Bogotá) Day 14 has opened. `npm run check:lock` returned exit 0: 147 PASS / 0 FAIL / 8 SKIP, against 122 / 0 / 14 on the 13th. Day 14's open-side probes now run. The 8 left SKIP for these reasons:
+  - The builder's seen mark has no unmarked unlocked day left.
+  - The deadline check's day (15) is a video.
+  - The two voucher probes wait for day 22.
+  - The conversation after its day needs a past day with a seen mark.
+  - Joining by code is seed-only by design.
+  - Filling a day left empty waits for the midnight job to mark one.
+  - The challenge proof waits for day 23.
+
