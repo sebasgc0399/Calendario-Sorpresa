@@ -272,7 +272,12 @@ So "ready for the phone pass" means:
 | A7 | S10 | UX's pairing answers: «Tengo una invitación» into P2's content, P3 read-only while checking, EditorStatus's check only for a finished success | inline | done (L14) | 9019ae7 |
 | A6 | S0–S10 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | done (L15) | B1, N1 and N4 corrected in ec07940, 944472e; scoped recheck FIXED |
 | A8 | S1–S7 (phone pass 1) | The parent's rulings on pass 1: N7, a filled day's preparation, the day subtitle, «Actualizando…» overlay, the empty ideas area with text 101, days before a mid-month calendar | inline | done (L17, L18) | f392675, 10e567b, d277844, 1fd5ab0, 4eb452a, 2fb3dfd |
-| A9 | S1, S7 (window 2) | Window 2 on the emulator: X1, the editor's form jumping 64 dp when its ideas list arrives; X2, a notebook page's rules at a larger font | inline | done (L19), emulator re-check running | 0067057, 49a5a6e |
+| A9 | S1, S7 (window 2) | Window 2 on the emulator: X1, the editor's form jumping 64 dp when its ideas list arrives; X2, a notebook page's rules at a larger font; UX's dark toast and the late slide (L20) | inline | done (L19, L20) | 0067057, 49a5a6e, 9905ad4, c495550 |
+| A10 | S1–S7 (addendum 3–7, 13 colors) | Account: «Salir de la cuenta» as a Secondary, one sheet height, the pinned-block band, the colors and ledger system bars, the picker circle | delegated writer, parallel (disjoint surfaces, several minutes each), branch `feat/ux-w2-account` | in progress | |
+| A11 | S1–S7 (addendum 1, 2, 10, 15 roulette) | The deadline picker's current value and 48 dp cells; «¡Girar!» pinned | delegated writer, parallel, branch `feat/ux-w2-picker` | in progress | |
+| A12 | S1–S7 (addendum 8, 9, 13, 14, 15 sheet and photo) | The quick-messages heading fit, the empty past day centred, the top bar's NBSP, the overline's dot | delegated writer, parallel, branch `feat/ux-w2-day` | in progress | |
+| A13 | S1–S7 (addendum 11, 12, 5's calendar wiring) | The legend's 16 dp FlowRow, the notice clear of the bar | inline | 11 and 12 done; 5's wiring waits for A10 | 33bbe00 |
+| A14 | F1 (back-tail check 1) | Open for 1.0.1 by the parent's ruling: re-check with a finger on the phone once 1.0.0 is installed | — | open | |
 
 ## Log
 
@@ -395,3 +400,10 @@ So "ready for the phone pass" means:
   - **Sent to UX:** at fs 1.3 the «Actualizando…» patch covers the last row's lock icons for about 1 s; the recommendation is to accept it. Offline, the patch staying with the cache is W2-2's expected behaviour.
   - **Checks:** RED was compile errors for `settled` and `notebookCardRules`. GREEN: the focused classes passed (EditorIdeasStateTest 7, NotebookCardRulesTest 2, NotebookRulesTest 5, AuditDayIdeasTest 2). The full run passed 1115 tests with 0 failures, and assembleDebug built.
   - **Risk:** item 6 for the Compose wiring (the fade gate, the drawn rules). The logic under it is pinned, and the emulator re-check covers the rest.
+- **L20** (2026-12-13) UX's rulings on window 2, with the parent's gate.
+  - **The toast:** UX asked for the «Actualizando…» patch as a dark toast. Their reasons: «the patch is the page's own colour with no edge, so where it covers something you can't see the patch»; and «inverseSurface (the ink), fully rounded, padding 16 × 8 dp … bodyLarge, scheme.inverseOnSurface, maxLines = 1». Done in 9905ad4.
+  - **X1 and X2** were accepted, with one condition on X1: «if the day's ideas arrive after the 500 ms cap, the form must not jump again». Done in c495550.
+  - **The addendum:** 14 fixes, plus 3 nits under item 15. It is kept verbatim in the scratchpad's `ux-addendum-w2.md`.
+  - **The gate**, verbatim: «Must ship: items 1–12. Best effort, same as the nits: items 13–14 … and item 15's three nits. If they aren't done by morning, they go to 1.0.1.»
+  - **F1:** the parent ruled «no change for 1.0.0. It moves to 1.0.1 … re-check it with a finger on the phone once 1.0.0 is installed, then fix it if it reproduces» (A14, open).
+  - **How the work is split:** three parallel writers on separate worktrees branched from c495550 (A10–A12), and 11 and 12 inline. Merges, one suite run, then one emulator re-shoot.
