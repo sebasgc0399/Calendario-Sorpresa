@@ -30,7 +30,7 @@ class AlbumTest {
         palette = null,
     )
 
-    private val christmas = SpecialDay(CHRISTMAS_DATE, Occasion.CHRISTMAS)
+    private val christmas = SpecialDay(CHRISTMAS_DATE.atYear(2026), Occasion.CHRISTMAS)
 
     private fun at(year: Int, month: Int, day: Int, hour: Int = 0): Instant =
         LocalDate.of(year, month, day).atTime(hour, 0).atZone(bogota).toInstant()
