@@ -20,7 +20,7 @@ private const val HOST = "10.0.2.2"
 // The ports of firebase.json's emulators block. No Functions emulator runs
 // there: the AI callables then fail on the host instead of reaching the cloud.
 private const val AUTH_PORT = 9099
-private const val FIRESTORE_PORT = 8080
+private const val FIRESTORE_PORT = 8085
 private const val STORAGE_PORT = 9199
 private const val FUNCTIONS_PORT = 5001
 

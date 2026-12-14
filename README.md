@@ -110,7 +110,7 @@ it asks Google for an OAuth client that does not exist, in place of the cloud
 project's.
 
 ```sh
-npm run emulators       # Auth 9099, Firestore 8080, Storage 9199; Java 21+ on the PATH; Ctrl+C stops them
+npm run emulators       # Auth 9099, Firestore 8085, Storage 9199; Java 21+ on the PATH; Ctrl+C stops them
 npm run seed:emulator   # in another terminal, after every start: the emulators keep nothing
 cd android
 ./gradlew :app:installDebug -PfirebaseEmulators=true   # with only the Android emulator connected
@@ -127,6 +127,11 @@ is not a `demo-` one.
 build only: without it, and in every release build, the app is the usual one.
 Build without it before installing on a phone. After the emulators restart,
 clear the app's data: its session and cache belong to the run before.
+
+Flagged builds still carry the cloud project's google-services values; only
+the demo app the switch starts first keeps the app off them. Before adding any
+other Firebase SDK (Crashlytics, Analytics), route it to the emulators or turn
+it off in emulator mode.
 
 ## Seed and lock check
 

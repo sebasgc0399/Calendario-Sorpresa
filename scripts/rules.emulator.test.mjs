@@ -18,7 +18,7 @@ import {
 
 const PROJECT = process.env.GCLOUD_PROJECT ?? 'demo-calendario-sorpresas'
 if (!PROJECT.startsWith('demo-')) throw new Error(`Refusing to run against ${PROJECT}: only a demo- project.`)
-const FIRESTORE = (process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080').split(':')
+const FIRESTORE = (process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8085').split(':')
 const AUTH = process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099'
 
 const apps = []
