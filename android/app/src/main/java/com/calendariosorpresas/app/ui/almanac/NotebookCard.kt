@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.ui.theme.AlmanacType
@@ -30,9 +31,28 @@ import com.calendariosorpresas.app.ui.theme.LocalPalette
 private val NotebookShape = RoundedCornerShape(2.dp)
 
 /**
- * A notebook page (board "Main", «Las X»): rules 24 apart, so [content] set in
- * 24-high lines sits on them, and a margin line on the left. Its tones follow
- * the palette on screen.
+ * Where a notebook page's rules go, down from its top, on a page [height]
+ * high: 11 into the first line of text, which starts under the page's 12 of
+ * padding, then one every [AlmanacType.notebookLine] line. The text's lines
+ * are sp, so the part inside them is sp too: with a larger font the rules
+ * spread with the lines instead of running through the letters.
+ */
+internal fun Density.notebookCardRules(height: Float): List<Float> {
+    val rules = mutableListOf<Float>()
+    val line = AlmanacType.notebookLine.lineHeight.toPx()
+    var y = 12.dp.toPx() + 11.sp.toPx()
+    while (y < height) {
+        rules += y
+        y += line
+    }
+    return rules
+}
+
+/**
+ * A notebook page (board "Main", «Las X»): a rule under each of its 24-high
+ * lines ([notebookCardRules]), so [content] set in them sits on the rules at
+ * any font size, and a margin line on the left. Its tones follow the palette
+ * on screen.
  */
 @Composable
 fun NotebookCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -47,12 +67,9 @@ fun NotebookCard(modifier: Modifier = Modifier, content: @Composable ColumnScope
             }
             .background(tones.notebook, NotebookShape)
             .drawBehind {
-                val step = 24.dp.toPx()
                 val rule = 1.dp.toPx()
-                var y = step - rule
-                while (y < size.height) {
+                for (y in notebookCardRules(size.height)) {
                     drawRect(tones.notebookRule, Offset(0f, y), size.copy(height = rule))
-                    y += step
                 }
                 drawRect(tones.notebookMargin, Offset(16.dp.toPx(), 0f), size.copy(width = rule))
             }
