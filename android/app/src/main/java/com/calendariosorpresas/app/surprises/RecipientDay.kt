@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +54,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.max
 
 internal sealed interface RecipientState {
     data object Loading : RecipientState
@@ -223,7 +225,7 @@ private fun RecipientContent(
     when (val current = state) {
         RecipientState.Loading, RecipientState.Error, RecipientState.Waiting -> Unit
         is RecipientState.Locked -> if (recipientShowsEmptySheet(current, leftEmpty)) {
-            EmptyDay(unlockAt, current.mark, closedDayText(unlockAt, now, isEmpty = true))
+            EmptyDay(unlockAt, current.mark, closedDayText(unlockAt, now, isEmpty = true), room = stateHeight)
         }
         is RecipientState.Ready -> Column {
             SurpriseContent(
@@ -368,19 +370,47 @@ internal fun sheetCaps(date: LocalDate): Pair<String, String> =
     DateTimeFormatter.ofPattern("MMMM", spanish).format(date).uppercase(spanish) to
         DateTimeFormatter.ofPattern("EEEE", spanish).format(date).uppercase(spanish)
 
+/** The empty day's top gap without a room to centre in, as it always had (the album's day). */
+private val EmptyDayMinTop = 14.dp
+
+/**
+ * Where the empty day's group starts in its [room], in px (UX window 2, item
+ * 9): centred between the header's rule, [ruleGap] above the room, and the
+ * room's end at nav + 24; never above [minTop], so a group taller than its
+ * room starts where it did before and the page scrolls.
+ */
+internal fun emptyDayTop(room: Int, ruleGap: Int, group: Int, minTop: Int): Int =
+    max(minTop, (room + ruleGap - group) / 2 - ruleGap)
+
+/**
+ * The group placed in [room] ([emptyDayTop]): the room under the day's
+ * header, less the content's gaps ([DayContentTop] above, 24 dp above the
+ * navigation bar); none puts it [EmptyDayMinTop] under the top.
+ */
+private fun Modifier.centredUnderHeader(room: Dp): Modifier = layout { measurable, constraints ->
+    val group = measurable.measure(constraints.copy(minHeight = 0))
+    val roomPx = room.roundToPx()
+    val ruleGap = if (roomPx > 0) DayContentTop.roundToPx() else 0
+    val top = emptyDayTop(roomPx, ruleGap, group.height, EmptyDayMinTop.roundToPx())
+    val height = max(roomPx, top + group.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(group.width, height) { group.place(0, top) }
+}
+
 /**
  * The day left empty (board Abrir-Estados): its torn-off sheet, crossed with
  * the pencil only once the server's [mark] says it cost an X, its [headline],
  * centred, and the line under it ([emptyDayNote]), for the recipient or the
  * builder ([isBuilder]; the judge's Q2, doc L63: the same look from both sides).
+ * The day's page gives the [room] under its header: the group sits centred
+ * between the header's rule and nav + 24, the same for both roles.
  */
 @Composable
-internal fun EmptyDay(unlockAt: Instant, mark: EmptyMark?, headline: String, isBuilder: Boolean = false) {
+internal fun EmptyDay(unlockAt: Instant, mark: EmptyMark?, headline: String, isBuilder: Boolean = false, room: Dp = 0.dp) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 14.dp),
+            .centredUnderHeader(room),
     ) {
         EmptySheet(dayDateOf(unlockAt), crossed = emptySheetCrossed(mark))
         Text(

@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -146,7 +147,9 @@ private enum class SaveStatus { Idle, Saving, Saved, Failed }
  * Once the builder changes the day here, the read no longer replaces what
  * they see, and a day that can still change is read afresh next time
  * ([builderKeepsRead]). The read's wait is the [contentSlot]'s
- * ([DayContentSlot]): its skeleton, and its error row with «Reintentar».
+ * ([DayContentSlot]): its skeleton, and its error row with «Reintentar». A
+ * day left empty for good centres its sheet ([EmptyDay]) in the [stateHeight]
+ * under the header, as the recipient's does.
  */
 @Composable
 internal fun BuilderDay(
@@ -157,6 +160,7 @@ internal fun BuilderDay(
     isSpecialDay: Boolean,
     header: DayHeaderSlot,
     contentSlot: DaySlot = DaySlot(),
+    stateHeight: Dp = 0.dp,
     onHeader: (BuilderHeader) -> Unit,
 ) {
     val key = DayReadKey(calendarId, dayId, isBuilder = true)
@@ -216,6 +220,7 @@ internal fun BuilderDay(
                 mark = current.mark,
                 headline = "Este día quedó vacío: pasó su medianoche sin sorpresa y ya no se puede armar.",
                 isBuilder = true,
+                room = stateHeight,
             )
             BuilderState.Empty, is BuilderState.Typed -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 when {

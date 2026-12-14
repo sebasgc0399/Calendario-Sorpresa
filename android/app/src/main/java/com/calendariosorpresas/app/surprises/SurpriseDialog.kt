@@ -115,7 +115,7 @@ internal fun DayScreen(
     // The scrolling area's height and the header's, for the room a centred state takes under the header (F4).
     var viewportHeight by remember { mutableIntStateOf(0) }
     var headerHeight by remember { mutableIntStateOf(0) }
-    val stateHeight = with(density) { (viewportHeight - headerHeight).toDp() } - ContentTop - ContentBottom
+    val stateHeight = with(density) { (viewportHeight - headerHeight).toDp() } - DayContentTop - ContentBottom
     Surface(
         modifier = modifier
             .fillMaxSize()
@@ -147,12 +147,21 @@ internal fun DayScreen(
                 Column(
                     contentModifier
                         .fillMaxWidth()
-                        .padding(start = Spacing.Side, end = Spacing.Side, top = ContentTop, bottom = ContentBottom),
+                        .padding(start = Spacing.Side, end = Spacing.Side, top = DayContentTop, bottom = ContentBottom),
                 ) {
                     // Body text as the dialog had it, and as the boards' state lines are: the body style (S6).
                     ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
                         if (isBuilder) {
-                            BuilderDay(calendarId, dayId, dayNumber, unlockAt, isSpecialDay, header = slot, contentSlot = contentSlot) {
+                            BuilderDay(
+                                calendarId,
+                                dayId,
+                                dayNumber,
+                                unlockAt,
+                                isSpecialDay,
+                                header = slot,
+                                contentSlot = contentSlot,
+                                stateHeight = stateHeight.coerceAtLeast(0.dp),
+                            ) {
                                 builderRead = it
                             }
                         } else {
@@ -177,8 +186,8 @@ internal fun DayScreen(
     }
 }
 
-/** The gaps above and under the day's content, under its header. */
-private val ContentTop = 20.dp
+/** The gaps above and under the day's content, under its header; the empty day centres across the top one too. */
+internal val DayContentTop = 20.dp
 private val ContentBottom = 24.dp
 
 /**
