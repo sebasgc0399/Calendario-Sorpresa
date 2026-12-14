@@ -477,6 +477,7 @@ private fun EmptySheet(date: LocalDate, crossed: Boolean) {
                 .fillMaxWidth()
                 .padding(top = 26.dp),
         )
+        // 42 dp down, so the number clears the weekday by about 9 dp (UX window 2, item 15: it was 2).
         Text(
             text = "${date.dayOfMonth}",
             style = MaterialTheme.typography.displayLarge.copy(fontSize = numberSize, lineHeight = numberSize),
@@ -484,7 +485,7 @@ private fun EmptySheet(date: LocalDate, crossed: Boolean) {
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 50.dp),
+                .padding(top = 42.dp),
         )
         Text(
             text = weekday,
@@ -501,8 +502,9 @@ private fun EmptySheet(date: LocalDate, crossed: Boolean) {
                 asset = PencilAsset.GRID_X,
                 color = MaterialTheme.colorScheme.primary,
                 alpha = 0.9f,
+                // Over the number, 4 dp above its box, as before it rose.
                 modifier = Modifier
-                    .padding(start = 26.dp, end = 26.dp, top = 46.dp)
+                    .padding(start = 26.dp, end = 26.dp, top = 38.dp)
                     .fillMaxWidth()
                     .height(150.dp),
             )
