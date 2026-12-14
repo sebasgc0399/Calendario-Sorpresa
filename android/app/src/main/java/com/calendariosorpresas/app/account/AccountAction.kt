@@ -88,10 +88,12 @@ private val Return = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
  * settings: the calendar page no longer has its own button.
  *
  * Once paired, the list opens with the dates (U2.5, U2.6, A19): «Tu
- * cumpleaños», each of the couple's dates by its name and «Agregar fecha
- * especial», read from the couple that [ledger]'s listener already holds.
- * Each opens its page in place, with the month-day picker; a choice saves at
- * once, and «Quitar» deletes the date and fades back to the list (A17).
+ * cumpleaños», «Días que celebras» (answer 110), each of the couple's dates by
+ * its name and «Agregar fecha especial», read from the couple that [ledger]'s
+ * listener already holds. Each opens its page in place, the dates' with the
+ * month-day picker; a choice saves at once, and «Quitar» deletes the date and
+ * fades back to the list (A17). «Días que celebras» has its switches instead,
+ * each saved at once.
  * «Agregar fecha especial» asks the date's name first, on its own page over
  * the sheet (answer 104), and the day after it: the date and its name are
  * written together once the day is chosen.
@@ -246,6 +248,9 @@ fun AccountAction(
                     // shownPage keeps the date pages for a couple of two, so the ledger is there.
                     AccountPage.Birthday -> ledger?.let {
                         BirthdayPage(uid = user.uid, ledger = it, saves = dateSaves, onBack = { go(AccountPage.Home) })
+                    }
+                    AccountPage.CelebratedDays -> ledger?.let {
+                        CelebratedDaysPage(uid = user.uid, ledger = it, saves = dateSaves, onBack = { go(AccountPage.Home) })
                     }
                     is AccountPage.Anniversary -> ledger?.let {
                         // Its own state per anniversary: the picker reads its date once, as it first shows.
