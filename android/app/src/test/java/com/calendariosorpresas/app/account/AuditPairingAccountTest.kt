@@ -12,9 +12,10 @@ import org.junit.Test
 class AuditPairingAccountTest {
 
     @Test
-    fun `the question before removing an anniversary is text 96, word for word`() {
-        assertEquals("¿Quitar este aniversario?", REMOVE_ANNIVERSARY_TITLE)
-        assertEquals("Tu pareja también deja de verlo.", REMOVE_ANNIVERSARY_TEXT)
+    fun `the question before removing a date is text 106, word for word`() {
+        // Answer 106 replaces 96 («¿Quitar este aniversario?»): not every special date is an anniversary.
+        assertEquals("¿Quitar esta fecha especial?", REMOVE_ANNIVERSARY_TITLE)
+        assertEquals("Tu pareja también deja de verla.", REMOVE_ANNIVERSARY_TEXT)
         assertEquals("Quitar", REMOVE_ANNIVERSARY_CONFIRM)
         assertEquals("Cancelar", CANCEL_TEXT)
     }

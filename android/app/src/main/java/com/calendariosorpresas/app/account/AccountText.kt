@@ -31,9 +31,13 @@ internal const val SIGN_OUT_ENTRY = "Salir de la cuenta"
 internal fun signOutEntryLabel(signingOut: Boolean): String =
     if (signingOut) signOutLabel(signingOut = true) else SIGN_OUT_ENTRY
 
-/** The question before an anniversary leaves (UX batch, text 96): anniversaries are shared. */
-internal const val REMOVE_ANNIVERSARY_TITLE = "¿Quitar este aniversario?"
-internal const val REMOVE_ANNIVERSARY_TEXT = "Tu pareja también deja de verlo."
+/**
+ * The question before one of the couple's dates leaves (answer 106, which
+ * replaces text 96: not every special date is an anniversary). The dates are
+ * shared.
+ */
+internal const val REMOVE_ANNIVERSARY_TITLE = "¿Quitar esta fecha especial?"
+internal const val REMOVE_ANNIVERSARY_TEXT = "Tu pareja también deja de verla."
 internal const val REMOVE_ANNIVERSARY_CONFIRM = "Quitar"
 
 /** The album's line when no calendar month is shown: the album's own words (board Album-Lista). */
