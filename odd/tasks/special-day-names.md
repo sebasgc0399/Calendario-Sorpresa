@@ -25,12 +25,16 @@ Branch: `feat/special-day-names` from main `dcb543f` (contract side, worktree `D
 
 | ID | Specs | Route | Status | Evidence |
 |---|---|---|---|---|
-| T1 | S3 | inline (parent): rules + emulator rule tests | open | |
-| T2 | S4 | inline (parent): functions ai.js/aiModel.js + tests | open | |
-| T3 | S5 | UX session: copy and screens | open | |
-| T4 | S6 | AO: the app, after T1's contract and T3's spec | open | |
+| T1 | S3 | inline (parent): rules + emulator rule tests | done | `4639ca4`; RED 6/21, GREEN 21/21 (`npm run test:rules`) |
+| T2 | S4 | inline (parent): functions ai.js/aiModel.js + tests | done | `5684d67`; RED on the missing exports, GREEN 52/52 (`npm test`), lint 0 |
+| T3 | S5 | UX session: copy and screens | done | spec accepted; texts are CLAUDE.md answers 102-108 (`f37605a`) |
+| T4 | S6 | AO: the app, after T1's contract and T3's spec | in progress | branch `feat/special-day-names-app` |
 | T5 | S7 | parent: merge, deploy rules and functions, release build, tag | open | |
 
 ## Log
 
 - **L1** 2026-12-14, the user, verbatim: «Encontre un inconveniente yo puedo agregar aniversacio y agregar mas aniversarios, pero no todos los dias especiales son aniversarios».
+- **L2** 2026-12-14, T1: there were no local emulator tests (every rule was proved by check:lock against the cloud, now production). Added `npm run test:rules`: the Auth and Firestore emulators for `demo-calendario-sorpresas` and `scripts/rules.emulator.test.mjs`, which refuses any non-demo project. RED: the six allowed cases failed on the old rules; GREEN 21/21 after `validAnniversaryNames`/`isDayName`.
+- **L3** 2026-12-14, T3: the UX spec arrived and was accepted whole. Its item 6 overrides my lean: a calendar's title follows a rename until its month ends, written by each builder's app (verified: the calendars update rule lets the builder change `title`). Texts recorded as answers 102-108; 103 replaces 85, 106 replaces 96.
+- **L4** 2026-12-14, T2: found that `aiModel.js` hardcoded the six special days of the old test couple (`SPECIAL_DAYS`), so the AI heard the wrong special days for the real couple. Fixed in scope of S4: the prompts read the couple's dates and names at call time (`datesOf`), birthdays first, 29 February on the 28th, as the app's `specialDayOn`. A rename changes the basis, so the day's ideas are prepared again.
+- **L5** 2026-12-14, T4: AO asked how to shoot screens without production; decided (a) a debug-only switch to the local Emulator Suite, every Firebase call to 10.0.2.2 including Functions, a demo- project id, and a committed emulator seed that refuses non-demo projects.
