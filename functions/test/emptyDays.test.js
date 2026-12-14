@@ -34,7 +34,16 @@ test('a day is due once its midnight passed, if it existed before then and is no
   // Running twice changes nothing: the first run marked it.
   assert.equal(isDue({ ...day, emptyAt: { seconds: 1 } }, RUN), false, 'already marked empty')
   // A calendar created mid-month: its builder never had the past days.
-  assert.equal(isDue({ ...day, createdAt: MIDNIGHT + 1 }, RUN), false, 'created after its midnight')
+  assert.equal(isDue({ ...day, createdAt: MIDNIGHT + 1, calendarCreatedAt: MIDNIGHT + 1 }, RUN), false, 'created after its midnight')
+})
+
+test('a day written after its midnight is due when its calendar existed before that midnight', () => {
+  // The app repaired a day missing since the calendar was created: the rules
+  // refuse it a surprise, so it can only be empty.
+  const late = { unlockAt: MIDNIGHT, createdAt: MIDNIGHT + DAY_MS, calendarCreatedAt: MIDNIGHT - 20 * DAY_MS }
+  assert.equal(isDue(late, RUN + DAY_MS), true)
+  assert.equal(isDue({ ...late, emptyAt: { seconds: 1 } }, RUN + DAY_MS), false, 'already marked empty')
+  assert.equal(isDue({ ...late, calendarCreatedAt: MIDNIGHT }, RUN + DAY_MS), false, 'a calendar created at that midnight')
 })
 
 // check:lock's calendars carry scratch: true; the job skips them, exactly the
@@ -155,17 +164,21 @@ function fakeDb(docs) {
   }
 }
 
-/** Judges day 10 of a Christmas calendar created at [createdAt], one minute after that day's midnight. */
-async function judgeDayTen(createdAt) {
+/**
+ * Judges day 10 of a Christmas calendar created at [createdAt], its day
+ * document written at [dayWrittenAt], at [runAt] (one minute after that day's
+ * midnight).
+ */
+async function judgeDayTen(createdAt, dayWrittenAt = createdAt + 1000, runAt = RUN) {
   const db = fakeDb({
     'calendars/c': {
       data: { builderUid: 'b', recipientUid: 'r', coupleId: 'k', targetDate: Timestamp.fromMillis(CHRISTMAS), timeZone: 'America/Bogota' },
       createTime: createdAt,
     },
-    'calendars/c/days/10': { data: { number: 10, unlockAt: Timestamp.fromMillis(MIDNIGHT) }, createTime: createdAt + 1000 },
+    'calendars/c/days/10': { data: { number: 10, unlockAt: Timestamp.fromMillis(MIDNIGHT) }, createTime: dayWrittenAt },
     'couples/k': { data: { xCounts: { b: 2 }, debts: {}, debtAmount: 50000 }, createTime: 0 },
   })
-  const now = Timestamp.fromMillis(RUN)
+  const now = Timestamp.fromMillis(runAt)
   const calendar = db.snap('calendars/c')
   const outcome = await judgeDay(db, calendar, calendar.ref.collection('days').doc('10'), now)
   return { outcome, writes: db.writes, now }
@@ -187,4 +200,10 @@ test('outside a grace month an empty day adds its X, and the third opens the deb
     { path: 'couples/k', data: { 'xCounts.b': 3, 'debts.b': debt } },
   ])
   assert.deepEqual(outcome, { number: 10, x: 3, debt })
+})
+
+test('a day written after its midnight is marked empty as a grace day, without an X, even outside a grace month', async () => {
+  const { outcome, writes, now } = await judgeDayTen(GRACE_LINE, MIDNIGHT + 60 * 60 * 1000, RUN + DAY_MS)
+  assert.deepEqual(writes, [{ path: 'calendars/c/days/10', data: { emptyAt: now, grace: true } }], 'the couple is not written')
+  assert.deepEqual(outcome, { number: 10, x: null, debt: null })
 })
