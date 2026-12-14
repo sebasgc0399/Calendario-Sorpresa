@@ -25,6 +25,12 @@ Branch: `feat/special-day-names` from main `dcb543f` (contract side, worktree `D
   - Mexico's Día del Amor y la Amistad is 14 February, already special as San Valentín: nothing to add.
   - Occasion id `friendship`. A day that is several special days is named in this order: the birthdays, Christmas, Valentine's Day, Amor y Amistad, the anniversaries. September's calendar is the partner's birthday in their birthday month, otherwise Amor y Amistad.
   - Copy (title, countdown, calendar title) from the UX session, recorded as numbered answers.
+- **S9** Personal days. The user, verbatim: «Tambien agrega el dia del hombre y la mujer y dia del ingeniero».
+  - Dates, verified by web search on 2026-12-14: Día de la Mujer, 8 March in both countries; Día del Hombre, 19 March in Colombia (San José) and 19 November in Mexico; Día del Ingeniero, 17 August in Colombia (the de facto date) and 1 July in Mexico.
+  - Decision (the parent, under the standing delegation): these days belong to one person, so each member marks for themselves which ones they celebrate, as with their own birthday. The app never infers gender or profession. Where the countries differ, both dates are offered: `womens-day` (03-08), `mens-day-co` (03-19), `mens-day-mx` (11-19), `engineers-day-co` (08-17), `engineers-day-mx` (07-01).
+  - Contract: `couples/{id}.personalDays` is an optional map from uid to a list of those ids, without repeats; each member writes only their own entry.
+  - A marked day is a special day of the couple, like a birthday: its day is marked special and the type is picked by hand, and the AI hears whose day it is. It makes its month get a calendar from the partner to its owner. Unlike a birthday, it never stops its owner from building that month. September-style priority for the calendar's occasion: the partner's birthday in their birthday month, then Christmas, Valentine's Day, Amor y Amistad, the earliest anniversary, then the partner's personal day.
+  - Copy and the «Tu cuenta» screen from the UX session, recorded as numbered answers.
 
 ## Tasks
 
@@ -37,6 +43,10 @@ Branch: `feat/special-day-names` from main `dcb543f` (contract side, worktree `D
 | T6 | S8 | inline (parent): functions, the AI hears Amor y Amistad; README occasions | open | |
 | T7 | S8 | UX session: Amor y Amistad's copy | open | |
 | T8 | S8 | AO: the app, Occasion `friendship`, a moving special day, September's calendar | open | |
+| T9 | S9 | inline (parent): rules `personalDays` + emulator tests | open | |
+| T10 | S9 | inline (parent): functions, the AI hears the personal days and whose they are | open | |
+| T11 | S9 | UX session: the personal days' copy and «Tu cuenta» screen | open | |
+| T12 | S9 | AO: the app, personal days in «Tu cuenta», the grid, the month rule | open | |
 | T5 | S7 | parent: merge, deploy rules and functions, release build, tag | open | |
 
 ## Log
@@ -47,3 +57,4 @@ Branch: `feat/special-day-names` from main `dcb543f` (contract side, worktree `D
 - **L4** 2026-12-14, T2: found that `aiModel.js` hardcoded the six special days of the old test couple (`SPECIAL_DAYS`), so the AI heard the wrong special days for the real couple. Fixed in scope of S4: the prompts read the couple's dates and names at call time (`datesOf`), birthdays first, 29 February on the 28th, as the app's `specialDayOn`. A rename changes the basis, so the day's ideas are prepared again.
 - **L5** 2026-12-14, T4: AO asked how to shoot screens without production; decided (a) a debug-only switch to the local Emulator Suite, every Firebase call to 10.0.2.2 including Functions, a demo- project id, and a committed emulator seed that refuses non-demo projects.
 - **L6** 2026-12-14, the user asked: «Se tiene en cuenta todas las fechas especiales asi como navidad el resto de meses? con san valentin, o fechas generales de pareja o que se comparte con pareja?». Answered: Christmas, Valentine's Day, both birthdays and up to two own dates; no general couple dates. Offered Amor y Amistad as a fixed date, or a higher limit of own dates. The user: «Si la fecha o fechas que son para colombia y mexico». Verified by web search: Colombia, the third Saturday of September since 1969; Mexico, 14 February. Added S8 and T6-T8; ships in 1.1.0.
+- **L7** 2026-12-14, the user: «Tambien agrega el dia del hombre y la mujer y dia del ingeniero». Dates verified by web search (Colombia and Mexico differ for the Hombre and the Ingeniero). Decided: personal days each member marks for themselves, both countries' dates offered. Added S9 and T9-T12; ships in 1.1.0.
