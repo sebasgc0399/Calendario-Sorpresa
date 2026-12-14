@@ -140,6 +140,15 @@ suspend fun loadSeenDayIds(calendarId: String): Set<String> =
         .toSet()
 
 /**
+ * The [days] that may hold a surprise waiting at [now]: opened, and not left
+ * empty. A day left empty (before the calendar existed, or judged empty by the
+ * server) never holds one, and the rules refuse the recipient's read of a
+ * surprise that does not exist, so it is not read at all.
+ */
+internal fun waitingCandidates(days: List<CalendarDay>, now: Instant): List<CalendarDay> =
+    days.filter { !it.leftEmpty && !it.unlockAt.isAfter(now) }
+
+/**
  * The newest day of the recipient's [opening] calendar that has opened by
  * [now], holds a filled surprise and has no seen mark; null when there is none.
  *
@@ -152,7 +161,7 @@ suspend fun loadSeenDayIds(calendarId: String): Set<String> =
  */
 suspend fun findWaitingSurprise(opening: LoadedCalendar, now: Instant): WaitingSurprise? {
     val calendarId = opening.calendar.id
-    val opened = opening.days.filter { !it.unlockAt.isAfter(now) }
+    val opened = waitingCandidates(opening.days, now)
     if (opened.isEmpty()) return null
     val seen = loadSeenDayIds(calendarId)
     opened.filter { it.id !in seen }
