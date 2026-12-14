@@ -49,8 +49,12 @@ internal fun partnerLine(partnerEmail: String): String = "Tu pareja: $partnerEma
 /** What the colors entry says: the palette of the calendar the person builds. */
 internal fun colorsSummary(palette: Palette): String = "El que armas: ${palette.label}"
 
-/** The colors page's line above its title: which calendar it colors. */
-internal fun colorsContext(calendarTitle: String): String = "$calendarTitle · Tú lo armas"
+/**
+ * The colors page's line above its title: which calendar it colors. Its
+ * spaces before «·» and inside «Tú lo armas» don't break (U+00A0), so a long
+ * line wraps only after «·» (UX window 2, item 13).
+ */
+internal fun colorsContext(calendarTitle: String): String = "$calendarTitle · Tú lo armas"
 
 /** What the album entry says: which [month] goes into the album next, or what it keeps. */
 internal fun albumSummary(month: YearMonth?): String =

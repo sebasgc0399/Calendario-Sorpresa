@@ -51,7 +51,9 @@ class AccountTextTest {
 
     @Test
     fun `the colors page names the calendar it colors`() {
-        assertEquals("Navidad 2026 · Tú lo armas", colorsContext("Navidad 2026"))
+        // UX window 2, item 13: non-breaking spaces (U+00A0) before «·» and inside «Tú lo armas», so
+        // the line breaks after «·» rather than inside the phrase.
+        assertEquals("Navidad 2026 · Tú lo armas", colorsContext("Navidad 2026"))
     }
 
     @Test
