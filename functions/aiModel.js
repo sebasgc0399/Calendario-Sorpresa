@@ -66,16 +66,85 @@ The builder writes every line to the recipient, in the builder's register. Use t
 const REPLY_GUIDE = `Here you suggest replies in the day's conversation. You get only the message being answered, which the partner wrote. Its names were replaced: ${PARTNER} is the partner who wrote it and ${REPLIER} the person replying; write ${PARTNER} where a reply names the partner, and the real names go back in later. Emails, links and long numbers were removed. Each reply answers that message, in the replier's register, warm and short.`
 
 const OCCASIONS = { christmas: 'Navidad', valentines: 'San Valentín', anniversary: 'aniversario', birthday: 'cumpleaños' }
-// The six special days of answer 20, as in the app's Occasions.kt (SPECIAL_DAYS).
-const SPECIAL_DAYS = {
-  '11-03': 'cumpleaños',
-  '04-07': 'cumpleaños',
-  '02-14': 'San Valentín',
-  '12-24': 'Navidad',
-  '12-04': 'aniversario',
-  '07-09': 'aniversario',
-}
+// Christmas and Valentine's Day, as in the app's Occasions.kt (CHRISTMAS_DATE, VALENTINES_DATE).
+const CHRISTMAS_DAY = '12-24'
+const VALENTINES_DAY = '02-14'
+const MONTH_DAY = /^--((0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]))$/
+// The longest name the rules let a couple give one of its dates (isDayName).
+const MAX_NAME = 30
 const DAY_MS = 24 * 60 * 60 * 1000
+
+/** A couple that entered no dates: only Christmas and Valentine's Day are special. */
+export const NO_DATES = Object.freeze({ birthdays: [], anniversaries: [] })
+
+/** "07-09" from the "--07-09" java.time.MonthDay stores, or null. */
+function monthDayOf(value) {
+  return typeof value === 'string' ? (MONTH_DAY.exec(value)?.[1] ?? null) : null
+}
+
+/**
+ * The name a couple gave one of its dates, as one line of at most MAX_NAME
+ * characters, or null when it has none: the rules allow nothing else, but the
+ * console skips them. A name typed as the default reads as no name, as the app
+ * stores it.
+ */
+function dayName(value) {
+  if (typeof value !== 'string') return null
+  const line = [...value.replace(/[\p{Cc}\s]+/gu, ' ').trim()].slice(0, MAX_NAME).join('').trim()
+  return line === '' || line.toLowerCase() === 'aniversario' ? null : line
+}
+
+/**
+ * The couple's dates (couples/{id}: birthdays, anniversaries and their names)
+ * as the prompts read them: "MM-DD" days, each anniversary with its name or
+ * null. Whatever is malformed is left out.
+ */
+export function coupleDates(couple) {
+  const birthdays = couple?.birthdays !== null && typeof couple?.birthdays === 'object' ? Object.values(couple.birthdays) : []
+  const anniversaries = Array.isArray(couple?.anniversaries) ? couple.anniversaries : []
+  const names = couple?.anniversaryNames !== null && typeof couple?.anniversaryNames === 'object' && !Array.isArray(couple?.anniversaryNames) ? couple.anniversaryNames : {}
+  return {
+    birthdays: birthdays.map(monthDayOf).filter((day) => day !== null),
+    anniversaries: anniversaries
+      .map((value) => ({ day: monthDayOf(value), name: dayName(names[value]) }))
+      .filter(({ day }) => day !== null),
+  }
+}
+
+/** How a prompt names an anniversary: its name, quoted as data, or the anniversary. */
+function anniversaryLabel(name) {
+  return name === null ? 'aniversario' : JSON.stringify(name)
+}
+
+/** [monthDay] in [year]: a 29 February is on the 28th in other years (answer 83 A). */
+function onYear(monthDay, year) {
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  return monthDay === '02-29' && !leap ? '02-28' : monthDay
+}
+
+/**
+ * What special day [date] ("2026-12-04") is for the couple of [dates], or null:
+ * a birthday, Christmas, Valentine's Day or an anniversary, named in that order
+ * when one day is several, as the app's specialDayOn does.
+ */
+function specialDayOn(date, dates) {
+  const year = Number(date.slice(0, 4))
+  const days = [
+    ...dates.birthdays.map((day) => [day, 'cumpleaños']),
+    [CHRISTMAS_DAY, 'Navidad'],
+    [VALENTINES_DAY, 'San Valentín'],
+    ...dates.anniversaries.map(({ day, name }) => [day, anniversaryLabel(name)]),
+  ]
+  return days.find(([day]) => onYear(day, year) === date.slice(5))?.[1] ?? null
+}
+
+/** How a prompt names a calendar of [occasion] whose big day is [targetDay] ("2027-07-09"). */
+function calendarLabel(occasion, targetDay, dates) {
+  if (occasion !== 'anniversary') return OCCASIONS[occasion] ?? 'una fecha especial'
+  const year = Number(targetDay.slice(0, 4))
+  const date = dates.anniversaries.find(({ day }) => onYear(day, year) === targetDay.slice(5))
+  return anniversaryLabel(date?.name ?? null)
+}
 
 /** "2026-12-09": the date of [millis] in [timeZone]. */
 export function localDate(millis, timeZone) {
@@ -90,16 +159,18 @@ function longDate(millis, timeZone) {
 /**
  * What the model knows of a day: its calendar's occasion and big day
  * ([targetDate]), its own date ([unlockAt], local midnight in [timeZone]), how
- * many days are left, and whether it is one of the couple's special days.
- * Times are milliseconds.
+ * many days are left, and whether it is one of the special days of the couple
+ * ([dates], from coupleDates). A date the couple named is called by its name,
+ * quoted. Times are milliseconds.
  */
-export function describeDay({ occasion, targetDate, unlockAt, timeZone = DEFAULT_TIME_ZONE }) {
+export function describeDay({ occasion, targetDate, unlockAt, timeZone = DEFAULT_TIME_ZONE, dates = NO_DATES }) {
   const date = localDate(unlockAt, timeZone)
-  const left = Math.round((Date.parse(`${localDate(targetDate, timeZone)}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / DAY_MS)
+  const targetDay = localDate(targetDate, timeZone)
+  const left = Math.round((Date.parse(`${targetDay}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / DAY_MS)
   const countdown = left > 1 ? `${left} days before the big day` : left === 1 ? 'the day before the big day' : left === 0 ? 'the big day itself' : 'after the big day'
-  const special = SPECIAL_DAYS[date.slice(5)]
+  const special = specialDayOn(date, dates)
   return [
-    `Calendar: ${OCCASIONS[occasion] ?? 'una fecha especial'} (the big day is ${longDate(targetDate, timeZone)}).`,
+    `Calendar: ${calendarLabel(occasion, targetDay, dates)} (the big day is ${longDate(targetDate, timeZone)}).`,
     `Day of this surprise: ${longDate(unlockAt, timeZone)}, ${countdown}.`,
     `Special day: ${special ?? 'none'}.`,
   ].join('\n')

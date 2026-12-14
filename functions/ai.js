@@ -19,7 +19,7 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 import * as logger from 'firebase-functions/logger'
 import { defineSecret } from 'firebase-functions/params'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
-import { DEFAULT_TIME_ZONE, TYPES, dayBasis, localDate, prepareDay, streamOtherIdeas, suggestReplies, zoneOrDefault } from './aiModel.js'
+import { DEFAULT_TIME_ZONE, NO_DATES, TYPES, coupleDates, dayBasis, localDate, prepareDay, streamOtherIdeas, suggestReplies, zoneOrDefault } from './aiModel.js'
 import { isExplicit, scrubContacts } from './aiText.js'
 import { isFilled } from './emptyDays.js'
 
@@ -98,8 +98,22 @@ function timeZoneOf(calendar) {
   return zoneOrDefault(calendar.get('timeZone'))
 }
 
-/** What the prompts of points 1 and 3 know of a day (aiModel.describeDay), with the builder's [hints]. */
-function dayFacts(calendar, day, hints) {
+/**
+ * The special days of [calendar]'s couple (aiModel.coupleDates), read at call
+ * time so a renamed date reaches the next prompt; only the fixed ones when the
+ * calendar names no couple or its couple is gone.
+ */
+export async function datesOf(db, calendar) {
+  const coupleId = calendar.get('coupleId')
+  if (typeof coupleId !== 'string' || !ID.test(coupleId)) return NO_DATES
+  return coupleDates((await db.doc(`couples/${coupleId}`).get()).data())
+}
+
+/**
+ * What the prompts of points 1 and 3 know of a day (aiModel.describeDay), with
+ * the builder's [hints] and the couple's [dates].
+ */
+function dayFacts(calendar, day, hints, dates) {
   const unlockAt = day.get('unlockAt').toMillis()
   return {
     occasion: calendar.get('occasion'),
@@ -108,6 +122,7 @@ function dayFacts(calendar, day, hints) {
     timeZone: timeZoneOf(calendar),
     hints: hints.text,
     register: hints.register,
+    dates,
   }
 }
 
@@ -168,11 +183,11 @@ export const prepareIdeas = onCall({ ...CALLABLE, timeoutSeconds: 300 }, async (
   const open = days.filter((day) => isFillable(day, nowMs))
   if (open.length === 0) return { prepared: [], remaining: 0 }
 
-  const hints = await hintsOf(db, uid)
+  const [hints, dates] = await Promise.all([hintsOf(db, uid), datesOf(db, calendar)])
   const snapshots = await db.getAll(...open.flatMap((day) => [calendar.ref.collection('surprises').doc(day.id), calendar.ref.collection('ideas').doc(day.id)]))
   const due = open
     .map((day, index) => {
-      const facts = dayFacts(calendar, day, hints)
+      const facts = dayFacts(calendar, day, hints, dates)
       return { day, facts, basis: dayBasis(facts), surprise: snapshots[2 * index], ideas: snapshots[2 * index + 1] }
     })
     .filter(({ basis, surprise, ideas }) => !isFilled(surprise.data()) && ideas.get('basis') !== basis)
@@ -227,14 +242,14 @@ export const otherIdeas = onCall({ ...CALLABLE, timeoutSeconds: 150 }, async (re
   const day = await calendar.ref.collection('days').doc(dayId).get()
   if (!isFillable(day, Date.now())) throw new HttpsError('failed-precondition', 'This day can no longer be filled.')
   const ideasRef = calendar.ref.collection('ideas').doc(dayId)
-  const [hints, ideas] = await Promise.all([hintsOf(db, uid), ideasRef.get()])
+  const [hints, ideas, dates] = await Promise.all([hintsOf(db, uid), ideasRef.get(), datesOf(db, calendar)])
   if ((await takeQuota(db, uid, 'otherIdeas', 1)) === 0) throw capReached()
 
   const current = (ideas.get(`types.${type}.items`) ?? []).filter((line) => typeof line === 'string')
   const writer = ideaWriter(ideasRef, type, ideas.get(`types.${type}`))
   // Two tries of 60 s stay within the function's 150 s.
   const client = anthropic({ timeout: 60_000, maxRetries: 1 })
-  const { count, declined } = await aiCall('otherIdeas', () => streamOtherIdeas(client, dayFacts(calendar, day, hints), type, current, writer.write))
+  const { count, declined } = await aiCall('otherIdeas', () => streamOtherIdeas(client, dayFacts(calendar, day, hints, dates), type, current, writer.write))
   if (declined) await writer.undo()
   logger.info('Other ideas written', { calendarId, dayId, type, count, declined })
   return { count: declined ? 0 : count }
