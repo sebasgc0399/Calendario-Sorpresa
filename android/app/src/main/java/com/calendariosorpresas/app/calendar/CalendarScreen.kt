@@ -1595,32 +1595,13 @@ internal fun underNumber(look: DayLook): UnderNumber = when {
     else -> UnderNumber.NONE
 }
 
-/** A surprise type's glyph under a day's number, in dp (boards Main and Cal-Armo). */
-private const val DAY_GLYPH_DP = 12f
-
-/** The lock under a closed day's number, in dp. */
-private const val DAY_LOCK_DP = 9f
-
-/** «Por llenar»'s dashed line under the number: 2 dp of air over a 1.5 dp line. */
-private const val DAY_DASH_DP = 3.5f
-
 /**
- * The room under a day's number, in dp, for what [underNumber] puts there. On
- * the builder's grid it is always the glyph's, whatever the day's state, so no
- * number moves when the fills come in (T4b2's verifier, L41); the recipient's
- * grid keeps each its own.
+ * A surprise type's glyph under a day's number, in dp (boards Main and Cal-Armo),
+ * and the room under every day's number on both grids, whatever it shows there:
+ * no number moves when the fills come in (T4b2's verifier, L41), and every
+ * numeral of a row shares one baseline (UX 1.1.0, item g).
  */
-internal fun underNumberDp(look: DayLook, isBuilder: Boolean): Float =
-    if (isBuilder) {
-        DAY_GLYPH_DP
-    } else {
-        when (underNumber(look)) {
-            UnderNumber.NONE -> 0f
-            UnderNumber.LOCK -> DAY_LOCK_DP
-            UnderNumber.GLYPH, UnderNumber.GLYPH_ROOM -> DAY_GLYPH_DP
-            UnderNumber.DASH -> DAY_DASH_DP
-        }
-    }
+private const val DAY_GLYPH_DP = 12f
 
 /**
  * What a screen reader hears for a day of the grid: «Día 4», the name of the
@@ -2337,7 +2318,7 @@ private fun WeekdayHeader() {
  * A day of the grid in its [look], its pencil mark drawn on with [ink], and
  * under its number what [underNumber] puts there. While the ritual [unlock]s
  * it, it starts from its look before opening: the lock fades (U1) as the
- * number fills and drops into its place (U2).
+ * number fills in its place (U2).
  *
  * A press (abrir-dia O1-O2) shows the batch's veil and scales the content to
  * 0.95 from the touch-down, held while the finger stays, and cancelled once
@@ -2462,20 +2443,18 @@ private fun DayCell(
                 UnderRoom(
                     look,
                     tone,
-                    isBuilder = true,
                     modifier = Modifier.graphicsLayer { alpha = reveal.value },
                     glyphFlight = glyphFlight,
                 )
             } else if (unlock == null) {
                 Text(text = "${day.number}", style = numberStyle(look.outlined), color = tone, modifier = numberFlight)
-                UnderRoom(look, tone, isBuilder = false, glyphFlight = glyphFlight)
+                UnderRoom(look, tone, glyphFlight = glyphFlight)
             } else {
-                // The look before opening, laid out with its lock: the number sits half the
-                // lock's row higher, and drops into its place as it fills.
+                // The look before opening, its lock in the room every number has under it:
+                // the number fills in its place as the lock fades.
                 val (ritual, before) = unlock
                 val beforeTone = toneOf(before.tone)
-                val rise = if (before.lock) RitualTiming.LOCKED_RISE_DP.dp else 0.dp
-                Box(modifier = numberFlight.graphicsLayer { translationY = rise.toPx() * ritual.solid.value }) {
+                Box(modifier = numberFlight) {
                     Text(
                         text = "${day.number}",
                         style = numberStyle(before.outlined),
@@ -2490,17 +2469,10 @@ private fun DayCell(
                     )
                 }
                 if (before.lock) {
-                    Icon(
-                        imageVector = LockGlyph,
-                        contentDescription = null,
-                        tint = beforeTone,
-                        modifier = Modifier
-                            .size(9.dp)
-                            .graphicsLayer { alpha = ritual.lock.value },
-                    )
+                    UnderRoom(before, beforeTone, modifier = Modifier.graphicsLayer { alpha = ritual.lock.value })
                 } else {
                     // The builder's grid: a day keeps its fill state as it opens.
-                    UnderRoom(look, tone, isBuilder, glyphFlight = glyphFlight)
+                    UnderRoom(look, tone, glyphFlight = glyphFlight)
                 }
             }
         }
@@ -2512,17 +2484,16 @@ private fun DayCell(
                 val numeral = rememberNumeralInk("${day.number}", style)
                 val widest = rememberNumeralInk(WIDEST_DAY, style)
                 val circle = rememberTodayCircle()
-                val under = underNumberDp(look, isBuilder)
                 val outlined = look.outlined
-                val oval = remember(numeral, widest, circle, under, cellWidth, outlined) {
+                val oval = remember(numeral, widest, circle, cellWidth, outlined) {
                     val edge = if (outlined) DAY_OUTLINE_DP / 2f else 0f
                     todayOval(
                         cellWidth = cellWidth,
-                        numeral = numeralInCell(cellWidth, numeral.line, numeral.ink, under).inflate(edge),
+                        numeral = numeralInCell(cellWidth, numeral.line, numeral.ink).inflate(edge),
                         // The neighbours' widest numeral, its outline included.
                         neighbour = widest.ink.width + DAY_OUTLINE_DP,
                         above = DAY_RULE_DP,
-                        below = underTop(numeral.line, under),
+                        below = underTop(numeral.line),
                         circle = circle,
                     )
                 }
@@ -2572,17 +2543,17 @@ private const val WIDEST_DAY = "20"
 
 /**
  * Where a day's numeral [ink], in dp from its [line]'s top-left, sits in its
- * [cellWidth] dp cell: the cell's column, the line over [under] dp of room
- * and the gap between them, is centred in the row and across the cell.
+ * [cellWidth] dp cell: the cell's column, the line over the room under every
+ * number and the gap between them, is centred in the row and across the cell.
  */
-internal fun numeralInCell(cellWidth: Float, line: Size, ink: Rect, under: Float): Rect =
-    ink.translate((cellWidth - line.width) / 2f, (DAY_ROW_DP - dayColumn(line, under)) / 2f)
+internal fun numeralInCell(cellWidth: Float, line: Size, ink: Rect): Rect =
+    ink.translate((cellWidth - line.width) / 2f, numberTop(line))
 
-/** The top, in dp down its row, of what sits under a day's number: its room, or with none the next row's rule. */
-internal fun underTop(line: Size, under: Float): Float =
-    if (under > 0f) (DAY_ROW_DP - dayColumn(line, under)) / 2f + line.height + DAY_UNDER_GAP_DP else DAY_ROW_DP
+/** The top, in dp down its row, of the room under a day's number. */
+internal fun underTop(line: Size): Float = numberTop(line) + line.height + DAY_UNDER_GAP_DP
 
-private fun dayColumn(line: Size, under: Float): Float = line.height + if (under > 0f) DAY_UNDER_GAP_DP + under else 0f
+/** The top, in dp down its row, of a day's number [line]: its column centred in the row. */
+private fun numberTop(line: Size): Float = (DAY_ROW_DP - (line.height + DAY_UNDER_GAP_DP + DAY_GLYPH_DP)) / 2f
 
 /** A numeral's [line] as Compose lays it out and its glyphs' [ink] in it, both in dp. */
 private class NumeralInk(val line: Size, val ink: Rect)
@@ -2672,23 +2643,19 @@ private fun rememberFillReveal(waiting: Boolean): Animatable<Float, AnimationVec
 }
 
 /**
- * The room under a day's number ([underNumberDp]) with what [underNumber] puts
- * there at its top ([UnderMark]); nothing when it has no room. [glyphFlight]
- * goes on the type's glyph.
+ * The room under a day's number ([DAY_GLYPH_DP], the same under every day) with
+ * what [underNumber] puts there at its top ([UnderMark]), or left empty.
+ * [glyphFlight] goes on the type's glyph.
  */
 @Composable
 private fun UnderRoom(
     look: DayLook,
     tone: Color,
-    isBuilder: Boolean,
     modifier: Modifier = Modifier,
     glyphFlight: Modifier = Modifier,
 ) {
-    val room = underNumberDp(look, isBuilder)
-    if (room > 0f) {
-        Box(contentAlignment = Alignment.TopCenter, modifier = modifier.height(room.dp)) {
-            UnderMark(look, tone, glyphFlight)
-        }
+    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.height(DAY_GLYPH_DP.dp)) {
+        UnderMark(look, tone, glyphFlight)
     }
 }
 

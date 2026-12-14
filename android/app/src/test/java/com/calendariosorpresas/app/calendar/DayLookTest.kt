@@ -138,11 +138,9 @@ class DayLookTest {
         // A 25 dp line, its digits' ink 3 to 24 dp down it and 1 to 31 across.
         val text = androidx.compose.ui.geometry.Size(32f, 25f)
         val ink = androidx.compose.ui.geometry.Rect(1f, 3f, 31f, 24f)
-        // The builder's grid: 4 dp, then the 12 dp glyph row; the column of 41 dp centred in the 56 dp row.
-        assertEquals(androidx.compose.ui.geometry.Rect(9.5f, 10.5f, 39.5f, 31.5f), numeralInCell(49f, text, ink, under = 12f))
-        assertEquals(36.5f, underTop(text, under = 12f), 0.001f)
-        // Nothing under the number: the line alone, centred; below it, the next row's rule.
-        assertEquals(androidx.compose.ui.geometry.Rect(9.5f, 18.5f, 39.5f, 39.5f), numeralInCell(49f, text, ink, under = 0f))
-        assertEquals(56f, underTop(text, under = 0f), 0.001f)
+        // Either grid, whatever the day shows: 4 dp, then the 12 dp glyph row; the column of 41 dp
+        // centred in the 56 dp row, so every numeral of a row shares one baseline.
+        assertEquals(androidx.compose.ui.geometry.Rect(9.5f, 10.5f, 39.5f, 31.5f), numeralInCell(49f, text, ink))
+        assertEquals(36.5f, underTop(text), 0.001f)
     }
 }

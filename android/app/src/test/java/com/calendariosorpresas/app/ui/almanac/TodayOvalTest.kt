@@ -28,13 +28,9 @@ class TodayOvalTest {
     // «28» 34.4 dp wide; «20», the widest a neighbour can show, about 35.
     private val widest = 35f
 
-    // The builder's grid: the numeral's ink 8 to 29 dp down the 56 dp row, its glyph row from 36.5.
-    private fun builder(cell: Float, width: Float) = Rect(cell / 2f - width / 2f, 8f, cell / 2f + width / 2f, 29f)
-    private val builderBelow = 36.5f
-
-    // The recipient's grid with nothing under the number: the numeral centred, the next row's rule at 56.
-    private fun recipient(cell: Float, width: Float) = Rect(cell / 2f - width / 2f, 16f, cell / 2f + width / 2f, 37f)
-    private val recipientBelow = 56f
+    // Either grid: the numeral's ink 8 to 29 dp down the 56 dp row, the glyph row under it from 36.5.
+    private fun numeralIn(cell: Float, width: Float) = Rect(cell / 2f - width / 2f, 8f, cell / 2f + width / 2f, 29f)
+    private val glyphRow = 36.5f
 
     private fun oval(cell: Float, numeral: Rect, below: Float) =
         todayOval(cellWidth = cell, numeral = numeral, neighbour = widest, above = 1f, below = below, circle = circle)
@@ -68,28 +64,26 @@ class TodayOvalTest {
 
     @Test
     fun `a single digit keeps a round circle that holds it`() {
-        val numeral = builder(cell384, 13f)
-        val oval = oval(cell384, numeral, builderBelow)
-        assertGuards("«2»", cell384, numeral, builderBelow, oval)
+        val numeral = numeralIn(cell384, 13f)
+        val oval = oval(cell384, numeral, glyphRow)
+        assertGuards("«2»", cell384, numeral, glyphRow, oval)
         assertEquals(TODAY_ROUND, oval.squareness)
         assertTrue(circle.holds(oval, numeral, TODAY_CORNER_GAP))
     }
 
     @Test
     fun `a wider numeral gets a wider oval`() {
-        val two = oval(cell384, builder(cell384, 13f), builderBelow)
-        val ten = oval(cell384, builder(cell384, 30f), builderBelow)
+        val two = oval(cell384, numeralIn(cell384, 13f), glyphRow)
+        val ten = oval(cell384, numeralIn(cell384, 30f), glyphRow)
         assertTrue("${ten.box.width} over ${two.box.width}", ten.box.width > two.box.width)
     }
 
     @Test
-    fun `two digits keep every guard in both grids and both widths`() {
+    fun `two digits keep every guard at both widths`() {
         listOf(30f to "«10»", 34.4f to "«28»").forEach { (width, name) ->
             listOf(cell384 to "384 dp", cell360 to "360 dp").forEach { (cell, phone) ->
-                val forBuilder = builder(cell, width)
-                assertGuards("$name builder $phone", cell, forBuilder, builderBelow, oval(cell, forBuilder, builderBelow))
-                val forRecipient = recipient(cell, width)
-                assertGuards("$name recipient $phone", cell, forRecipient, recipientBelow, oval(cell, forRecipient, recipientBelow))
+                val numeral = numeralIn(cell, width)
+                assertGuards("$name $phone", cell, numeral, glyphRow, oval(cell, numeral, glyphRow))
             }
         }
     }
@@ -97,12 +91,12 @@ class TodayOvalTest {
     @Test
     fun `when the round oval can't clear the corners it squares before anything shrinks`() {
         // «28» at 360 dp: 45.7 dp cells, the tightest grid.
-        val numeral = builder(cell360, 34.4f)
+        val numeral = numeralIn(cell360, 34.4f)
         val round = circle.ink(TODAY_ROUND)
         val square = circle.ink(TODAY_SQUARE)
         val biggest = roundOvalLimit(cell360, numeral, round)
         assertFalse("no round oval holds it", circle.holds(biggest, numeral, TODAY_CORNER_GAP))
-        val oval = oval(cell360, numeral, builderBelow)
+        val oval = oval(cell360, numeral, glyphRow)
         assertEquals(TODAY_SQUARE, oval.squareness)
         // As big as the neighbours and the rules let it be: its side at the neighbours' 2 dp,
         // or its top at the rule's 1.5 dp.
@@ -115,7 +109,7 @@ class TodayOvalTest {
     private fun roundOvalLimit(cell: Float, numeral: Rect, ink: CircleInk): TodayOval {
         val centre = numeral.center
         val a = (cell * 1.5f - widest / 2f - 2f - centre.x) / ink.right
-        val b = minOf((centre.y - 2.5f) / ink.top, (builderBelow - 1.5f - centre.y) / ink.bottom)
+        val b = minOf((centre.y - 2.5f) / ink.top, (glyphRow - 1.5f - centre.y) / ink.bottom)
         return TodayOval(Rect(centre.x - a, centre.y - b, centre.x + a, centre.y + b), TODAY_ROUND)
     }
 }
