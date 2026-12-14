@@ -370,7 +370,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 }
                 if (verdict == LoadVerdict.KEEP_LOADING) return@collectLatest
                 state = ScreenState.Ready(
-                    shown = loadShownCalendars(update.calendars, now, verdict),
+                    shown = loadShownCalendars(update.calendars, now, verdict, update.unconfirmed),
                     all = update.calendars,
                     provisional = verdict == LoadVerdict.PROVISIONAL,
                 )

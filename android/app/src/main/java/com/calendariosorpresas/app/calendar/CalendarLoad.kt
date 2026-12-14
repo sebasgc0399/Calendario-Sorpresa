@@ -10,9 +10,15 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 /**
  * One look at the user's calendars. [fromCache] marks a snapshot the server has
  * not confirmed: the phone's cache holds only what it read before, so it may
- * miss a calendar (the partner's, created since).
+ * miss a calendar (the partner's, created since). [unconfirmed] holds the ids of
+ * the calendars with a write of this phone the server has not acknowledged yet:
+ * one just created may not be on the server at all.
  */
-data class CalendarsUpdate(val calendars: UserCalendars, val fromCache: Boolean)
+data class CalendarsUpdate(
+    val calendars: UserCalendars,
+    val fromCache: Boolean,
+    val unconfirmed: Set<String> = emptySet(),
+)
 
 /**
  * What the screen does with an update.
@@ -43,6 +49,17 @@ fun loadVerdict(calendarsFound: Boolean, fromCache: Boolean): LoadVerdict = when
 }
 
 /**
+ * Whether the days of [calendarId] come from the server: only on the server's
+ * word, and never while the calendar is in [unconfirmed]. The rules read the
+ * calendar on the server to let its days be read, so the days of a calendar this
+ * phone is still creating would be refused, and the first load would fail. Its
+ * days come from the cache until the server acknowledges it; the listener then
+ * sends the update again without it.
+ */
+fun readsServerDays(verdict: LoadVerdict, calendarId: String, unconfirmed: Set<String>): Boolean =
+    verdict.mayWrite && calendarId !in unconfirmed
+
+/**
  * The calendars [uid] belongs to, split by role: first from the cache, then
  * each time the server confirms or something changes (the partner creates a
  * calendar, or this phone does). Repeats of the same update are dropped.
@@ -60,7 +77,8 @@ fun userCalendarUpdates(uid: String): Flow<CalendarsUpdate> = callbackFlow {
             }
             if (snapshot != null) {
                 val calendars = splitByRole(uid, snapshot.documents.mapNotNull(::toCalendar))
-                trySend(CalendarsUpdate(calendars, snapshot.metadata.isFromCache))
+                val unconfirmed = snapshot.documents.filter { it.metadata.hasPendingWrites() }.mapTo(mutableSetOf()) { it.id }
+                trySend(CalendarsUpdate(calendars, snapshot.metadata.isFromCache, unconfirmed))
             }
         }
     awaitClose { registration.remove() }
