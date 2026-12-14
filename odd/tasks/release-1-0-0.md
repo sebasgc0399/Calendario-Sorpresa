@@ -74,3 +74,9 @@ Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendari
   - A14 stays out: it needs a finger on the phone.
   - No screen pass: the cloud is production.
   - The one-time uninstall authorization (L6) carries over to this install.
+- **L18** (2026-12-14) 1.0.1 built:
+  - feat/1.0.1-polish 67598e2 (A15 1552698, A16 f9b9eb1; 1156 tests, 0 failures) merged into main (21c9e13). The parent checked that AppType.body is the theme's bodyLarge, so the idea text keeps its style.
+  - Version bumped to 1.0.1 / 10001 (3fb1378); main 2997dee pushed.
+  - The release built from 2997dee: 1156 tests, 0 failures; signer SHA-1 7428e12f…; versionCode 10001; versionName 1.0.1; sha256 8610f647b0036e58…. Gradle reported 7 h 22 m, because the PC slept mid-build.
+  - It was copied to the user's Downloads as `calendario-sorpresas-1.0.1.apk`. Tag v1.0.1 sits at 2997dee and was pushed.
+  - A15 and A16 are not seen on screen yet: check them on the phone with real data.
