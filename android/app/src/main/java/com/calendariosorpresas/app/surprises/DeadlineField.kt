@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -46,12 +46,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.calendariosorpresas.app.ui.ButtonStack
 import com.calendariosorpresas.app.ui.CANCEL_TEXT
 import com.calendariosorpresas.app.ui.SecondaryButton
 import com.calendariosorpresas.app.ui.Spacing
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
 import com.calendariosorpresas.app.ui.almanac.PencilMark
+import com.calendariosorpresas.app.ui.picker.PickerSize
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import java.time.DayOfWeek
@@ -92,15 +94,47 @@ internal fun deadlineMonthCells(firstDay: LocalDate): List<LocalDate?> {
     return List(first.dayOfWeek.value - 1) { null } + List(first.lengthOfMonth()) { first.plusDays(it.toLong()) }
 }
 
-/** The date the picker opens on: the saved [deadline]'s last day in [zone], when it is one of [deadlineDays]. */
-internal fun initialDeadlineDay(deadline: Instant?, firstDay: LocalDate, zone: ZoneId): LocalDate? =
-    deadline?.let { lastDayOf(it, zone) }?.takeIf { it in deadlineDays(firstDay) }
+/**
+ * The date the picker opens on, drawn chosen (UX window 2, item 1): the saved
+ * [deadline]'s last day in [zone]. A deadline after the month's end opens on
+ * the month's last day, since the month closes everything (answer 61); one
+ * before [firstDay], or none, opens with no day chosen.
+ */
+internal fun initialDeadlineDay(deadline: Instant?, firstDay: LocalDate, zone: ZoneId): LocalDate? {
+    val days = deadlineDays(firstDay)
+    val lastDay = deadline?.let { lastDayOf(it, zone) } ?: return null
+    return when {
+        lastDay < days.start -> null
+        lastDay > days.endInclusive -> days.endInclusive
+        else -> lastDay
+    }
+}
+
+/** What the picker's «Listo» does with the day it shows chosen. */
+internal sealed interface DeadlineDone {
+    /** No day is chosen yet: «Listo» is off. */
+    data object Off : DeadlineDone
+
+    /** The day the sheet opened on: «Listo» only closes it, and nothing changes. */
+    data object Close : DeadlineDone
+
+    /** Another day: «Listo» hands it over. */
+    data class Pick(val day: LocalDate) : DeadlineDone
+}
+
+/** «Listo»'s [DeadlineDone] for the [selected] day of a sheet that opened on [initial] (UX window 2, item 1). */
+internal fun deadlineDone(selected: LocalDate?, initial: LocalDate?): DeadlineDone = when (selected) {
+    null -> DeadlineDone.Off
+    initial -> DeadlineDone.Close
+    else -> DeadlineDone.Pick(selected)
+}
 
 /**
  * The builder picks the last day of a voucher or a challenge from
- * [deadlineDays]. [onPicked] gets the moment it ends in the phone's zone.
- * [prompt] shows while there is no date; [chosen] gets the date written out;
- * [title] heads the picker (board Armar-Vale).
+ * [deadlineDays]. [onPicked] gets the moment it ends in the phone's zone, only
+ * for a day other than the one the picker opened on. [prompt] shows while
+ * there is no date; [chosen] gets the date written out; [title] heads the
+ * picker (board Armar-Vale).
  */
 @Composable
 internal fun DeadlineField(
@@ -163,12 +197,26 @@ private val weekdayInitials = listOf("L", "M", "X", "J", "V", "S", "D")
 /** A week's row in the picker: a day's least touch target, 48 (UX batch K7). */
 internal val DeadlineDayRow: Dp = 48.dp
 
+/** The month's inset inside the sheet, its weekday row's too (UX window 2, item 2): the sheet's words and buttons keep [SheetPadding]. */
+private val DeadlineGridInset: Dp = 4.dp
+
+/** The sheet's inner side padding for its title, its lines and its buttons. */
+private val SheetPadding: Dp = 20.dp
+
+/**
+ * A day's width in a window [windowWidth] wide: the sheet on the page's side
+ * margins ([Spacing.Side]) and the month [DeadlineGridInset] in it, so (344 - 8)
+ * / 7 = 48 on a 384 dp phone and over 44 on a 360 (UX window 2, item 2).
+ */
+internal fun deadlineCellWidth(windowWidth: Dp): Dp = (windowWidth - Spacing.Side * 2 - DeadlineGridInset * 2) / 7
+
 /**
  * The picker as a sheet torn off the almanac (board Armar-Vale): [title], the
  * month, its weeks from Monday with Sundays in the primary, and only
- * [deadlineDays] offered. The chosen day gets the pencil circle and its line
- * ([chosen]); «Listo», the full-width Primary, hands it to [onDone], with
- * «Cancelar» under it.
+ * [deadlineDays] offered. It opens on [initial], already chosen. The chosen
+ * day gets the pencil circle and its line ([chosen]); «Listo», the full-width
+ * Primary, hands a new day to [onDone] and on [initial] only closes the sheet
+ * ([deadlineDone]), with «Cancelar» under it.
  */
 @Composable
 private fun DeadlinePicker(
@@ -180,16 +228,18 @@ private fun DeadlinePicker(
     onDone: (LocalDate) -> Unit,
 ) {
     var selected by remember { mutableStateOf(initial) }
-    Dialog(onDismissRequest = onDismiss) {
+    // Not the platform's dialog width (320 at 384 dp, a day 40 wide): the page's margins (deadlineCellWidth).
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val scheme = MaterialTheme.colorScheme
         val palette = LocalPalette.current
         val days = deadlineDays(firstDay)
         Column(
             modifier = Modifier
+                .padding(horizontal = Spacing.Side)
                 .fillMaxWidth()
                 .background(scheme.background, TornTop)
                 .semantics { paneTitle = title }
-                .padding(start = 20.dp, top = 26.dp, end = 20.dp, bottom = 20.dp),
+                .padding(top = 26.dp, bottom = 20.dp),
         ) {
             // As in Material's date picker dialog: in a short window (landscape, split
             // screen, a large font) the month scrolls, so «Listo» never leaves the screen.
@@ -202,13 +252,15 @@ private fun DeadlinePicker(
                     text = title,
                     style = MaterialTheme.typography.headlineSmall,
                     color = scheme.onSurface,
-                    modifier = Modifier.semantics { heading() },
+                    modifier = Modifier
+                        .padding(horizontal = SheetPadding)
+                        .semantics { heading() },
                 )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 14.dp)
+                        .padding(start = SheetPadding, top = 14.dp, end = SheetPadding)
                         .heightIn(min = 44.dp),
                 ) {
                     Text(
@@ -220,7 +272,7 @@ private fun DeadlinePicker(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp)
+                        .padding(start = DeadlineGridInset, top = 6.dp, end = DeadlineGridInset)
                         .clearAndSetSemantics {}
                         .drawBehind {
                             val rule = 1.dp.toPx()
@@ -238,7 +290,7 @@ private fun DeadlinePicker(
                         )
                     }
                 }
-                Column(Modifier.padding(top = 4.dp).selectableGroup()) {
+                Column(Modifier.padding(start = DeadlineGridInset, top = 4.dp, end = DeadlineGridInset).selectableGroup()) {
                     deadlineMonthCells(firstDay).chunked(7).forEach { week ->
                         Row(Modifier.fillMaxWidth()) {
                             repeat(7) { i ->
@@ -257,27 +309,41 @@ private fun DeadlinePicker(
                         style = MaterialTheme.typography.labelLarge,
                         color = scheme.onSurface,
                         modifier = Modifier
-                            .padding(top = 10.dp)
+                            .padding(start = SheetPadding, top = 10.dp, end = SheetPadding)
                             .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }
             // The sheet keeps its drawing; its buttons are the set's (F9): «Listo» on top, «Cancelar» under it.
-            ButtonStack(Modifier.padding(top = Spacing.TextToControl)) {
-                EditorPrimaryButton("Listo", enabled = selected != null) { selected?.let(onDone) }
+            ButtonStack(Modifier.padding(start = SheetPadding, top = Spacing.TextToControl, end = SheetPadding)) {
+                EditorPrimaryButton("Listo", enabled = deadlineDone(selected, initial) != DeadlineDone.Off) {
+                    when (val done = deadlineDone(selected, initial)) {
+                        DeadlineDone.Off -> Unit
+                        // The day it opened on: nothing to hand over, so the editor's state stays as it is.
+                        DeadlineDone.Close -> onDismiss()
+                        is DeadlineDone.Pick -> onDone(done.day)
+                    }
+                }
                 SecondaryButton(text = CANCEL_TEXT, onClick = onDismiss)
             }
         }
     }
 }
 
-/** One day of the picker: offered or not, and circled in pencil once chosen. */
+/** The chosen day's pencil circle at the birthday picker's opacity (its page's `CIRCLE_ALPHA`). */
+private const val CHOSEN_CIRCLE_ALPHA = 0.92f
+
+/**
+ * One day of the picker: offered or not, and once chosen circled in pencil in
+ * the birthday picker's selected style (UX window 2, item 1): the number keeps
+ * its colour and type, and the primary circle, 44 × 50 as that page's
+ * ([PickerSize.DAY_RING_WIDTH]), is drawn over it.
+ */
 @Composable
 private fun DeadlineDay(day: LocalDate, offered: Boolean, selected: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val muted = LocalPalette.current.muted
     val color = when {
-        selected -> scheme.primary
         !offered -> muted.copy(alpha = 0.45f)
         day.dayOfWeek == DayOfWeek.SUNDAY -> scheme.primary
         else -> scheme.onSurface
@@ -291,16 +357,20 @@ private fun DeadlineDay(day: LocalDate, offered: Boolean, selected: Boolean, onC
             .selectable(selected = selected, enabled = offered, role = Role.RadioButton, onClick = onClick)
             .semantics { contentDescription = deadlineDayName(day) },
     ) {
-        if (selected) PencilMark(PencilAsset.TODAY_CIRCLE, scheme.primary, Modifier.size(width = 44.dp, height = 40.dp))
         // The picker's numbers keep their drawn line.
         Text(
             text = "${day.dayOfMonth}",
-            style = if (selected) {
-                MaterialTheme.typography.titleMedium.copy(lineHeight = 18.sp)
-            } else {
-                MaterialTheme.typography.bodyLarge.copy(lineHeight = 16.sp)
-            },
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 16.sp),
             color = color,
         )
+        if (selected) {
+            PencilMark(
+                asset = PencilAsset.TODAY_CIRCLE,
+                color = scheme.primary,
+                alpha = CHOSEN_CIRCLE_ALPHA,
+                // A 50 dp circle in a 48 dp row: it overhangs by 1 dp at the top and the bottom, as drawn.
+                modifier = Modifier.requiredSize(width = PickerSize.DAY_RING_WIDTH.dp, height = PickerSize.DAY_RING_HEIGHT.dp),
+            )
+        }
     }
 }
