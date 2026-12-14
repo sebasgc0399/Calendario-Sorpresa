@@ -2,6 +2,7 @@ package com.calendariosorpresas.app.account
 
 import com.calendariosorpresas.app.calendar.CoupleDates
 import com.calendariosorpresas.app.calendar.Occasion
+import com.calendariosorpresas.app.calendar.PersonalDay
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.MAX_ANNIVERSARIES
 import com.calendariosorpresas.app.couple.anniversaryNameOf
@@ -37,6 +38,9 @@ internal sealed interface DateRow {
     /** «Tu cumpleaños», with the person's own saved [date], if any. */
     data class Birthday(val date: MonthDay?) : DateRow
 
+    /** «Días que celebras» (answer 110), with the personal [days] the person marked, never the partner's. */
+    data class CelebratedDays(val days: List<PersonalDay>) : DateRow
+
     /** One of the couple's saved dates, on [date], with its [name] (answer 102). */
     data class Anniversary(val date: MonthDay, val name: String = ANNIVERSARY_TITLE) : DateRow
 
@@ -45,7 +49,8 @@ internal sealed interface DateRow {
 }
 
 /**
- * The date rows for [uid] (A19): their own birthday, each of the couple's
+ * The date rows for [uid] (A19): their own birthday, the personal days they
+ * celebrate (answer 110; the partner's are not listed), each of the couple's
  * dates with its name, sorted by month and day, then «Agregar fecha especial»
  * while there are fewer than [MAX_ANNIVERSARIES]. None without a couple of two
  * ([ledger] null): there is nowhere to store the dates.
@@ -55,6 +60,7 @@ internal fun dateRows(ledger: Ledger?, uid: String): List<DateRow> {
     val anniversaries = dates.anniversaries.distinct().sorted()
     return buildList {
         add(DateRow.Birthday(dates.birthdays[uid]))
+        add(DateRow.CelebratedDays(dates.personalDays[uid].orEmpty()))
         anniversaries.forEach { add(DateRow.Anniversary(it, dates.anniversaryName(it))) }
         if (anniversaries.size < MAX_ANNIVERSARIES) add(DateRow.AddAnniversary)
     }
@@ -63,13 +69,19 @@ internal fun dateRows(ledger: Ledger?, uid: String): List<DateRow> {
 /** [row]'s title: a date's is its name, which wraps and is never cut. */
 internal fun dateRowTitle(row: DateRow): String = when (row) {
     is DateRow.Birthday -> BIRTHDAY_ENTRY
+    is DateRow.CelebratedDays -> CELEBRATED_DAYS_ENTRY
     is DateRow.Anniversary -> row.name
     DateRow.AddAnniversary -> ADD_ANNIVERSARY_ENTRY
 }
 
-/** [row]'s secondary text: its date, «7 de abril»; none with nothing saved and on «Agregar fecha especial». */
+/**
+ * [row]'s secondary text: its date, «7 de abril», or the names of the days
+ * celebrated ([celebratedDaysSummary]), which wrap and are never cut; none
+ * with nothing saved or marked, and on «Agregar fecha especial».
+ */
 internal fun dateRowSummary(row: DateRow): String? = when (row) {
     is DateRow.Birthday -> row.date?.let(::birthdayLabel)
+    is DateRow.CelebratedDays -> celebratedDaysSummary(row.days)
     is DateRow.Anniversary -> birthdayLabel(row.date)
     DateRow.AddAnniversary -> null
 }
@@ -94,6 +106,9 @@ internal sealed interface AccountPage {
     /** «Tu cumpleaños». */
     data object Birthday : AccountPage
 
+    /** «Días que celebras» (answer 110). */
+    data object CelebratedDays : AccountPage
+
     /** A date's page, opened on [opened]; null opens it on the month grid, after the name page of «Agregar fecha especial». */
     data class Anniversary(val opened: MonthDay?) : AccountPage
 }
@@ -101,6 +116,7 @@ internal sealed interface AccountPage {
 /** The page [row] opens: its own, in place, like the other entries' pages. */
 internal fun pageOf(row: DateRow): AccountPage = when (row) {
     is DateRow.Birthday -> AccountPage.Birthday
+    is DateRow.CelebratedDays -> AccountPage.CelebratedDays
     is DateRow.Anniversary -> AccountPage.Anniversary(row.date)
     DateRow.AddAnniversary -> AccountPage.Anniversary(null)
 }
@@ -108,6 +124,7 @@ internal fun pageOf(row: DateRow): AccountPage = when (row) {
 private const val HOME_KEY = "home"
 private const val NOTICES_KEY = "notices"
 private const val BIRTHDAY_KEY = "birthday"
+private const val CELEBRATED_DAYS_KEY = "celebrated-days"
 private const val ANNIVERSARY_KEY = "anniversary:"
 
 /** [page] as the text that keeps it through a configuration change. */
@@ -115,6 +132,7 @@ internal fun pageKey(page: AccountPage): String = when (page) {
     AccountPage.Home -> HOME_KEY
     AccountPage.Notices -> NOTICES_KEY
     AccountPage.Birthday -> BIRTHDAY_KEY
+    AccountPage.CelebratedDays -> CELEBRATED_DAYS_KEY
     is AccountPage.Anniversary -> ANNIVERSARY_KEY + page.opened?.let(::formatPickerDate).orEmpty()
 }
 
@@ -122,6 +140,7 @@ internal fun pageKey(page: AccountPage): String = when (page) {
 internal fun pageFromKey(key: String): AccountPage = when {
     key == NOTICES_KEY -> AccountPage.Notices
     key == BIRTHDAY_KEY -> AccountPage.Birthday
+    key == CELEBRATED_DAYS_KEY -> AccountPage.CelebratedDays
     key == ANNIVERSARY_KEY -> AccountPage.Anniversary(null)
     key.startsWith(ANNIVERSARY_KEY) -> parsePickerDate(key.removePrefix(ANNIVERSARY_KEY))
         ?.let { AccountPage.Anniversary(it) }
@@ -129,9 +148,12 @@ internal fun pageFromKey(key: String): AccountPage = when {
     else -> AccountPage.Home
 }
 
-/** The page to show for [page]: a date page needs a couple of two ([paired]), and is the home list without one. */
+/**
+ * The page to show for [page]: a date page, «Días que celebras» included,
+ * needs a couple of two ([paired]), and is the home list without one.
+ */
 internal fun shownPage(page: AccountPage, paired: Boolean): AccountPage = when (page) {
-    AccountPage.Birthday, is AccountPage.Anniversary -> if (paired) page else AccountPage.Home
+    AccountPage.Birthday, AccountPage.CelebratedDays, is AccountPage.Anniversary -> if (paired) page else AccountPage.Home
     AccountPage.Home, AccountPage.Notices -> page
 }
 
@@ -152,7 +174,7 @@ internal data class DatePicker(val question: String, val value: String?, val mod
 internal fun datePicker(page: AccountPage, date: MonthDay?): DatePicker? = when (page) {
     AccountPage.Birthday -> DatePicker(BIRTHDAY_QUESTION, date?.let(::formatPickerDate), PickerMode.BIRTHDAY)
     is AccountPage.Anniversary -> DatePicker(ANNIVERSARY_TITLE, date?.let(::formatPickerDate), PickerMode.ANNIVERSARY)
-    AccountPage.Home, AccountPage.Notices -> null
+    AccountPage.Home, AccountPage.Notices, AccountPage.CelebratedDays -> null
 }
 
 /**
@@ -268,5 +290,5 @@ internal fun dateIconLines(icon: DateIcon): List<IconLine> =
 /** [row]'s icon. */
 internal fun dateRowIcon(row: DateRow): DateIcon = when (row) {
     DateRow.AddAnniversary -> DateIcon.SHEET_PLUS
-    is DateRow.Birthday, is DateRow.Anniversary -> DateIcon.SHEET
+    is DateRow.Birthday, is DateRow.CelebratedDays, is DateRow.Anniversary -> DateIcon.SHEET
 }

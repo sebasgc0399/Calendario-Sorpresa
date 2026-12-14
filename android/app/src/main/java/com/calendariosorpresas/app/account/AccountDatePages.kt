@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.calendariosorpresas.app.calendar.PersonalDay
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.SAVE_FAILED
 import com.calendariosorpresas.app.couple.Anniversaries
@@ -93,8 +94,16 @@ internal fun DateRowEntry(row: DateRow, onClick: () -> Unit) {
     )
 }
 
-/** The couple's settings write the date pages make: a [birthday], or the dates with their names; null leaves it as it is. */
-internal typealias CoupleDatesSave = suspend (coupleId: String, birthday: MonthDay?, anniversaries: Anniversaries?) -> Unit
+/**
+ * The couple's settings write the date pages make: a [birthday], the dates
+ * with their names, or the person's own [personalDays]; null leaves it as it is.
+ */
+internal typealias CoupleDatesSave = suspend (
+    coupleId: String,
+    birthday: MonthDay?,
+    anniversaries: Anniversaries?,
+    personalDays: List<PersonalDay>?,
+) -> Unit
 
 /**
  * The date pages' saves (U2.5, U2.6), kept as long as «Tu cuenta»'s button
@@ -102,15 +111,16 @@ internal typealias CoupleDatesSave = suspend (coupleId: String, birthday: MonthD
  * choice saves at once, at the picker's D1 end (A14): there is no button.
  * Writes go through [save], [saveCoupleSettings] for [uid], the dates as the
  * whole list with all their names in one write (either member edits them; the
- * last write wins). [problem] is the last failed choice's message
+ * last write wins), and «Días que celebras» as [uid]'s own whole list of
+ * personal days (answer 110). [problem] is the last failed choice's message
  * ([SAVE_FAILED], as the ledger page says it), until the next save or [clear].
  */
 @Stable
 internal class DateSaves(
     private val scope: CoroutineScope,
     private val uid: String,
-    private val save: CoupleDatesSave = { coupleId, birthday, anniversaries ->
-        saveCoupleSettings(coupleId, uid, birthday = birthday, anniversaries = anniversaries)
+    private val save: CoupleDatesSave = { coupleId, birthday, anniversaries, personalDays ->
+        saveCoupleSettings(coupleId, uid, birthday = birthday, anniversaries = anniversaries, personalDays = personalDays)
     },
 ) {
     var problem: String? by mutableStateOf(null)
@@ -153,7 +163,7 @@ internal class DateSaves(
         val dates = ledger.dates
         val edit = anniversaryRename(dates.anniversaries, dates.anniversaryNames, date, typed) as? AnniversaryEdit.Write ?: return true
         return try {
-            save(ledger.coupleId, null, edit.stored())
+            save(ledger.coupleId, null, edit.stored(), null)
             true
         } catch (e: FirebaseFirestoreException) {
             Log.w(TAG, "Could not rename the couple's date", e)
@@ -167,18 +177,39 @@ internal class DateSaves(
         if (edit is AnniversaryEdit.Write) write(ledger.coupleId, anniversaries = edit.stored())
     }
 
+    /**
+     * A switch of «Días que celebras» (answer 110): [days] as [uid]'s whole
+     * list on [ledger]'s couple, in one write; [onFailed] runs when it fails,
+     * and the page says so ([CelebratedDaysChoice.problem]), not [problem].
+     */
+    fun setPersonalDays(ledger: Ledger, days: List<PersonalDay>, onFailed: () -> Unit) {
+        launchSave(ledger.coupleId, birthday = null, anniversaries = null, personalDays = days, onFailed = onFailed)
+    }
+
     private fun AnniversaryEdit.Write.stored() = Anniversaries(anniversaries, names)
 
-    // Started undispatched, so the writes reach Firestore in the order the person made them.
     private fun write(coupleId: String, birthday: MonthDay? = null, anniversaries: Anniversaries? = null, onFailed: () -> Unit = {}) {
         problem = null
+        launchSave(coupleId, birthday, anniversaries, personalDays = null) {
+            onFailed()
+            problem = SAVE_FAILED
+        }
+    }
+
+    // Started undispatched, so the writes reach Firestore in the order the person made them.
+    private fun launchSave(
+        coupleId: String,
+        birthday: MonthDay?,
+        anniversaries: Anniversaries?,
+        personalDays: List<PersonalDay>?,
+        onFailed: () -> Unit,
+    ) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                save(coupleId, birthday, anniversaries)
+                save(coupleId, birthday, anniversaries, personalDays)
             } catch (e: FirebaseFirestoreException) {
                 Log.w(TAG, "Could not save the couple's dates", e)
                 onFailed()
-                problem = SAVE_FAILED
             }
         }
     }
