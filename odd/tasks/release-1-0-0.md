@@ -22,7 +22,7 @@ Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendari
 |---|---|---|---|---|
 | T1 | S1 | inline (parent) | done | d592a50; `apksigner verify` shows SHA-1 7428e12f…, `aapt` shows versionCode 10000, versionName 1.0.0; 1112 unit tests, 0 failures |
 | T2 | S2 | inline (parent) | done | `firebase apps:android:sha:list` shows SHA_1 7428e12f… and SHA_256 f6cf397f… |
-| T3 | S6 (late days) | inline (parent) | done, deploy at go-live | e490e9f; RED 2 of 43, GREEN 43 of 43 (`npm test` in functions); oxlint exit 0 |
+| T3 | S6 (late days) | inline (parent) | done, deployed | e490e9f; RED 2 of 43, GREEN 43 of 43 (`npm test` in functions); oxlint exit 0; `firebase deploy --only functions:judgeEmptyDays` from 7c6f5a3: "Successful update operation" |
 | T4 | S1 | inline (parent): README, how to build and back up | done | d592a50 |
 | T5 | S4, S5 | AO: window 2 on the emulator and its fixes; parent: merge, release build, smoke on the emulator (Google sign-in with the release key) | open | |
 | T6 | S3 | parent, at go-live | open | |
@@ -52,3 +52,11 @@ Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendari
   - The verifier's scratch was removed; the node_modules junction was unlinked first.
 - **L12** Gate addition (UX, found by AO while rechecking X2): at 100 % the notebook rules on «Cuenta y monto» and in the message field cross the lowercase letters, so they read as a strikethrough. Ruling: must-ship for 1.0.0, each rule 2 dp under its line's baseline, with a test. Fallback: revert X2 (49a5a6e). Never ship rules that cross the letters.
 - **L13** UX corrected the fallback with evidence: the crossing at 100 % predates X2 (shot account__ledger-page__fs1.0, taken before X2), so reverting X2 is strictly worse. New fallback, only if the baseline fix misses the morning: keep X2; draw «Cuenta y monto»'s card without rules (plain paper, the same margins, the margin line); the message field keeps its rules only if tonight's crop shows them under the baseline at fs 1.0 and 1.3. AO was told.
+- **L14** (2026-12-14, past midnight) Window 2 is closed:
+  - AO's feat/ux-app 3478e19 (1151 tests, 0 failures) holds items 1–15 and the notebook rules ruled per line (d45cb9c, +2.46 to +2.48 dp under every baseline at fs 1.0 and 1.3). UX signed off.
+  - It was merged into main (7c6f5a3; the secret scan of the diff came back clean), and this branch fast-forwarded to it.
+  - The release built from 7c6f5a3: 1151 tests, 0 failures; signer SHA-1 7428e12f…; versionCode 10000; versionName 1.0.0; sha256 8ea5c8a43f204b84…. It was copied to the user's Downloads as `calendario-sorpresas-1.0.0.apk`.
+  - judgeEmptyDays was deployed.
+  - Test day 26 on 104bZ was freed for the roulette shot: its type-only surprise was deleted as the builder.
+  - AO runs the release smoke on emulator-5554, steps 1–6 (signer, install, Google sign-in, grids, item 10 at fs 1.0 and 1.3, one spin for 15a, sign-out). Step 1 passed.
+  - For 1.0.1: A14 (F1), A15 (the quick reply's dash), A16 («paga» alone on its line at fs 1.3).
