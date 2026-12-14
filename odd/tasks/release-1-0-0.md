@@ -50,3 +50,4 @@ Branch: `feat/release-1.0.0` from main `43e40cd` (worktree `D:/Project/calendari
   - Advisories fixed in d278313: a keystore.properties without storeFile no longer breaks every build (signingReport probe: release "Config: none", debug unchanged), and the README says storeFile must be an absolute path.
   - Accepted for 1.0.0: a day repaired more than 48 h after its midnight stays unjudged, as before, because LOOKBACK_MS is 48 h.
   - The verifier's scratch was removed; the node_modules junction was unlinked first.
+- **L12** Gate addition (UX, found by AO while rechecking X2): at 100 % the notebook rules on «Cuenta y monto» and in the message field cross the lowercase letters, so they read as a strikethrough. Ruling: must-ship for 1.0.0, each rule 2 dp under its line's baseline, with a test. Fallback: revert X2 (49a5a6e). Never ship rules that cross the letters.
