@@ -272,6 +272,7 @@ So "ready for the phone pass" means:
 | A7 | S10 | UX's pairing answers: «Tengo una invitación» into P2's content, P3 read-only while checking, EditorStatus's check only for a finished success | inline | done (L14) | 9019ae7 |
 | A6 | S0–S10 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | done (L15) | B1, N1 and N4 corrected in ec07940, 944472e; scoped recheck FIXED |
 | A8 | S1–S7 (phone pass 1) | The parent's rulings on pass 1: N7, a filled day's preparation, the day subtitle, «Actualizando…» overlay, the empty ideas area with text 101, days before a mid-month calendar | inline | done (L17, L18) | f392675, 10e567b, d277844, 1fd5ab0, 4eb452a, 2fb3dfd |
+| A9 | S1, S7 (window 2) | Window 2 on the emulator: X1, the editor's form jumping 64 dp when its ideas list arrives; X2, a notebook page's rules at a larger font | inline | done (L19), emulator re-check running | 0067057, 49a5a6e |
 
 ## Log
 
@@ -381,3 +382,16 @@ So "ready for the phone pass" means:
   - **2fb3dfd:** the explorer mapped the gap: the recipient saw `Locked(null)` → «Aquí todavía no hay sorpresa. Vuelve más tarde.», the client never parsed the calendar's `createdAt`, and the rules already forbid a surprise on those days. `Calendar.createdAt` is read; `monthDays` marks `beforeCalendar` when no `emptyAt` and `unlockAt <= createdAt`; `CalendarDay.leftEmpty` drives the grid's muted no-X look on both sides, «quedó vacío», the debt gate (`debtBlocksDay` now takes `leftEmpty`), the fill reads, the album's grid, title and sheet, and the opened day's empty sheet («Este día quedó vacío.», no note) through `recipientShowsEmptySheet`. A surprise the read finds still shows. No server change is needed. Caveats for the parent: days repaired later by `writeMissingDays` are not judged by the server either, and the builder may rewrite `createdAt` (cosmetic only, the read wins on open).
   - RED: compile errors for every new symbol across the six focused test classes. GREEN: 32 focused tests. Full run 1112 tests, 0 failures, assembleDebug built.
   - Risk: item 6 for the Compose wiring (the overlay's slot and fade, the opened day's sheet), which no JVM test renders; the logic under it is pinned, and the second phone window checks the rest.
+- **L19** (2026-12-13) Window 2 moved to the emulator. The user, relayed verbatim by the parent: «Sabes mejor, yo usar mi celular mejor trabaja con el emulador, porque pronto ire a dormir, espero que tengas mi aplicacion para mañana». The phone was off limits for the night.
+  - **Emulator setup:** AVD `calendario_pixel`, signed in as the same user (104bZ…). Its time zone was moved from GMT to America/Bogota with `service call alarm 3 s16 America/Bogota`, and its density set to 450 so it is 384 dp wide like the phone. 3b55e0b's debug APK was installed with `install -r` after the signer check.
+  - **Results:** 32 PASS (12 carried forward), 1 FAIL, 60 NOT RUN, 26 N/A, 6 NEEDS USER (sounds and haptics), and 2 PENDING (nqYS day 14 opens at 00:00). W2-1 to W2-6 and N7 pass. Results are in the scratchpad's `pass2-results.md`.
+  - **F1 is left to the parent.** It is the back-tail fix's check 1 (8b193ba): a press on day B during the back arrow's tail showed no veil and no 0.95 scale, though B still opened on release. A 600 ms hold opened nothing.
+    - adb knows the touch-down only to about ±100 ms.
+    - Likely cause: the cell's press reads `awaitFirstDown(requireUnconsumed = true, pass = Initial)` while something consumes the down during the tail.
+    - Not fixed tonight: it is touch routing, a release-eve risk.
+  - **Extra findings fixed:**
+    - X1: the ideas list arrived about 200 ms after the form and pushed «Guardar» down 64 dp. Now the list and the form under it wait until the list knows its rows (`EditorIdeasState.settled`), 500 ms at most (`rememberIdeasSettled`), then fade in together over 150 ms.
+    - X2: «Cuenta y monto»'s and «Las X»'s rules stayed 24 dp apart while the 24 sp lines grew. They now come from `notebookCardRules`: one text line apart, the first 12 dp + 11 sp down.
+  - **Sent to UX:** at fs 1.3 the «Actualizando…» patch covers the last row's lock icons for about 1 s; the recommendation is to accept it. Offline, the patch staying with the cache is W2-2's expected behaviour.
+  - **Checks:** RED was compile errors for `settled` and `notebookCardRules`. GREEN: the focused classes passed (EditorIdeasStateTest 7, NotebookCardRulesTest 2, NotebookRulesTest 5, AuditDayIdeasTest 2). The full run passed 1115 tests with 0 failures, and assembleDebug built.
+  - **Risk:** item 6 for the Compose wiring (the fade gate, the drawn rules). The logic under it is pinned, and the emulator re-check covers the rest.
