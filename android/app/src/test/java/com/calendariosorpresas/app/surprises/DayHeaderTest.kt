@@ -28,9 +28,13 @@ class DayHeaderTest {
     @Test
     fun theTopBarNamesTheCalendarAndTellsTheBuilderItIsTheirs() {
         assertEquals("Navidad 2026", dayTopBarTitle("Navidad 2026", isBuilder = false))
-        assertEquals("Navidad 2026 · Tú lo armas", dayTopBarTitle("Navidad 2026", isBuilder = true))
+        // «Tú lo armas» is glued with no-break spaces (U+00A0), and so is the space before «·», so a wrapped title
+        // breaks only after «·» (UX window 2, item 13), as the colors page's context line does.
+        val nbsp = Char(0xA0).toString()
+        val glued = listOf("Tú", "lo", "armas").joinToString(nbsp)
+        assertEquals("Navidad 2026$nbsp· $glued", dayTopBarTitle("Navidad 2026", isBuilder = true))
         // No title known: the builder's words alone, and nothing for the recipient.
-        assertEquals("Tú lo armas", dayTopBarTitle(" ", isBuilder = true))
+        assertEquals(glued, dayTopBarTitle(" ", isBuilder = true))
         assertEquals("", dayTopBarTitle("", isBuilder = false))
     }
 
@@ -184,6 +188,16 @@ class DayHeaderTest {
         assertEquals(listOf("MIÉRCOLES ·", "SEPTIEMBRE"), headerWords(dayCapsLine(LocalDate.of(2026, 9, 2))))
         assertEquals(listOf("Por", "llenar"), headerWords("Por llenar"))
         assertEquals(listOf("Fotos"), headerWords("Fotos"))
+    }
+
+    @Test
+    fun theCapsLinesDotIsDrawnApartFromTheWordItWrapsWith() {
+        // UX window 2, item 14: the dot is its own untracked element, a space from the words on each side.
+        assertEquals("MARTES" to "·", headerWordParts(headerWords(dayCapsLine(december(8))).first()))
+        assertEquals("MIÉRCOLES" to "·", headerWordParts("MIÉRCOLES ·"))
+        // A word with no mark is drawn whole.
+        assertEquals("DICIEMBRE" to null, headerWordParts("DICIEMBRE"))
+        assertEquals("Por" to null, headerWordParts("Por"))
     }
 
     @Test

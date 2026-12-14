@@ -272,6 +272,13 @@ So "ready for the phone pass" means:
 | A7 | S10 | UX's pairing answers: «Tengo una invitación» into P2's content, P3 read-only while checking, EditorStatus's check only for a finished success | inline | done (L14) | 9019ae7 |
 | A6 | S0–S10 | One scoped verifier over the batch | delegated verifier (requested by the parent, S8) | done (L15) | B1, N1 and N4 corrected in ec07940, 944472e; scoped recheck FIXED |
 | A8 | S1–S7 (phone pass 1) | The parent's rulings on pass 1: N7, a filled day's preparation, the day subtitle, «Actualizando…» overlay, the empty ideas area with text 101, days before a mid-month calendar | inline | done (L17, L18) | f392675, 10e567b, d277844, 1fd5ab0, 4eb452a, 2fb3dfd |
+| A9 | S1, S7 (window 2) | Window 2 on the emulator: X1, the editor's form jumping 64 dp when its ideas list arrives; X2, a notebook page's rules at a larger font, then under each line's baseline; UX's dark toast and the late slide (L20–L22) | inline | done; final emulator pass PASS (L22) | 0067057, 49a5a6e, 9905ad4, c495550, 2523db0, ea8ffe2, d45cb9c |
+| A10 | S1–S7 (addendum 3–7, 13 colors) | Account: «Salir de la cuenta» as a Secondary, one sheet height, the pinned-block band, the colors and ledger system bars, the picker circle | delegated writer, parallel (disjoint surfaces, several minutes each), branch `feat/ux-w2-account` | done, merged (e48f827); P1/P4 caps b38f79d | 59ff901..f19f4bc |
+| A11 | S1–S7 (addendum 1, 2, 10, 15 roulette) | The deadline picker's current value and 48 dp cells; «¡Girar!» pinned | delegated writer, parallel, branch `feat/ux-w2-picker` | done, merged (1c260c6); wiring 78aabdb, fade cd191fa | faa30e5, 5acae33, b7956c9 |
+| A12 | S1–S7 (addendum 8, 9, 13, 14, 15 sheet and photo) | The quick-messages heading fit, the empty past day centred, the top bar's NBSP, the overline's dot | delegated writer, parallel, branch `feat/ux-w2-day` | done, merged (7f5ce1e); photo ✕ ab3bc57, «·» 955545e | 876e213..8cd58db |
+| A13 | S1–S7 (addendum 11, 12, 5's calendar wiring) | The legend's 16 dp FlowRow, the notice clear of the bar | inline | done; 5 needs no calendar wiring (L21) | 33bbe00 |
+| A14 | F1 (back-tail check 1) | Open for 1.0.1 by the parent's ruling: re-check with a finger on the phone once 1.0.0 is installed | — | open | |
+| A15 | S1 (UX eye review, L22) | Quick replies: on a reply of 2–3 lines the leading dash centres on the whole row; align it with the first line's centre, like a bullet (the «+» stays centred) | — | open for 1.0.1, not gating | |
 
 ## Log
 
@@ -381,3 +388,65 @@ So "ready for the phone pass" means:
   - **2fb3dfd:** the explorer mapped the gap: the recipient saw `Locked(null)` → «Aquí todavía no hay sorpresa. Vuelve más tarde.», the client never parsed the calendar's `createdAt`, and the rules already forbid a surprise on those days. `Calendar.createdAt` is read; `monthDays` marks `beforeCalendar` when no `emptyAt` and `unlockAt <= createdAt`; `CalendarDay.leftEmpty` drives the grid's muted no-X look on both sides, «quedó vacío», the debt gate (`debtBlocksDay` now takes `leftEmpty`), the fill reads, the album's grid, title and sheet, and the opened day's empty sheet («Este día quedó vacío.», no note) through `recipientShowsEmptySheet`. A surprise the read finds still shows. No server change is needed. Caveats for the parent: days repaired later by `writeMissingDays` are not judged by the server either, and the builder may rewrite `createdAt` (cosmetic only, the read wins on open).
   - RED: compile errors for every new symbol across the six focused test classes. GREEN: 32 focused tests. Full run 1112 tests, 0 failures, assembleDebug built.
   - Risk: item 6 for the Compose wiring (the overlay's slot and fade, the opened day's sheet), which no JVM test renders; the logic under it is pinned, and the second phone window checks the rest.
+- **L19** (2026-12-13) Window 2 moved to the emulator. The user, relayed verbatim by the parent: «Sabes mejor, yo usar mi celular mejor trabaja con el emulador, porque pronto ire a dormir, espero que tengas mi aplicacion para mañana». The phone was off limits for the night.
+  - **Emulator setup:** AVD `calendario_pixel`, signed in as the same user (104bZ…). Its time zone was moved from GMT to America/Bogota with `service call alarm 3 s16 America/Bogota`, and its density set to 450 so it is 384 dp wide like the phone. 3b55e0b's debug APK was installed with `install -r` after the signer check.
+  - **Results:** 32 PASS (12 carried forward), 1 FAIL, 60 NOT RUN, 26 N/A, 6 NEEDS USER (sounds and haptics), and 2 PENDING (nqYS day 14 opens at 00:00). W2-1 to W2-6 and N7 pass. Results are in the scratchpad's `pass2-results.md`.
+  - **F1 is left to the parent.** It is the back-tail fix's check 1 (8b193ba): a press on day B during the back arrow's tail showed no veil and no 0.95 scale, though B still opened on release. A 600 ms hold opened nothing.
+    - adb knows the touch-down only to about ±100 ms.
+    - Likely cause: the cell's press reads `awaitFirstDown(requireUnconsumed = true, pass = Initial)` while something consumes the down during the tail.
+    - Not fixed tonight: it is touch routing, a release-eve risk.
+  - **Extra findings fixed:**
+    - X1: the ideas list arrived about 200 ms after the form and pushed «Guardar» down 64 dp. Now the list and the form under it wait until the list knows its rows (`EditorIdeasState.settled`), 500 ms at most (`rememberIdeasSettled`), then fade in together over 150 ms.
+    - X2: «Cuenta y monto»'s and «Las X»'s rules stayed 24 dp apart while the 24 sp lines grew. They now come from `notebookCardRules`: one text line apart, the first 12 dp + 11 sp down.
+  - **Sent to UX:** at fs 1.3 the «Actualizando…» patch covers the last row's lock icons for about 1 s; the recommendation is to accept it. Offline, the patch staying with the cache is W2-2's expected behaviour.
+  - **Checks:** RED was compile errors for `settled` and `notebookCardRules`. GREEN: the focused classes passed (EditorIdeasStateTest 7, NotebookCardRulesTest 2, NotebookRulesTest 5, AuditDayIdeasTest 2). The full run passed 1115 tests with 0 failures, and assembleDebug built.
+  - **Risk:** item 6 for the Compose wiring (the fade gate, the drawn rules). The logic under it is pinned, and the emulator re-check covers the rest.
+- **L20** (2026-12-13) UX's rulings on window 2, with the parent's gate.
+  - **The toast:** UX asked for the «Actualizando…» patch as a dark toast. Their reasons: «the patch is the page's own colour with no edge, so where it covers something you can't see the patch»; and «inverseSurface (the ink), fully rounded, padding 16 × 8 dp … bodyLarge, scheme.inverseOnSurface, maxLines = 1». Done in 9905ad4.
+  - **X1 and X2** were accepted, with one condition on X1: «if the day's ideas arrive after the 500 ms cap, the form must not jump again». Done in c495550.
+  - **The addendum:** 14 fixes, plus 3 nits under item 15. It is kept verbatim in the scratchpad's `ux-addendum-w2.md`.
+  - **The gate**, verbatim: «Must ship: items 1–12. Best effort, same as the nits: items 13–14 … and item 15's three nits. If they aren't done by morning, they go to 1.0.1.»
+  - **F1:** the parent ruled «no change for 1.0.0. It moves to 1.0.1 … re-check it with a finger on the phone once 1.0.0 is installed, then fix it if it reproduces» (A14, open).
+  - **How the work is split:** three parallel writers on separate worktrees branched from c495550 (A10–A12), and 11 and 12 inline. Merges, one suite run, then one emulator re-shoot.
+- **L21** (2026-12-13) The notebook rules, the writers' merges and main.
+  - **X2 failed its emulator recheck.** At 130 % Android 14 scales fonts nonlinearly: 24 sp turned into 26.4 dp, while Compose keeps a line's ratio to its 15 sp font and drew it 31.2 dp (88 px against the rules' 74.25). `textLinePx` now gives a line as Compose lays it out, and both notebooks space their rules by it (2523db0). Tests use a fake nonlinear Density.
+  - **UX, verbatim:** «each rule sits 2 dp under its line's baseline, rounded to whole px … take each line's baseline from the TextLayoutResult … Fold it into the same baseline source anyway, so the two notebooks can't drift apart.» The reason: at 100 % the page's rule sat 11 of 24 into the line and read as a strikethrough, as UX saw in the shot account__ledger-page__fs1.0, which predates X2.
+  - **The parent** made it must-ship for 1.0.0. If it missed the morning, the fallback was «keep X2; draw «Cuenta y monto»'s card without rules».
+  - **Done in ea8ffe2:** `notebookRulesUnder` is shared by both notebooks and starts from the layout's FirstBaseline. The JVM tests pin line 1 and line N at fs 1.0, at linear 1.3 and at nonlinear 1.3. Line N assumes even line heights. The XCard mixes styles, so it is checked on screen; UX's per-line fix path is ready if it drifts.
+  - **Merges:** A11, A12 and A10.
+  - **Changes outside the writers' surfaces:**
+    - the roulette's room (78aabdb);
+    - the photo grid's ✕ (ab3bc57);
+    - the type line fading out then in (cd191fa);
+    - the day's top bar with a no-break space before «·», as colorsContext has (955545e).
+  - **Item 5 needed no calendar wiring:** CalendarScreen has no pinned block; line 897 is the toast.
+  - **main (1d97e6e, release 1.0.0)** was merged in (43089c3).
+  - **Checks:**
+    - the RED/GREEN evidence per writer is in their logs;
+    - textLinePx: 4 rules failed, then 12/12 passed;
+    - the baseline rules: a compile RED, then 3/4/7 passed;
+    - DayHeaderTest: 1 failure, then green;
+    - the full suite on 43089c3: 1148 tests, 0 failures, and assembleDebug built.
+  - **The final emulator pass** on 43089c3 is running, under the scratchpad's `emu-final-brief.md`.
+  - **Risk:** item 6 for the Compose wiring (the bands, the insets, the roulette's room, the drawn rules), which the emulator pass covers. Item 3 for PinnedActions: every pinned block gets the band and 16 dp more height, as UX asked («This goes in the shared pinned-block component»).
+- **L22** (2026-12-14) The final emulator pass, «Las X», P1/P4, and merge-ready.
+  - **Final pass on 43089c3** (the scratchpad's pass2-results.md, «Final pass (43089c3)»):
+    - **PASS:** the toast; B1 and B2 (+2.47/+2.46 dp under every baseline); items 1–8 and 11–14; 15b; 15c; X1-normal; N1 (nqYS day 14 after 00:04, its seen mark written as expected).
+    - **Item 9:** marginal by measurement (1.6–2.3 dp, with the tilted sheet's ±2.5 dp); UX passed it by eye.
+    - **B3, «Las X»: FAIL.** At fs 1.0 a rule sat 1.09 dp above «Tu pareja 0»'s baseline. Its count rows align two sizes by baseline, so they are taller than a line, and the fixed pitch drifted.
+  - **UX's per-line path, sent ahead of the shot,** verbatim: «place each text line's rule from that line's own baseline … use the pitch only for the empty rules below the last line». Done in d45cb9c:
+    - NotebookCard stacks its children and reads each one's First and Last baselines, so each line is ruled under its own baseline, and a row under its lowest.
+    - The field passes its first and last baselines.
+    - Tests: the old algorithm put «Tu pareja 0»'s rule at 158 against the expected 160. That RED was not run separately, because the new API didn't exist yet. GREEN: 6 + 8 + 3 tests, and 1151 in the full run.
+  - **Re-shoot on d45cb9c: PASS everywhere.** Every text line is +2.46 to +2.48 dp, on the builder's and the recipient's «Las X» too, at fs 1.0 and 1.3. No debt card shows (0 X).
+  - **P1/P4.** Video Studio, verbatim: «Yes, P1 and P4 should get the 6 dp. The storyboard isn't tight on purpose». UX: «keep it, no revert». Done in b38f79d: the inline caps hang 7 dp above the ink, at 32.1 dp. Video Studio moves the storyboard's caps too.
+  - **NOT RUN, and how each gets covered:**
+    - item 10 and 15a: the parent's release smoke before the wipe, with one spin on a test day;
+    - X1-late: `emu network delay` barely slows the guest;
+    - E1–E4: recipient media and challenge days only;
+    - P1/P2/P4: the account is paired.
+  - **New nit for 1.0.1:** the quick-reply dash (A15).
+  - **Checks:** the full suite on b38f79d ran 1151 tests with 0 failures, and assembleDebug built.
+  - **Risk:**
+    - item 6 for the Compose wiring, now covered by the emulator pass, except item 10, which the smoke covers;
+    - item 3 for NotebookCard's content, which changed from ColumnScope to plain children: its three callers use no ColumnScope API, and the build passes.

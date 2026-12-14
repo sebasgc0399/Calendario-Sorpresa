@@ -43,8 +43,17 @@ class AccountTextTest {
     }
 
     @Test
+    fun `«Salir de la cuenta» names itself, and says «Saliendo…» while it signs out`() {
+        // UX window 2, item 3: a Secondary that signs out at once, with no question first.
+        assertEquals("Salir de la cuenta", signOutEntryLabel(signingOut = false))
+        assertEquals("Saliendo…", signOutEntryLabel(signingOut = true))
+    }
+
+    @Test
     fun `the colors page names the calendar it colors`() {
-        assertEquals("Navidad 2026 · Tú lo armas", colorsContext("Navidad 2026"))
+        // UX window 2, item 13: non-breaking spaces (U+00A0) before «·» and inside «Tú lo armas», so
+        // the line breaks after «·» rather than inside the phrase.
+        assertEquals("Navidad 2026 · Tú lo armas", colorsContext("Navidad 2026"))
     }
 
     @Test

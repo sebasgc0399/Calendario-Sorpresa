@@ -189,7 +189,8 @@ class PickerMotionTest {
         assertEquals(58f, result.number, 0f)
         assertRect(Rect(43f, 33f, 135f, 111f), result.ring)
         assertEquals(10f, result.caps, 0f)
-        assertEquals(31f, result.capsTop, 0f)
+        // The caps hang from a baseline 7 above the circle's ink, which starts 7,8 % into its 78 (UX window 2, item 7).
+        assertEquals(33f + 0.078f * 78f - 7f, (result.capsPlace as CapsPlace.Baseline).y, 0.001f)
         assertEquals(2.4f, result.capsSpacing, 0f)
         assertEquals(126f, design.resultHeight, 0f)
         assertEquals(464.8f, design.pickingHeight, 0.001f)
@@ -205,9 +206,9 @@ class PickerMotionTest {
         assertEquals(80f, hero.number, 0f)
         assertEquals(127f, hero.ring.width, 0.001f)
         assertEquals(108f, hero.ring.height, 0.001f)
-        // The rest of the sheet scales with it: the caps and the number's place on the face.
+        // The rest of the sheet scales with it: the caps and the number's place on the face. The caps
+        // hang from a baseline clear of the circle instead (UX window 2, item 7: PickerHeroCapsTest).
         assertEquals(10f * 1.38f, hero.caps, 0.001f)
-        assertEquals(31f * 1.38f, hero.capsTop, 0.001f)
         assertEquals(2.4f * 1.38f, hero.capsSpacing, 0.001f)
         assertEquals(hero.bounds.center.x, hero.numberCentre.x, 0.001f)
         assertEquals(hero.bounds.top + 72f * 1.38f, hero.numberCentre.y, 0.001f)

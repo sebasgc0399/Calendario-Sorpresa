@@ -1,6 +1,10 @@
 package com.calendariosorpresas.app.surprises
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -10,10 +14,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,10 +47,12 @@ import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,7 +82,7 @@ private val monthFormat = DateTimeFormatter.ofPattern("MMMM", spanish)
 /** The header glyph's size (board Abrir-Mensaje): the roulette's winner shrinks to it as it flies in. */
 internal val HeaderGlyphSize = 18.dp
 
-/** Material 3's standard (emphasized) curve: the type line's crossfade. */
+/** Material 3's standard (emphasized) curve: the type line's fades. */
 private val Standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /** What the header's type line shows. */
@@ -170,13 +178,24 @@ internal fun headerTone(isToday: Boolean, isEmptyDay: Boolean): HeaderTone = whe
 internal fun dayCapsLine(date: LocalDate): String =
     "${weekdayFormat.format(date)} · ${monthFormat.format(date)}".uppercase(spanish)
 
-/** The top bar's title: the calendar's, with « · Tú lo armas» for its builder (board Armar-Ruleta). */
+/** A no-break space, U+00A0. */
+private val NoBreakSpace = Char(0xA0)
+
+/** «Tú lo armas» glued with no-break spaces: a wrapped title breaks after «·», never inside it. */
+private val BuilderRole = "Tú${NoBreakSpace}lo${NoBreakSpace}armas"
+
+/**
+ * The top bar's title: the calendar's, with « · Tú lo armas» for its builder
+ * (board Armar-Ruleta). At a large font it wraps only after «·» (UX window 2,
+ * item 13).
+ */
 internal fun dayTopBarTitle(calendarTitle: String, isBuilder: Boolean): String {
     val title = calendarTitle.trim()
     return when {
         !isBuilder -> title
-        title.isEmpty() -> "Tú lo armas"
-        else -> "$title · Tú lo armas"
+        title.isEmpty() -> BuilderRole
+        // The space before «·» doesn't break either, so the dot never starts a line (as colorsContext).
+        else -> "$title$NoBreakSpace· $BuilderRole"
     }
 }
 
@@ -219,6 +238,17 @@ internal fun headerWords(text: String): List<String> {
         }
     }
     return words
+}
+
+/**
+ * A header word ([headerWords]) and the mark it carries, the caps line's «·»
+ * («MARTES ·» is «MARTES» and «·»), or the word alone and null. The mark is
+ * drawn as its own element, untracked, a space from the words on each side,
+ * so tracking never leaves more room on one side of it (UX window 2, item 14).
+ */
+internal fun headerWordParts(word: String): Pair<String, String?> {
+    val space = word.lastIndexOf(' ')
+    return if (space < 0) word to null else word.substring(0, space) to word.substring(space + 1)
 }
 
 /**
@@ -377,8 +407,9 @@ internal fun DayHeader(
 /**
  * The type line (boards Abrir-Fotos, Armar-Ruleta, Armar-Visto): the glyph in
  * primary and the type's name in ink, or the dashed box and «Por llenar» in
- * muted. The name crossfades from muted to ink in 150 ms when the builder's
- * saved type arrives; the box is where the roulette's winner lands ([slot]).
+ * muted. When the builder's saved type arrives the old name fades out in
+ * 90 ms, then the new one in over 120 ms, so the two never draw over each
+ * other; the box is where the roulette's winner lands ([slot]).
  */
 @Composable
 private fun TypeLineRow(line: TypeLine, slot: DayHeaderSlot, glyphModifier: Modifier) {
@@ -403,7 +434,15 @@ private fun TypeLineRow(line: TypeLine, slot: DayHeaderSlot, glyphModifier: Modi
                 DashedBox(muted, Modifier.graphicsLayer { alpha = slot.dashedAlpha })
             }
         }
-        Crossfade(targetState = line, animationSpec = tween(150, easing = Standard), label = "dayFill") { shown ->
+        // Out, then in: «Un vale» never draws over «Por llenar» (window 2, nit 15).
+        AnimatedContent(
+            targetState = line,
+            transitionSpec = {
+                fadeIn(tween(120, delayMillis = 90, easing = Standard)) togetherWith
+                    fadeOut(tween(90, easing = Standard)) using SizeTransform(clip = false)
+            },
+            label = "dayFill",
+        ) { shown ->
             SpaceWrappedText(
                 text = if (shown is TypeLine.Known) shown.type.dayName else "Por llenar",
                 style = style,
@@ -491,22 +530,51 @@ private fun SpecialTag(tag: String) {
 /**
  * [text] wrapped only at its spaces ([headerWords], [wrapAtSpaces]): each
  * word is its own one-line text, so a large font or a narrow screen never
- * breaks one across lines; a word wider than the whole width ends in «…».
+ * breaks one across lines; a word wider than the whole width ends in «…». A
+ * word's mark (the caps line's «·», [headerWordParts]) is its own untracked
+ * text, the same space from the word before it as from the word after it.
  */
 @Composable
 private fun SpaceWrappedText(text: String, style: TextStyle, color: Color) {
     val words = remember(text) { headerWords(text) }
     val measurer = rememberTextMeasurer()
-    val space = remember(measurer, style) { measurer.measure(" ", style).size.width }
+    val space = remember(measurer, style) { wordSpace(measurer, style) }
+    val spaceDp = with(LocalDensity.current) { space.toDp() }
     Layout(
         content = {
-            words.forEach {
-                Text(text = it, style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            words.forEach { word ->
+                val (lead, mark) = headerWordParts(word)
+                if (mark == null) {
+                    Text(text = word, style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                } else {
+                    // The mark keeps its place: a word too wide for the line gives way to it.
+                    Row {
+                        Text(
+                            text = lead,
+                            style = style,
+                            color = color,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(spaceDp))
+                        Text(text = mark, style = style.copy(letterSpacing = 0.sp), color = color, maxLines = 1, softWrap = false)
+                    }
+                }
             }
         },
         measurePolicy = remember(space) { SpaceWrapPolicy(space) },
     )
 }
+
+/**
+ * A word space in [style], its tracking included: what a space adds between
+ * two letters. A lone space's own width depends on how the platform tracks a
+ * text's ends; this does not.
+ */
+private fun wordSpace(measurer: TextMeasurer, style: TextStyle): Int =
+    measurer.measure("H H", style).size.width - measurer.measure("HH", style).size.width
 
 /** [SpaceWrappedText]'s lines ([wrapAtSpaces]): its words [space] apart, each line under the last. */
 private class SpaceWrapPolicy(private val space: Int) : MeasurePolicy {

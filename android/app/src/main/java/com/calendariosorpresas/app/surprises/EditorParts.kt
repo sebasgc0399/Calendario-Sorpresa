@@ -32,6 +32,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -56,7 +59,11 @@ import com.calendariosorpresas.app.ui.PrimaryButton
 import com.calendariosorpresas.app.ui.RETRY_TEXT
 import com.calendariosorpresas.app.ui.SecondaryButton
 import com.calendariosorpresas.app.ui.Spacing
+import com.calendariosorpresas.app.ui.almanac.NotebookBlock
+import com.calendariosorpresas.app.ui.almanac.notebookRulesUnder
+import com.calendariosorpresas.app.ui.theme.AppType
 import com.calendariosorpresas.app.ui.theme.LocalPalette
+import com.calendariosorpresas.app.ui.theme.textLinePx
 
 /*
  * The builder's editor in the Almanaque boards (Armar-Especial, Armar-Mensaje,
@@ -126,8 +133,7 @@ internal fun editorStatusMark(failed: Boolean, waiting: Boolean): StatusMark? = 
  * [Spacing.ControlToStatus]): put it right after its control in a column
  * that adds no gap of its own, or first in the pinned action block. Without
  * one it brings none, and its column spaces it, as before F5. [announce]
- * reads it out when it appears or changes. [maxLines]: for a line that must
- * keep one row, such as «Actualizando…» over the page.
+ * reads it out when it appears or changes.
  */
 @Composable
 internal fun EditorStatus(
@@ -137,7 +143,6 @@ internal fun EditorStatus(
     announce: Boolean = true,
     placement: StatusPlacement? = null,
     waiting: Boolean = false,
-    maxLines: Int = Int.MAX_VALUE,
 ) {
     val scheme = MaterialTheme.colorScheme
     val mark = editorStatusMark(failed, waiting)
@@ -166,7 +171,6 @@ internal fun EditorStatus(
                 null -> scheme.onSurfaceVariant
                 else -> scheme.onSurface
             },
-            maxLines = maxLines,
         )
     }
 }
@@ -217,23 +221,19 @@ internal val NotebookLine = 28.sp
 
 /**
  * Where a ruled [NotebookField]'s rules go, down from the top of its paper,
- * [paperHeight] high: 21 into the first line, which starts [textTop] under the
- * top (12 at the default font size, [notebookTextTop]), then one every
- * [NotebookLine], none in the paper's last 4. The text's lines are sp, so the
- * part inside them is sp too: with a larger font the rules spread with the
- * lines instead of cutting through the letters.
+ * [paperHeight] high: under each line of its [text], whose first and last
+ * baselines the field lays out, then one every [NotebookLine] of the body's
+ * text as it is laid out ([textLinePx]), none in the paper's last 4. The
+ * notebook page places its rules the same way ([notebookRulesUnder]): with a
+ * larger font, Android's nonlinear scaling included, they move with the lines
+ * and stay under the letters. No text laid out yet: plain paper.
  */
-internal fun Density.notebookRules(paperHeight: Float, textTop: Float = 12.dp.toPx()): List<Float> {
-    val rules = mutableListOf<Float>()
-    val end = paperHeight - 4.dp.toPx()
-    val line = NotebookLine.toPx()
-    var y = textTop + 21.sp.toPx()
-    while (y < end) {
-        rules += y
-        y += line
-    }
-    return rules
-}
+internal fun Density.notebookRules(paperHeight: Float, text: NotebookBlock?): List<Float> =
+    notebookRulesUnder(
+        blocks = listOfNotNull(text),
+        line = textLinePx(AppType.body.copy(lineHeight = NotebookLine)),
+        end = paperHeight - 4.dp.toPx(),
+    )
 
 /** How far a field's label, [labelHeight] px high and centered on the top border, reaches into the paper. */
 internal fun labelHalf(labelHeight: Int): Int = (labelHeight + 1) / 2
@@ -367,6 +367,8 @@ private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, isErr
     val palette = LocalPalette.current
     val tones = palette.almanac
     var labelSize by remember { mutableStateOf(IntSize.Zero) }
+    // The text's first and last baselines on the paper, as the layout measures them; read in the draw phase only.
+    var textLines by remember { mutableStateOf<NotebookBlock?>(null) }
     val accent = when {
         isError -> scheme.error
         focused -> scheme.primary
@@ -398,8 +400,7 @@ private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, isErr
                         drawRoundRect(tones.notebook, size = paper, cornerRadius = corner)
                         if (ruled) {
                             val rule = 1.dp.toPx()
-                            val textTop = notebookTextTop(labelSize.height, ruled = true).toFloat()
-                            for (y in notebookRules(paper.height, textTop)) {
+                            for (y in notebookRules(paper.height, textLines)) {
                                 drawRect(tones.notebookRule, Offset(rule, y), Size(paper.width - 2 * rule, rule))
                             }
                         }
@@ -421,6 +422,13 @@ private fun NotebookPaper(label: String, ruled: Boolean, focused: Boolean, isErr
         val side = (if (ruled) 12.dp else 14.dp).roundToPx()
         val textTop = notebookTextTop(labelPlaceable.height, ruled)
         val fieldPlaceable = measurables[0].measure(Constraints(maxWidth = (width - 2 * side).coerceAtLeast(0)))
+        val first = fieldPlaceable[FirstBaseline]
+        val last = fieldPlaceable[LastBaseline]
+        textLines = if (first == AlignmentLine.Unspecified) {
+            null
+        } else {
+            NotebookBlock(textTop + first, textTop + if (last == AlignmentLine.Unspecified) first else last)
+        }
         // Under the text: 8 on the ruled paper; 14 on one line, at least 52 high in all.
         val paper = if (ruled) {
             textTop + fieldPlaceable.height + 8.dp.roundToPx()

@@ -222,6 +222,9 @@ private fun palette(
             onSurfaceVariant = muted,
             outline = muted,
             outlineVariant = outlineVariant,
+            // A toast over the page («Actualizando…»): the ink, with the paper's words.
+            inverseSurface = ink,
+            inverseOnSurface = paper,
             surfaceDim = paper,
             surfaceBright = locked,
             surfaceContainerLowest = paper,
@@ -248,6 +251,8 @@ private fun palette(
             onSurfaceVariant = muted,
             outline = muted,
             outlineVariant = outlineVariant,
+            inverseSurface = ink,
+            inverseOnSurface = paper,
             surfaceDim = locked,
             surfaceBright = paper,
             surfaceContainerLowest = paper,

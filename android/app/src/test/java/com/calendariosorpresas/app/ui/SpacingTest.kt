@@ -4,10 +4,12 @@ import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.surprises.StatusPlacement
 import com.calendariosorpresas.app.surprises.statusGapAbove
 import com.calendariosorpresas.app.surprises.statusGapBelow
+import com.calendariosorpresas.app.ui.theme.Palettes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The spacing tokens (UX batch F7) and the status line's place (F5). */
+/** The spacing tokens (UX batch F7), the pinned block's band (UX window 2, item 5) and the status line's place (F5). */
 class SpacingTest {
 
     @Test
@@ -27,6 +29,33 @@ class SpacingTest {
     @Test
     fun `the bottom action block sits 24 dp over the navigation bar`() {
         assertEquals(24.dp, Spacing.ActionBlockBottom)
+    }
+
+    @Test
+    fun `a pinned block's band starts 16 dp above its first button`() {
+        assertEquals(16.dp, Spacing.PinnedBandTop)
+    }
+
+    @Test
+    fun `the band is the page colour at full strength, in every palette`() {
+        Palettes.forEach { palette ->
+            val scheme = palette.colorScheme
+            listOf(false, true).forEach { contentUnder ->
+                val band = pinnedBandLook(scheme, contentUnder).band
+                assertEquals(palette.id, scheme.background, band)
+                assertEquals(palette.id, 1f, band.alpha, 0f)
+            }
+        }
+    }
+
+    @Test
+    fun `the band's 1 dp outlineVariant rule shows only while content sits under it`() {
+        assertEquals(1.dp, PinnedBandRule)
+        Palettes.forEach { palette ->
+            val scheme = palette.colorScheme
+            assertEquals(palette.id, scheme.outlineVariant, pinnedBandLook(scheme, contentUnder = true).rule)
+            assertNull(palette.id, pinnedBandLook(scheme, contentUnder = false).rule)
+        }
     }
 
     @Test

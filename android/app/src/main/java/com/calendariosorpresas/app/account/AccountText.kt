@@ -1,5 +1,6 @@
 package com.calendariosorpresas.app.account
 
+import com.calendariosorpresas.app.auth.signOutLabel
 import com.calendariosorpresas.app.couple.Ledger
 import com.calendariosorpresas.app.couple.xTally
 import com.calendariosorpresas.app.ui.theme.Palette
@@ -22,10 +23,13 @@ internal const val COLORS_ENTRY = "Colores del calendario"
 internal const val ALBUM_ENTRY = "Álbum de recuerdos"
 internal const val SIGN_OUT_ENTRY = "Salir de la cuenta"
 
-/** Board Cuenta-Salir's question before signing out. */
-internal const val SIGN_OUT_TITLE = "¿Salir de tu cuenta?"
-internal const val SIGN_OUT_TEXT =
-    "Tus calendarios y tus X quedan guardados. Para volver, entra con la misma cuenta de Google."
+/**
+ * The sign-out button's words (UX window 2, item 3): [SIGN_OUT_ENTRY], or the
+ * sign-out's own «Saliendo…» while it runs. Leaving is reversible, so nothing
+ * asks first.
+ */
+internal fun signOutEntryLabel(signingOut: Boolean): String =
+    if (signingOut) signOutLabel(signingOut = true) else SIGN_OUT_ENTRY
 
 /** The question before an anniversary leaves (UX batch, text 96): anniversaries are shared. */
 internal const val REMOVE_ANNIVERSARY_TITLE = "¿Quitar este aniversario?"
@@ -45,8 +49,12 @@ internal fun partnerLine(partnerEmail: String): String = "Tu pareja: $partnerEma
 /** What the colors entry says: the palette of the calendar the person builds. */
 internal fun colorsSummary(palette: Palette): String = "El que armas: ${palette.label}"
 
-/** The colors page's line above its title: which calendar it colors. */
-internal fun colorsContext(calendarTitle: String): String = "$calendarTitle · Tú lo armas"
+/**
+ * The colors page's line above its title: which calendar it colors. Its
+ * spaces before «·» and inside «Tú lo armas» don't break (U+00A0), so a long
+ * line wraps only after «·» (UX window 2, item 13).
+ */
+internal fun colorsContext(calendarTitle: String): String = "$calendarTitle · Tú lo armas"
 
 /** What the album entry says: which [month] goes into the album next, or what it keeps. */
 internal fun albumSummary(month: YearMonth?): String =

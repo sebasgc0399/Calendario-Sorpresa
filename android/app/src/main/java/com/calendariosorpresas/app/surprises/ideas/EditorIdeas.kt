@@ -116,6 +116,13 @@ class EditorIdeasState internal constructor(
     val visible: Boolean get() = available && ideas != null
 
     /**
+     * Whether the list knows its rows: the day's ideas were read, or the AI is
+     * not there and nothing will show. Until then the form under the list
+     * waits ([rememberIdeasSettled]), so the list does not push it down.
+     */
+    val settled: Boolean get() = ideas != null || !available
+
+    /**
      * The field's placeholder while the list shows: [IDEAS_PLACEHOLDER] once an
      * idea line is on the paper or being written, [IDEAS_PLACEHOLDER_NONE] before
      * (answer 101); none while an idea flies.
@@ -244,6 +251,25 @@ fun rememberEditorIdeas(calendarId: String, dayId: String, type: SurpriseType, h
         state.update { it.onTick(nowMs()) }
     }
     return state
+}
+
+/** How long the form under the ideas list waits for the day's ideas before it shows anyway. */
+internal const val IDEAS_WAIT_MS = 500L
+
+/**
+ * Whether the form under [state]'s list shows: once the list knows its rows
+ * ([EditorIdeasState.settled]), or after [IDEAS_WAIT_MS] at the latest. The
+ * list then arrives with the fields instead of pushing them down, which moved
+ * «Guardar» 64 dp in one frame (window 2, X1). It stays true once true.
+ */
+@Composable
+fun rememberIdeasSettled(state: EditorIdeasState): Boolean {
+    var waited by remember(state) { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        delay(IDEAS_WAIT_MS)
+        waited = true
+    }
+    return state.settled || waited
 }
 
 /**

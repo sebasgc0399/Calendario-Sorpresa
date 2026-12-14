@@ -6,9 +6,11 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
+import kotlin.math.ceil
 
 /*
  * The almanac's two fonts (design direction C), bundled so every phone shows
@@ -26,6 +28,19 @@ import com.calendariosorpresas.app.R
  * sits on a notebook rule.
  */
 private val BoardLines = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+
+/**
+ * One line of [style]'s text in px, as Compose lays it out: under Android 14's
+ * nonlinear font scaling a line keeps its ratio to the font, which grows more
+ * than the line's own sp would (at 130 %, 15 sp on 24 drew 31,2 dp, 24 sp
+ * alone 26,4), and each line takes whole px. Something drawn one text line
+ * apart, such as a notebook's rules, is spaced by this, not by the line's sp.
+ */
+internal fun Density.textLinePx(style: TextStyle): Float {
+    val px = style.fontSize.toPx() * style.lineHeight.value / style.fontSize.value
+    // A hair under, so float noise on a whole line (90,000004) doesn't add a px.
+    return ceil(px - 0.001f)
+}
 
 /** Alfa Slab One: titles and numbers. */
 val AlfaSlabOne = FontFamily(Font(R.font.alfa_slab_one, FontWeight.Normal))
