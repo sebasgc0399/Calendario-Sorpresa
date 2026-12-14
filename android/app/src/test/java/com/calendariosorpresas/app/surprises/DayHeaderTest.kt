@@ -189,6 +189,16 @@ class DayHeaderTest {
     }
 
     @Test
+    fun theCapsLinesDotIsDrawnApartFromTheWordItWrapsWith() {
+        // UX window 2, item 14: the dot is its own untracked element, a space from the words on each side.
+        assertEquals("MARTES" to "·", headerWordParts(headerWords(dayCapsLine(december(8))).first()))
+        assertEquals("MIÉRCOLES" to "·", headerWordParts("MIÉRCOLES ·"))
+        // A word with no mark is drawn whole.
+        assertEquals("DICIEMBRE" to null, headerWordParts("DICIEMBRE"))
+        assertEquals("Por" to null, headerWordParts("Por"))
+    }
+
+    @Test
     fun theSpecialTagTakesItsOwnLineRatherThanSqueezeTheColumn() {
         // Widths in dp from the bundled fonts at 100 %: the caps line «VIERNES · DICIEMBRE» 146,
         // «★ ESPECIAL» about 80, the 16 dp gap. Board Abrir-Audio, day 4 at 412 dp: about 300 dp beside the number.

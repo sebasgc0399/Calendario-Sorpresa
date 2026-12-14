@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,10 +43,12 @@ import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -229,6 +233,17 @@ internal fun headerWords(text: String): List<String> {
         }
     }
     return words
+}
+
+/**
+ * A header word ([headerWords]) and the mark it carries, the caps line's «·»
+ * («MARTES ·» is «MARTES» and «·»), or the word alone and null. The mark is
+ * drawn as its own element, untracked, a space from the words on each side,
+ * so tracking never leaves more room on one side of it (UX window 2, item 14).
+ */
+internal fun headerWordParts(word: String): Pair<String, String?> {
+    val space = word.lastIndexOf(' ')
+    return if (space < 0) word to null else word.substring(0, space) to word.substring(space + 1)
 }
 
 /**
@@ -501,22 +516,51 @@ private fun SpecialTag(tag: String) {
 /**
  * [text] wrapped only at its spaces ([headerWords], [wrapAtSpaces]): each
  * word is its own one-line text, so a large font or a narrow screen never
- * breaks one across lines; a word wider than the whole width ends in «…».
+ * breaks one across lines; a word wider than the whole width ends in «…». A
+ * word's mark (the caps line's «·», [headerWordParts]) is its own untracked
+ * text, the same space from the word before it as from the word after it.
  */
 @Composable
 private fun SpaceWrappedText(text: String, style: TextStyle, color: Color) {
     val words = remember(text) { headerWords(text) }
     val measurer = rememberTextMeasurer()
-    val space = remember(measurer, style) { measurer.measure(" ", style).size.width }
+    val space = remember(measurer, style) { wordSpace(measurer, style) }
+    val spaceDp = with(LocalDensity.current) { space.toDp() }
     Layout(
         content = {
-            words.forEach {
-                Text(text = it, style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            words.forEach { word ->
+                val (lead, mark) = headerWordParts(word)
+                if (mark == null) {
+                    Text(text = word, style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                } else {
+                    // The mark keeps its place: a word too wide for the line gives way to it.
+                    Row {
+                        Text(
+                            text = lead,
+                            style = style,
+                            color = color,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(spaceDp))
+                        Text(text = mark, style = style.copy(letterSpacing = 0.sp), color = color, maxLines = 1, softWrap = false)
+                    }
+                }
             }
         },
         measurePolicy = remember(space) { SpaceWrapPolicy(space) },
     )
 }
+
+/**
+ * A word space in [style], its tracking included: what a space adds between
+ * two letters. A lone space's own width depends on how the platform tracks a
+ * text's ends; this does not.
+ */
+private fun wordSpace(measurer: TextMeasurer, style: TextStyle): Int =
+    measurer.measure("H H", style).size.width - measurer.measure("HH", style).size.width
 
 /** [SpaceWrappedText]'s lines ([wrapAtSpaces]): its words [space] apart, each line under the last. */
 private class SpaceWrapPolicy(private val space: Int) : MeasurePolicy {
