@@ -2,6 +2,7 @@ package com.calendariosorpresas.app.ui.picker
 
 import com.calendariosorpresas.app.ui.almanac.PencilAsset
 import com.calendariosorpresas.app.ui.almanac.parsePencilShape
+import com.calendariosorpresas.app.ui.almanac.todayCircleWidth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,6 +70,27 @@ class PickerHeroCapsTest {
             // A whole caps line still under the band, and the circle keeps its size.
             assertTrue("baseline at $baseline dp", baseline - inline.caps >= inline.band)
             assertEquals(78f, inline.ring.height, 0.001f)
+        }
+    }
+
+    @Test
+    fun `a two-digit day widens the result's circle around its number, and the caps stay put (UX 1_1_0, item d)`() {
+        // «10» in Alfa Slab is about 1.29 em wide, a single digit about 0.65 em.
+        val numeralEm = { day: Int -> if (day >= 10) 1.29f else 0.65f }
+        for (layout in ResultLayout.entries) {
+            val plain = PickerGeometry(width = PickerSize.DESIGN_WIDTH, layout = layout)
+            val g = PickerGeometry(width = PickerSize.DESIGN_WIDTH, layout = layout, numeralEm = numeralEm)
+            val result = g.result
+            val ten = g.resultRing(10)
+            assertEquals(todayCircleWidth(1.29f * result.number, result.ringWidth), ten.width, 0.001f)
+            assertTrue("$layout: ${ten.width} dp", ten.width > result.ringWidth)
+            assertEquals(result.ringHeight, ten.height, 0.001f)
+            assertEquals(result.numberCentre.x, ten.center.x, 0.001f)
+            assertEquals(result.numberCentre.y, ten.center.y, 0.001f)
+            assertTrue("$layout: ${ten.width} dp", ten.width <= result.bounds.width)
+            // A single digit keeps the circle's own size, and the caps' place never moves.
+            assertEquals(result.ring, g.resultRing(9))
+            assertEquals(plain.result.capsPlace, result.capsPlace)
         }
     }
 }

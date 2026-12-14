@@ -70,15 +70,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.calendar.cellPressEnd
 import com.calendariosorpresas.app.calendar.dayNumberSp
@@ -203,11 +207,20 @@ internal fun MonthDayPicker(
         StepCaption(state.caption, animate)
         Spacer(Modifier.height(PickerSize.CAPTION_GAP.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val fontScale = LocalDensity.current.fontScale
+            val density = LocalDensity.current
+            val fontScale = density.fontScale
             val width = if (constraints.hasBoundedWidth) maxWidth.value else PickerSize.DESIGN_WIDTH
-            val geometry = remember(width, fontScale, mode, resultLayout) {
+            val measurer = rememberTextMeasurer()
+            val numerals = remember(measurer, density) { numeralEms(measurer, density) }
+            val geometry = remember(width, fontScale, mode, resultLayout, numerals) {
                 // A day's number as the grid's cell sizes it, so the flight starts and lands on the same type.
-                PickerGeometry(width, dayNumberSp(PickerGeometry(width).columnWidth, fontScale) * fontScale, mode, resultLayout)
+                PickerGeometry(
+                    width = width,
+                    dayNumber = dayNumberSp(PickerGeometry(width).columnWidth, fontScale) * fontScale,
+                    mode = mode,
+                    layout = resultLayout,
+                    numeralEm = { day -> numerals[day - 1] },
+                )
             }
             Region(
                 state = state,
@@ -550,6 +563,17 @@ private fun FlyingNumberView(number: FlyingNumber) {
         modifier = Modifier.place(number.ring).clearAndSetSemantics {},
     )
     DayNumber(number.date.dayOfMonth, number.number, drawnSize(number.number.height), lerp(ink, primary, number.primary))
+}
+
+/**
+ * Each day's numeral, 1 to 31, as wide per em as [DayNumber] draws it: what
+ * the result's circle sizes itself from (UX 1.1.0, item d).
+ */
+private fun numeralEms(measurer: TextMeasurer, density: Density): FloatArray {
+    val size = 100.sp
+    val style = AlmanacType.dayNumber.copy(fontSize = size, lineHeight = 1.em)
+    val em = with(density) { size.toPx() }
+    return FloatArray(31) { i -> measurer.measure("${i + 1}", style, softWrap = false, maxLines = 1).size.width / em }
 }
 
 /** [day]'s number in Main's cell type, [size] tall, centred in [box]. */

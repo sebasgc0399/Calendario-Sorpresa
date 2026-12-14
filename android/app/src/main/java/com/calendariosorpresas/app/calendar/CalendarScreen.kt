@@ -94,6 +94,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -173,6 +174,7 @@ import com.calendariosorpresas.app.ui.almanac.ritualPlan
 import com.calendariosorpresas.app.ui.almanac.ritualRuns
 import com.calendariosorpresas.app.ui.almanac.tearFor
 import com.calendariosorpresas.app.ui.almanac.tearsAtCut
+import com.calendariosorpresas.app.ui.almanac.todayCircleWidth
 import com.calendariosorpresas.app.ui.almanac.tornCount
 import com.calendariosorpresas.app.ui.almanac.xWaiting
 import com.calendariosorpresas.app.ui.rememberPaletteChoice
@@ -2493,17 +2495,26 @@ private fun DayCell(
             }
         }
         when (look.overlay) {
-            DayOverlay.TODAY_CIRCLE -> PencilMark(
-                asset = PencilAsset.TODAY_CIRCLE,
-                color = colors.primary,
-                alpha = 0.92f,
-                progress = progress,
-                modifier = Modifier
-                    .matchParentSize()
-                    .then(pressed)
-                    .markInView(ink)
-                    .padding(horizontal = 5.dp, vertical = 3.dp),
-            )
+            DayOverlay.TODAY_CIRCLE -> {
+                // The circle holds its numeral (UX 1.1.0, item g): «10» crossed the old cell-less-10 dp ring.
+                val measurer = rememberTextMeasurer()
+                val style = numberStyle(outlined = false)
+                val numeral = remember(day.number, style, measurer) {
+                    measurer.measure("${day.number}", style, softWrap = false, maxLines = 1).size.width
+                }
+                PencilMark(
+                    asset = PencilAsset.TODAY_CIRCLE,
+                    color = colors.primary,
+                    alpha = 0.92f,
+                    progress = progress,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .then(pressed)
+                        .markInView(ink)
+                        .todayRing(numeral)
+                        .padding(vertical = 3.dp),
+                )
+            }
             DayOverlay.X -> PencilMark(
                 asset = PencilAsset.GRID_X,
                 color = colors.primary,
@@ -2518,6 +2529,23 @@ private fun DayCell(
             null -> Unit
         }
     }
+}
+
+/**
+ * Today's circle's width in a cell [cellWidth] dp wide around a numeral
+ * [numeral] dp wide (UX 1.1.0, item g): wide enough to keep 6 dp of paper on
+ * each side of it ([todayCircleWidth]), never narrower than the cell less
+ * 5 dp on each side, as it was, nor wider than the cell less 2 dp on each.
+ */
+internal fun todayRingWidth(cellWidth: Float, numeral: Float): Float =
+    todayCircleWidth(numeral).coerceIn(cellWidth - 10f, cellWidth - 4f)
+
+/** Today's circle in its cell: [todayRingWidth] wide around a numeral [numeral] px wide, centred. */
+private fun Modifier.todayRing(numeral: Int): Modifier = layout { measurable, constraints ->
+    val cell = constraints.maxWidth
+    val ring = todayRingWidth(cell.toDp().value, numeral.toDp().value).dp.roundToPx().coerceIn(0, cell)
+    val placeable = measurable.measure(constraints.copy(minWidth = ring, maxWidth = ring))
+    layout(cell, placeable.height) { placeable.place((cell - ring) / 2, 0) }
 }
 
 /** A surprise type's glyph under a day's number (boards Main and Cal-Armo). */

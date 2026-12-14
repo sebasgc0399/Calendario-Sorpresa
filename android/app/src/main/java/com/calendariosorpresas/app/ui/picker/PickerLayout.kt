@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.TextStyle
 import com.calendariosorpresas.app.ui.AppButtonSize
 import com.calendariosorpresas.app.ui.OutlinedLook
+import com.calendariosorpresas.app.ui.almanac.todayCircleWidth
 import com.calendariosorpresas.app.ui.destructiveLook
 import com.calendariosorpresas.app.ui.secondaryLook
 
@@ -192,6 +193,13 @@ internal data class ResultSheet(
 
     /** The number's pencil circle. */
     val ring: Rect get() = around(numberCentre, ringWidth, ringHeight)
+
+    /**
+     * The circle around a numeral [numeral] dp wide (UX 1.1.0, item d): wider
+     * than [ring] when the numeral needs it, as tall and on the same centre, so
+     * the caps keep their place over its ink.
+     */
+    fun ringAround(numeral: Float): Rect = around(numberCentre, todayCircleWidth(numeral, ringWidth), ringHeight)
 }
 
 /**
@@ -252,14 +260,16 @@ internal fun pickerHeight(regionHeight: Float): Float = PickerSize.REGION_TOP + 
 /**
  * The picker's places in a region [width] dp wide; [dayNumber]: a day's
  * number in dp, as the cell shows it; [mode]: which buttons the result has;
- * [layout]: how the result shows. The grid and the page are the same in
- * every layout.
+ * [layout]: how the result shows; [numeralEm]: a day's numeral's width per
+ * em of its type, as measured, so the result's circle holds it. The grid and
+ * the page are the same in every layout.
  */
 internal class PickerGeometry(
     val width: Float,
     val dayNumber: Float = PickerSize.DAY_NUMBER,
     val mode: PickerMode = PickerMode.BIRTHDAY,
     val layout: ResultLayout = ResultLayout.INLINE,
+    private val numeralEm: (day: Int) -> Float = { 0f },
 ) {
     /**
      * Where the hero page's action block starts: 24 dp under the picking
@@ -335,8 +345,8 @@ internal class PickerGeometry(
     /** The result's number's box. */
     val resultNumber: Rect get() = result.numberBox
 
-    /** The result's pencil circle. */
-    val resultRing: Rect get() = result.ring
+    /** The result's pencil circle around [day]'s number: wider for a numeral that needs it (UX 1.1.0, item d). */
+    fun resultRing(day: Int): Rect = result.ringAround(numeralEm(day) * result.number)
 
     /**
      * A result button's touch box, which [button] places (F2): beside the
