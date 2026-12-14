@@ -87,9 +87,12 @@ service cloud.firestore {
       // its own dates, since not every special day is an anniversary. Every key
       // is one of the anniversaries in the same document, so a date and its name
       // go together; a date with no entry reads «Aniversario». A name is one
-      // line of 1 to 30 characters, not only spaces.
+      // line of 1 to 30 characters (no line break of any kind, Unicode's
+      // included), not only spaces (non-breaking ones included).
       function isDayName(name) {
-        return name is string && name.matches('[^\\n\\r]{1,30}') && !name.matches('\\s*');
+        return name is string
+          && name.matches('[^\\n\\r\\x{000B}\\x{000C}\\x{0085}\\x{2028}\\x{2029}]{1,30}')
+          && !name.matches('[\\s\\p{Z}]*');
       }
 
       // personalDays { uid: [id] }: the general days each member celebrates as

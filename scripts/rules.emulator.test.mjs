@@ -93,6 +93,11 @@ test('a name of 30 characters is stored, accents counted as one', async () => {
   await allowed(updateDoc(ref, { anniversaryNames: { [MET]: 'á'.repeat(30) } }))
 })
 
+test('a name with a non-breaking space between words is stored', async () => {
+  const ref = await coupleWith({ anniversaries: [MET] })
+  await allowed(updateDoc(ref, { anniversaryNames: { [MET]: 'Nuestra boda' } }))
+})
+
 test('removing a named date removes its name in the same write', async () => {
   const ref = await coupleWith({ anniversaries: [MET, WED], anniversaryNames: { [MET]: 'Nos conocimos', [WED]: 'Boda' } })
   await allowed(updateDoc(ref, { anniversaries: [WED], anniversaryNames: { [WED]: 'Boda' } }))
@@ -115,6 +120,10 @@ for (const [label, name] of [
   ['a name with a line break', 'Nos\nconocimos'],
   ['a name with two line breaks', 'a\nb\nc'],
   ['a name with a carriage return', 'Nos\rconocimos'],
+  ['a name with a Unicode line separator', 'Nos conocimos'],
+  ['a name with a next-line character', 'Nos\u0085conocimos'],
+  ['a name with a vertical tab', 'Nos\u000Bconocimos'],
+  ['a name of non-breaking spaces only', '   '],
   ['a name that is not a string', 7],
 ]) {
   test(`${label} is refused`, async () => {
