@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.surprises
 
 import android.util.Log
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -527,117 +529,136 @@ private fun SurpriseEditor(calendarId: String, dayId: String, unlockAt: Instant,
         // fade in together, so the list never pushes the fields down (window 2, X1).
         val formShows = rememberIdeasSettled(ideas)
         val formAlpha by animateFloatAsState(if (formShows) 1f else 0f, tween(150), label = "editor-form")
-        Column(
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.graphicsLayer { alpha = formAlpha },
-        ) {
+        // Ideas read after that wait (a slow first read) grow the list over 200 ms, so the fields
+        // slide down instead of jumping (UX's condition on X1). Only for that growth: the size
+        // animation clips, and a chosen idea's copy must fly out of the list over the fields.
+        val arrivesLate = formShows && !ideas.settled
+        var growing by remember(calendarId, dayId) { mutableStateOf(false) }
+        LaunchedEffect(arrivesLate) { if (arrivesLate) growing = true }
+        Column(Modifier.graphicsLayer { alpha = formAlpha }) {
             // The AI's ideas for the day and its type (the written message's are its quick
             // messages): a tapped one goes into the text at the cursor; the builder still saves it.
             // Under the list, 8 dp apart, how many «Otras ideas» brought or the daily cap (board
             // Armar-Ideas, F5): the line sits under the control it is about. Nothing shows while the
-            // AI is not there; on top, so the chosen idea's copy flies over the fields below.
-            if (ideas.visible) Column(Modifier.zIndex(1f)) {
-                EditorIdeasList(
-                    state = ideas,
-                    field = bodyField,
-                    target = ideaTarget,
-                    enabled = status != SaveStatus.Saving,
-                    max = BODY_MAX,
-                    onField = {
-                        bodyField = it
-                        status = SaveStatus.Idle
-                    },
-                )
-                EditorIdeasLine(ideas)
-            }
-            NotebookField(
-                value = title,
-                onValueChange = {
-                    title = it.take(TITLE_MAX)
-                    status = SaveStatus.Idle
-                    ideas.clearLine()
-                },
-                label = "Título (opcional)",
-                modifier = Modifier.onFocusChanged { if (it.isFocused) ideas.clearLine() },
-            )
-            NotebookField(
-                value = bodyField,
-                onValueChange = { next ->
-                    // A moved cursor is not an edit: only a changed text unsaves the day.
-                    // Either one is the person's next action, which takes the ideas' line away.
-                    if (next.text != bodyField.text) status = SaveStatus.Idle
-                    if (next.text != bodyField.text || next.selection != bodyField.selection) ideas.clearLine()
-                    bodyField = if (next.text.length > BODY_MAX) next.copy(text = next.text.take(BODY_MAX)) else next
-                },
-                placeholder = ideas.placeholder,
-                onTextLayout = ideaTarget::onTextLayout,
-                onTextPositioned = ideaTarget::onTextPositioned,
-                label = when {
-                    type == SurpriseType.VOUCHER -> "¿Para qué es el vale?"
-                    type == SurpriseType.CHALLENGE -> "¿Cuál es el reto?"
-                    type.hasMedia -> "Unas palabras (opcional)"
-                    else -> "Tu mensaje"
-                },
-                ruled = true,
-                minLines = 4,
-            )
-            if (deadlineField != null) {
-                val isVoucher = type == SurpriseType.VOUCHER
-                Box(Modifier.clearsIdeasLineOnTap(ideas)) {
-                    DeadlineField(
-                        prompt = if (isVoucher) "¿Hasta cuándo vale? Elige su fecha de vencimiento." else "¿Hasta cuándo tiene para cumplirlo?",
-                        title = if (isVoucher) "¿Hasta cuándo vale?" else "¿Hasta cuándo tiene para cumplirlo?",
-                        chosen = { date -> if (isVoucher) "Vale hasta el $date." else "Plazo: hasta el $date." },
-                        deadline = deadline?.let(Instant::ofEpochMilli),
-                        firstDay = unlockAt.atZone(ZoneId.systemDefault()).toLocalDate(),
+            // AI is not there; on top, so the chosen idea's copy flies over the fields below. The
+            // list brings its own 16 dp gap to the fields, so without it the title sits on top.
+            Column(
+                Modifier
+                    .zIndex(1f)
+                    .then(
+                        if (arrivesLate || growing) {
+                            Modifier.animateContentSize(tween(200)) { _, _ -> growing = false }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                if (ideas.visible) {
+                    EditorIdeasList(
+                        state = ideas,
+                        field = bodyField,
+                        target = ideaTarget,
                         enabled = status != SaveStatus.Saving,
-                        onPicked = {
-                            deadline = it.toEpochMilli()
+                        max = BODY_MAX,
+                        onField = {
+                            bodyField = it
                             status = SaveStatus.Idle
                         },
                     )
+                    EditorIdeasLine(ideas)
+                    Spacer(Modifier.height(16.dp))
                 }
             }
-            // «Guardar» and, 8 dp under it, how the save went or what it still needs (F5).
-            Column {
-                EditorPrimaryButton(
-                    text = "Guardar",
-                    enabled = canSaveSurprise(type, body, hasDeadline = deadline != null),
-                    busy = status == SaveStatus.Saving,
-                ) {
-                    ideas.clearLine()
-                    // An idea still flying is not in the text yet: saving now would leave it out.
-                    if (ideas.isFlying) return@EditorPrimaryButton
-                    status = SaveStatus.Saving
-                    val dated = deadlineField?.let { field -> deadline?.let { field to Instant.ofEpochMilli(it) } }
-                    scope.launch {
-                        status = try {
-                            saveSurpriseText(calendarId, dayId, title.trim(), body.trim(), dated)
-                            savedBody = body.trim()
-                            SaveStatus.Saved
-                        } catch (e: FirebaseFirestoreException) {
-                            Log.w("SurpriseEditor", "Could not save surprise $dayId", e)
-                            SaveStatus.Failed
-                        }
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                NotebookField(
+                    value = title,
+                    onValueChange = {
+                        title = it.take(TITLE_MAX)
+                        status = SaveStatus.Idle
+                        ideas.clearLine()
+                    },
+                    label = "Título (opcional)",
+                    modifier = Modifier.onFocusChanged { if (it.isFocused) ideas.clearLine() },
+                )
+                NotebookField(
+                    value = bodyField,
+                    onValueChange = { next ->
+                        // A moved cursor is not an edit: only a changed text unsaves the day.
+                        // Either one is the person's next action, which takes the ideas' line away.
+                        if (next.text != bodyField.text) status = SaveStatus.Idle
+                        if (next.text != bodyField.text || next.selection != bodyField.selection) ideas.clearLine()
+                        bodyField = if (next.text.length > BODY_MAX) next.copy(text = next.text.take(BODY_MAX)) else next
+                    },
+                    placeholder = ideas.placeholder,
+                    onTextLayout = ideaTarget::onTextLayout,
+                    onTextPositioned = ideaTarget::onTextPositioned,
+                    label = when {
+                        type == SurpriseType.VOUCHER -> "¿Para qué es el vale?"
+                        type == SurpriseType.CHALLENGE -> "¿Cuál es el reto?"
+                        type.hasMedia -> "Unas palabras (opcional)"
+                        else -> "Tu mensaje"
+                    },
+                    ruled = true,
+                    minLines = 4,
+                )
+                if (deadlineField != null) {
+                    val isVoucher = type == SurpriseType.VOUCHER
+                    Box(Modifier.clearsIdeasLineOnTap(ideas)) {
+                        DeadlineField(
+                            prompt = if (isVoucher) "¿Hasta cuándo vale? Elige su fecha de vencimiento." else "¿Hasta cuándo tiene para cumplirlo?",
+                            title = if (isVoucher) "¿Hasta cuándo vale?" else "¿Hasta cuándo tiene para cumplirlo?",
+                            chosen = { date -> if (isVoucher) "Vale hasta el $date." else "Plazo: hasta el $date." },
+                            deadline = deadline?.let(Instant::ofEpochMilli),
+                            firstDay = unlockAt.atZone(ZoneId.systemDefault()).toLocalDate(),
+                            enabled = status != SaveStatus.Saving,
+                            onPicked = {
+                                deadline = it.toEpochMilli()
+                                status = SaveStatus.Idle
+                            },
+                        )
                     }
                 }
-                when (status) {
-                    SaveStatus.Saved -> EditorStatus("Guardado.", failed = false, placement = StatusPlacement.UNDER_CONTROL)
-                    SaveStatus.Failed -> EditorStatus(
-                        "No se pudo guardar. Inténtalo de nuevo.",
-                        failed = true,
-                        placement = StatusPlacement.UNDER_CONTROL,
-                    )
-                    SaveStatus.Idle, SaveStatus.Saving -> saveHint(type, body, hasDeadline = deadline != null, dayId.toIntOrNull(), stored)?.let { hint ->
-                        Text(
-                            text = hint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = LocalPalette.current.muted,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = Spacing.ControlToStatus),
+                // «Guardar» and, 8 dp under it, how the save went or what it still needs (F5).
+                Column {
+                    EditorPrimaryButton(
+                        text = "Guardar",
+                        enabled = canSaveSurprise(type, body, hasDeadline = deadline != null),
+                        busy = status == SaveStatus.Saving,
+                    ) {
+                        ideas.clearLine()
+                        // An idea still flying is not in the text yet: saving now would leave it out.
+                        if (ideas.isFlying) return@EditorPrimaryButton
+                        status = SaveStatus.Saving
+                        val dated = deadlineField?.let { field -> deadline?.let { field to Instant.ofEpochMilli(it) } }
+                        scope.launch {
+                            status = try {
+                                saveSurpriseText(calendarId, dayId, title.trim(), body.trim(), dated)
+                                savedBody = body.trim()
+                                SaveStatus.Saved
+                            } catch (e: FirebaseFirestoreException) {
+                                Log.w("SurpriseEditor", "Could not save surprise $dayId", e)
+                                SaveStatus.Failed
+                            }
+                        }
+                    }
+                    when (status) {
+                        SaveStatus.Saved -> EditorStatus("Guardado.", failed = false, placement = StatusPlacement.UNDER_CONTROL)
+                        SaveStatus.Failed -> EditorStatus(
+                            "No se pudo guardar. Inténtalo de nuevo.",
+                            failed = true,
+                            placement = StatusPlacement.UNDER_CONTROL,
                         )
+                        SaveStatus.Idle, SaveStatus.Saving -> saveHint(type, body, hasDeadline = deadline != null, dayId.toIntOrNull(), stored)?.let { hint ->
+                            Text(
+                                text = hint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LocalPalette.current.muted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = Spacing.ControlToStatus),
+                            )
+                        }
                     }
                 }
             }
