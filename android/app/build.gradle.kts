@@ -18,6 +18,8 @@ val releaseSigning: Properties? =
         .let(::file)
         .takeIf { it.isFile }
         ?.let { source -> Properties().apply { source.inputStream().use(::load) } }
+        // A file without storeFile signs nothing, rather than breaking every build.
+        ?.takeIf { it.getProperty("storeFile") != null }
 
 android {
     namespace = "com.calendariosorpresas.app"

@@ -76,7 +76,8 @@ The release build is signed with a keystore that never enters the repo. It
 lives in `~/.android/keys/calendario-sorpresas/`:
 
 - `release.jks`: the keystore (PKCS12, alias `calendario`).
-- `keystore.properties`: `storeFile`, `storePassword`, `keyAlias` and `keyPassword`.
+- `keystore.properties`: `storeFile` (an absolute path), `storePassword`,
+  `keyAlias` and `keyPassword`.
 
 Set `RELEASE_KEYSTORE_PROPERTIES` to read that file from somewhere else.
 
