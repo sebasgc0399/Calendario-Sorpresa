@@ -178,7 +178,7 @@ import com.calendariosorpresas.app.ui.almanac.xWaiting
 import com.calendariosorpresas.app.ui.rememberPaletteChoice
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
-import com.calendariosorpresas.app.ui.theme.DisplayText
+import com.calendariosorpresas.app.ui.theme.DisplayTitle
 import com.calendariosorpresas.app.ui.theme.LocalPalette
 import com.calendariosorpresas.app.ui.theme.lineInEm
 import com.calendariosorpresas.app.ui.theme.paletteById
@@ -1707,7 +1707,8 @@ internal fun dayNumberSp(cellWidthDp: Float, fontScale: Float): Float =
  * The title, with the [account] button on its row at the right edge, top-aligned (T8, board
  * Cuenta-Hoja: the single entry for the album, the notices, the colors and signing out). The
  * title is S6's display: a long one shrinks to stay on one line, down to 24 sp, and only past that
- * wraps beside the button ([DisplayText]). As board Cal-Armo spaces them under the status bar: the row 8 dp down
+ * wraps beside the button; it is never cut, so a long name keeps its year (UX 1.1.0, item b,
+ * [DisplayTitle]). As board Cal-Armo spaces them under the status bar: the row 8 dp down
  * ([HEADER_TOP]), the title 6 more ([TITLE_TOP]), so the title and the button's 36 dp circle,
  * centered in its 48 dp, both start 14 dp below the bar (L69, FAIL 2).
  */
@@ -1720,10 +1721,9 @@ private fun Header(title: String, account: @Composable () -> Unit) {
             .fillMaxWidth()
             .padding(top = HEADER_TOP),
     ) {
-        DisplayText(
+        DisplayTitle(
             text = title,
             color = MaterialTheme.colorScheme.primary,
-            maxLines = 2,
             modifier = Modifier
                 .weight(1f)
                 .padding(top = TITLE_TOP)
