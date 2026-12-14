@@ -170,13 +170,23 @@ internal fun headerTone(isToday: Boolean, isEmptyDay: Boolean): HeaderTone = whe
 internal fun dayCapsLine(date: LocalDate): String =
     "${weekdayFormat.format(date)} · ${monthFormat.format(date)}".uppercase(spanish)
 
-/** The top bar's title: the calendar's, with « · Tú lo armas» for its builder (board Armar-Ruleta). */
+/** A no-break space, U+00A0. */
+private val NoBreakSpace = Char(0xA0)
+
+/** «Tú lo armas» glued with no-break spaces: a wrapped title breaks after «·», never inside it. */
+private val BuilderRole = "Tú${NoBreakSpace}lo${NoBreakSpace}armas"
+
+/**
+ * The top bar's title: the calendar's, with « · Tú lo armas» for its builder
+ * (board Armar-Ruleta). At a large font it wraps only after «·» (UX window 2,
+ * item 13).
+ */
 internal fun dayTopBarTitle(calendarTitle: String, isBuilder: Boolean): String {
     val title = calendarTitle.trim()
     return when {
         !isBuilder -> title
-        title.isEmpty() -> "Tú lo armas"
-        else -> "$title · Tú lo armas"
+        title.isEmpty() -> BuilderRole
+        else -> "$title · $BuilderRole"
     }
 }
 
