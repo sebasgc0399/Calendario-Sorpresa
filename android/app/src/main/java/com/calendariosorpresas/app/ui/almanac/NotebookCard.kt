@@ -27,20 +27,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.LocalPalette
+import com.calendariosorpresas.app.ui.theme.textLinePx
 
 private val NotebookShape = RoundedCornerShape(2.dp)
 
 /**
  * Where a notebook page's rules go, down from its top, on a page [height]
- * high: 11 into the first line of text, which starts under the page's 12 of
- * padding, then one every [AlmanacType.notebookLine] line. The text's lines
- * are sp, so the part inside them is sp too: with a larger font the rules
- * spread with the lines instead of running through the letters.
+ * high: 11/24 into the first line of text, which starts under the page's 12
+ * of padding, then one every [AlmanacType.notebookLine] line as it is laid out
+ * ([textLinePx]): with a larger font the rules spread with the lines instead
+ * of running through the letters, Android's nonlinear scaling included.
  */
 internal fun Density.notebookCardRules(height: Float): List<Float> {
     val rules = mutableListOf<Float>()
-    val line = AlmanacType.notebookLine.lineHeight.toPx()
-    var y = 12.dp.toPx() + 11.sp.toPx()
+    val line = textLinePx(AlmanacType.notebookLine)
+    var y = 12.dp.toPx() + line * 11 / 24
     while (y < height) {
         rules += y
         y += line

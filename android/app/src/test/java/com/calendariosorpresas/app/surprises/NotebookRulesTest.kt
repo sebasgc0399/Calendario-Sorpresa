@@ -2,7 +2,9 @@ package com.calendariosorpresas.app.surprises
 
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.calendariosorpresas.app.ui.theme.AppType
+import com.calendariosorpresas.app.ui.theme.NonLinear130
+import com.calendariosorpresas.app.ui.theme.textLinePx
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,11 +25,20 @@ class NotebookRulesTest {
     fun withALargerFontEachRuleStaysOneTextLineBelowTheLast() {
         val large = Density(density = 3.75f, fontScale = 1.3f)
         val rules = large.notebookRules(paperHeight = 1200f)
-        val line = with(large) { NotebookLine.toPx() }
+        val line = large.textLinePx(AppType.body.copy(lineHeight = NotebookLine))
         assertTrue(rules.size > 2)
         rules.zipWithNext { above, below -> assertEquals(line, below - above, 0.01f) }
         // The first rule moves down with the first line's text, under the field's 12 of padding.
-        assertEquals(with(large) { 12.dp.toPx() + 21.sp.toPx() }, rules[0], 0.01f)
+        assertEquals(with(large) { 12.dp.toPx() } + line * 21 / 28, rules[0], 0.01f)
+    }
+
+    @Test
+    fun underTheNonlinearFontScaleTheRulesFollowTheTextNotTheirOwnSp() {
+        // On the emulator at 130 %, 15 sp text draws 19,5 dp: its 28 sp lines keep their ratio, 102,4 px laid out as 103.
+        val emulator = NonLinear130(density = 2.8125f)
+        val rules = emulator.notebookRules(paperHeight = 1200f)
+        rules.zipWithNext { above, below -> assertEquals(103f, below - above, 0.01f) }
+        assertEquals(12 * 2.8125f + 103f * 21 / 28, rules[0], 0.01f)
     }
 
     @Test

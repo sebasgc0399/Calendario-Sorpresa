@@ -56,7 +56,9 @@ import com.calendariosorpresas.app.ui.PrimaryButton
 import com.calendariosorpresas.app.ui.RETRY_TEXT
 import com.calendariosorpresas.app.ui.SecondaryButton
 import com.calendariosorpresas.app.ui.Spacing
+import com.calendariosorpresas.app.ui.theme.AppType
 import com.calendariosorpresas.app.ui.theme.LocalPalette
+import com.calendariosorpresas.app.ui.theme.textLinePx
 
 /*
  * The builder's editor in the Almanaque boards (Armar-Especial, Armar-Mensaje,
@@ -214,17 +216,17 @@ internal val NotebookLine = 28.sp
 
 /**
  * Where a ruled [NotebookField]'s rules go, down from the top of its paper,
- * [paperHeight] high: 21 into the first line, which starts [textTop] under the
- * top (12 at the default font size, [notebookTextTop]), then one every
- * [NotebookLine], none in the paper's last 4. The text's lines are sp, so the
- * part inside them is sp too: with a larger font the rules spread with the
- * lines instead of cutting through the letters.
+ * [paperHeight] high: 21/28 into the first line, which starts [textTop] under
+ * the top (12 at the default font size, [notebookTextTop]), then one every
+ * [NotebookLine] of the body's text as it is laid out ([textLinePx]), none in
+ * the paper's last 4: with a larger font the rules spread with the lines
+ * instead of cutting through the letters, Android's nonlinear scaling included.
  */
 internal fun Density.notebookRules(paperHeight: Float, textTop: Float = 12.dp.toPx()): List<Float> {
     val rules = mutableListOf<Float>()
     val end = paperHeight - 4.dp.toPx()
-    val line = NotebookLine.toPx()
-    var y = textTop + 21.sp.toPx()
+    val line = textLinePx(AppType.body.copy(lineHeight = NotebookLine))
+    var y = textTop + line * 21 / 28
     while (y < end) {
         rules += y
         y += line
