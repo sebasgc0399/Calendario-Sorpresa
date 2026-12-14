@@ -1004,7 +1004,7 @@ internal fun PhotoThumbnails(
                         },
                     ),
             ) {
-                thumbnailSlots(paths.size, upload != null, columns, max).forEach { slot ->
+                thumbnailSlots(paths.size, upload != null, columns, max).forEachIndexed { position, slot ->
                     // Keyed outermost, by the photo or the kind of slot, so each keeps its state when it moves:
                     // taking a photo out keeps the others' pictures, and the upload keeps its live region.
                     // A key inside one branch of the `when` could not move out of that branch's place.
@@ -1012,7 +1012,12 @@ internal fun PhotoThumbnails(
                         when (slot) {
                             is ThumbnailSlot.Photo -> {
                                 val path = paths[slot.index]
-                                PhotoThumbnail(path, "$description, ${slot.index + 1} de ${paths.size}", removeEnabled) { onRemove(path) }
+                                PhotoThumbnail(
+                                    path = path,
+                                    description = "$description, ${slot.index + 1} de ${paths.size}",
+                                    removeEnabled = removeEnabled,
+                                    lastColumn = position % columns == columns - 1,
+                                ) { onRemove(path) }
                             }
                             ThumbnailSlot.Upload -> if (upload != null) UploadThumbnail(upload, inCell)
                             is ThumbnailSlot.Room -> RoomThumbnail(roomAlpha(slot.rank))
@@ -1060,9 +1065,14 @@ private fun ThumbnailPrint(modifier: Modifier = Modifier, content: @Composable B
     )
 }
 
-/** One photo of the grid, cropped to its square, with the round button that takes it out at its corner. */
+/**
+ * One photo of the grid, cropped to its square, with the round button that
+ * takes it out at its corner. In the grid's [lastColumn] the button's circle
+ * stops at the cell's edge, which is the page's 20 margin, instead of
+ * crossing into it.
+ */
 @Composable
-private fun PhotoThumbnail(path: String, description: String, removeEnabled: Boolean, onRemove: () -> Unit) {
+private fun PhotoThumbnail(path: String, description: String, removeEnabled: Boolean, lastColumn: Boolean, onRemove: () -> Unit) {
     val muted = LocalPalette.current.muted
     Box {
         ThumbnailPrint {
@@ -1086,11 +1096,12 @@ private fun PhotoThumbnail(path: String, description: String, removeEnabled: Boo
                 }
             }
         }
-        // The board's 32 dp circle sits 8 dp past the corner; its touch area is the full 48 dp around it.
+        // The board's 32 dp circle sits 8 dp past the corner (flush with it on the right in the last column);
+        // its touch area is the full 48 dp around it.
         RemovePhotoButton(
             enabled = removeEnabled,
             onClick = onRemove,
-            modifier = Modifier.align(Alignment.TopEnd).offset(x = 16.dp, y = (-16).dp),
+            modifier = Modifier.align(Alignment.TopEnd).offset(x = if (lastColumn) 8.dp else 16.dp, y = (-16).dp),
         )
     }
 }
