@@ -96,4 +96,31 @@ class CalendarTitleTest {
         assertEquals(emptyList<CalendarRetitle>(), calendarRetitles("luis", listOf(july.copy(title = "El día que nos conocimos 2027")), dates, now))
         assertEquals(emptyList<CalendarRetitle>(), calendarRetitles("luis", listOf(calendar(LocalDate.of(2026, 12, 4), "Aniversario 2026")), dates, inBogota(2026, 12, 1)))
     }
+
+    @Test
+    fun `Amor y Amistad and a personal day keep their title even on a named date of the couple`() {
+        val sep19 = MonthDay.of(9, 19)
+        val mar8 = MonthDay.of(3, 8)
+        val named = CoupleDates(anniversaries = listOf(sep19, mar8), anniversaryNames = mapOf(sep19 to "Nuestra boda", mar8 to "La primera cita"))
+        val friendship = calendar(LocalDate.of(2026, 9, 19), "Amor y Amistad 2026", Occasion.FRIENDSHIP)
+        val womensDay = calendar(LocalDate.of(2027, 3, 8), "Día de la Mujer 2027", Occasion.WOMENS_DAY)
+        assertEquals(emptyList<CalendarRetitle>(), calendarRetitles("luis", listOf(friendship), named, inBogota(2026, 9, 1)))
+        assertEquals(emptyList<CalendarRetitle>(), calendarRetitles("luis", listOf(womensDay), named, inBogota(2027, 3, 1)))
+    }
+
+    @Test
+    fun `a title once sent is not sent again until another title for that calendar comes between`() {
+        val lastSent = mutableMapOf<String, String>()
+        val toName = CalendarRetitle("2027-7-luis", "Nuestra boda 2027")
+        assertEquals(listOf(toName), unsentRetitles(listOf(toName), lastSent))
+        // Turned down, the calendar reads its old title again and asks for the same: nothing goes out.
+        assertEquals(emptyList<CalendarRetitle>(), unsentRetitles(listOf(toName), lastSent))
+        // The name taken back, then given again: both go out.
+        val back = CalendarRetitle("2027-7-luis", "Aniversario 2027")
+        assertEquals(listOf(back), unsentRetitles(listOf(back), lastSent))
+        assertEquals(listOf(toName), unsentRetitles(listOf(toName), lastSent))
+        // Another calendar with the same title is its own.
+        val other = CalendarRetitle("2027-12-luis", "Nuestra boda 2027")
+        assertEquals(listOf(other), unsentRetitles(listOf(toName, other), lastSent))
+    }
 }

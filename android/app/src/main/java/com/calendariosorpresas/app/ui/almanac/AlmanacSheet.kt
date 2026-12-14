@@ -34,8 +34,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -190,7 +192,9 @@ fun SheetCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 /**
  * The torn sheet: hinged at its top edge, with the camera 390 dp away so the
  * paper comes toward the person as it lifts, and its shape cast 3 dp lower in
- * ink, unblurred (`Modifier.blur` does nothing below API 31).
+ * ink, unblurred (`Modifier.blur` does nothing below API 31). It covers the
+ * sheet below, and runs past its foot when yesterday's face takes more lines
+ * than today's, so nothing of it is cut.
  */
 @Composable
 private fun TornPage(torn: TornSheet, paper: Color, modifier: Modifier) {
@@ -201,6 +205,11 @@ private fun TornPage(torn: TornSheet, paper: Color, modifier: Modifier) {
     val shape = if (isTorn) edge else RectangleShape
     Box(
         modifier = modifier
+            .layout { measurable, constraints ->
+                // At least the sheet's height, more if its face needs it; the sheet keeps its size.
+                val page = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
+                layout(constraints.maxWidth, constraints.maxHeight) { page.place(0, 0) }
+            }
             .clearAndSetSemantics {}
             .graphicsLayer {
                 transformOrigin = TransformOrigin(0.5f, 0f)

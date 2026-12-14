@@ -79,6 +79,15 @@ internal fun calendarRetitles(uid: String, building: List<Calendar>, dates: Coup
     }
 
 /**
+ * [retitles] less those whose title is the last one sent to their calendar
+ * ([lastSent], calendar id to title), which then records the ones it keeps. A
+ * title the server turned down puts the old one back and is asked for again;
+ * it goes out once, not in a loop. Another title in between sends it again.
+ */
+internal fun unsentRetitles(retitles: List<CalendarRetitle>, lastSent: MutableMap<String, String>): List<CalendarRetitle> =
+    retitles.filter { lastSent.put(it.calendarId, it.title) != it.title }
+
+/**
  * Writes each of [retitles] ([calendarRetitles]) to its calendar's `title`,
  * leaving every other field as it is; the rules let its builder change it. The
  * writes go out together. A failure is logged, never thrown: the next load

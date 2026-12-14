@@ -1,6 +1,8 @@
 package com.calendariosorpresas.app.calendar
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.MonthDay
@@ -98,21 +100,43 @@ class NamedCountdownTest {
     @Test
     fun `the sheet's name shrinks 1 sp at a time, to 18 at most, to fit 4 lines`() {
         // 5 lines down to 22 sp, 4 from 21.
-        assertEquals(21, sheetNameSizeSp(maxSp = 24) { sp -> SheetFit(lines = if (sp > 21) 5 else 4, overflows = false) })
-        // Already on 3 lines at its size: no shrinking.
-        assertEquals(24, sheetNameSizeSp(maxSp = 24) { SheetFit(lines = 3, overflows = false) })
-        // A word wider than the block does not fit either.
-        assertEquals(20, sheetNameSizeSp(maxSp = 24) { sp -> SheetFit(lines = 2, overflows = sp > 20) })
+        assertEquals(21, sheetNameSizeSp(maxSp = 24, unwrappedLines = 2) { sp -> SheetFit(lines = if (sp > 21) 5 else 4, overflows = false) })
+        // Already on 3 lines at its size, and on no fewer at 18: no shrinking.
+        assertEquals(24, sheetNameSizeSp(maxSp = 24, unwrappedLines = 2) { SheetFit(lines = 3, overflows = false) })
+        // A word split across two lines does not fit either.
+        assertEquals(20, sheetNameSizeSp(maxSp = 24, unwrappedLines = 2) { sp -> SheetFit(lines = 2, overflows = sp > 20) })
     }
 
     @Test
     fun `past 18 sp the sheet's name is never cut, it takes the lines it needs`() {
         val tried = mutableListOf<Int>()
-        val size = sheetNameSizeSp(maxSp = 24) { sp ->
+        val size = sheetNameSizeSp(maxSp = 24, unwrappedLines = 2) { sp ->
             tried += sp
             SheetFit(lines = 6, overflows = false)
         }
         assertEquals(18, size)
         assertEquals((24 downTo 18).toList(), tried)
+    }
+
+    @Test
+    fun `a name that fits its own line at 18 sp or more shrinks to stay on it, as before names`() {
+        // «el cumpleaños» on a narrow phone: «el / cumpleaños» at 24 and 23 sp, one line from 22.
+        assertEquals(22, sheetNameSizeSp(maxSp = 24, unwrappedLines = 2) { sp -> SheetFit(lines = if (sp > 22) 3 else 2, overflows = false) })
+        // On the day itself the whole sentence is one line.
+        assertEquals(20, sheetNameSizeSp(maxSp = 24, unwrappedLines = 1) { sp -> SheetFit(lines = if (sp > 20) 2 else 1, overflows = false) })
+        // One line only by splitting a word is not one line.
+        assertEquals(24, sheetNameSizeSp(maxSp = 24, unwrappedLines = 2) { sp -> SheetFit(lines = if (sp > 22) 3 else 2, overflows = sp <= 22) })
+    }
+
+    @Test
+    fun `a line that ends inside a word splits it, a line that ends at a space, a hyphen or a hard break does not`() {
+        val text = "días para\nel aniversario"
+        // After «días para\n» and after «el ».
+        assertFalse(breaksAWord(text, lineEnds = listOf(10, 13)))
+        // «aniversari» over «o».
+        assertTrue(breaksAWord(text, lineEnds = listOf(10, 13, 23)))
+        // After «Día-».
+        assertFalse(breaksAWord("días para\nel Día-del-Ingeniero", lineEnds = listOf(10, 13, 17)))
+        assertFalse(breaksAWord(text, lineEnds = emptyList()))
     }
 }

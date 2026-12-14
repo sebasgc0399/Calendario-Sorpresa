@@ -489,12 +489,14 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     val building = onScreen?.all?.building.orEmpty()
     // A calendar for one of the couple's own dates follows its rename until its month
     // ends (answer 108): the builder rewrites the titles of their own, decided again on
-    // each load and each change of the names ([calendarRetitles]), only once the server
-    // has confirmed both, so a stale cache never writes an old name. The partner's app
-    // catches up on its next load.
+    // each load and each change of the names ([calendarRetitles]), only once neither the
+    // calendars nor the names come from the cache, so a stale cache never writes an old
+    // name. Each title goes out once while the page lives ([unsentRetitles]). The
+    // partner's app catches up on its next load.
     val namesConfirmed = (state as? ScreenState.Ready)?.provisional == false && ledger?.fromCache == false
     val retitles = if (namesConfirmed) calendarRetitles(user.uid, building, coupleDates, now) else emptyList()
-    LaunchedEffect(retitles) { retitleCalendars(retitles) }
+    val lastSentTitles = remember(user.uid) { mutableMapOf<String, String>() }
+    LaunchedEffect(retitles) { retitleCalendars(unsentRetitles(retitles, lastSentTitles)) }
     val debtKey = ledger?.takeIf { owesDebt }?.let {
         DebtKey(it.debts[user.uid]?.since, debtCardMarks(it.xCount(user.uid)), building.map(Calendar::id))
     }
@@ -2034,28 +2036,46 @@ internal const val SHEET_NAME_MIN_SP = 18
 /** The lines the sheet's name block shrinks to fit, «días para» included. */
 internal const val SHEET_NAME_LINES = 4
 
-/** How the sheet's name block lays out at one size: its [lines], and whether a word runs past its width ([overflows]). */
+/** How the sheet's name block lays out at one size: its [lines], and whether a word is split across two of them ([overflows]). */
 internal data class SheetFit(val lines: Int, val overflows: Boolean)
 
 /**
- * The size of the sheet's name block in whole sp, from [maxSp] down to
- * [SHEET_NAME_MIN_SP], 1 sp a step ([fitAt] lays it out at a size): the
- * largest that fits it in [SHEET_NAME_LINES] lines; when none does,
- * [SHEET_NAME_MIN_SP], where it takes the lines it needs and the sheet grows.
- * It is never cut.
+ * Whether a line of [text] ends inside a word: the line breaker splits a word
+ * wider than the line between two of its letters, and only adds a line for it
+ * (a soft-wrapped layout never reports a width overflow). [lineEnds] are the
+ * offsets where each line but the last ends; a line that ends at a space, a
+ * hyphen or a hard break splits nothing.
  */
-internal fun sheetNameSizeSp(maxSp: Int, fitAt: (Int) -> SheetFit): Int =
-    (maxSp downTo SHEET_NAME_MIN_SP).firstOrNull { sp ->
+internal fun breaksAWord(text: String, lineEnds: List<Int>): Boolean =
+    lineEnds.any { end -> end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit() }
+
+/**
+ * The size of the sheet's name block in whole sp, from [maxSp] down to
+ * [SHEET_NAME_MIN_SP], 1 sp a step ([fitAt] lays it out at a size), never
+ * splitting a word: the largest that keeps it on its [unwrappedLines], the
+ * name on its own line as before names (the day's sentence on one); when none
+ * does, the largest that fits it in [SHEET_NAME_LINES] lines; when none does
+ * either, [SHEET_NAME_MIN_SP], where it takes the lines it needs and the sheet
+ * grows. It is never cut.
+ */
+internal fun sheetNameSizeSp(maxSp: Int, unwrappedLines: Int, fitAt: (Int) -> SheetFit): Int {
+    var withinLines: Int? = null
+    for (sp in maxSp downTo SHEET_NAME_MIN_SP) {
         val fit = fitAt(sp)
-        !fit.overflows && fit.lines <= SHEET_NAME_LINES
-    } ?: SHEET_NAME_MIN_SP
+        if (fit.overflows) continue
+        if (fit.lines <= unwrappedLines) return sp
+        if (withinLines == null && fit.lines <= SHEET_NAME_LINES) withinLines = sp
+    }
+    return withinLines ?: SHEET_NAME_MIN_SP
+}
 
 /** [sheetNameSizeSp] as Compose's auto-size, laid out with no line limit. */
 private data class SheetNameAutoSize(val maxSp: Int) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
-        sheetNameSizeSp(maxSp) { sp ->
+        sheetNameSizeSp(maxSp, unwrappedLines = text.count { it == '\n' } + 1) { sp ->
             val layout = performLayout(constraints, text, sp.sp)
-            SheetFit(layout.lineCount, layout.didOverflowWidth)
+            val lineEnds = (0 until layout.lineCount - 1).map { layout.getLineEnd(it) }
+            SheetFit(layout.lineCount, breaksAWord(text.text, lineEnds))
         }.sp
 }
 
@@ -2064,9 +2084,10 @@ private data class SheetNameAutoSize(val maxSp: Int) : TextAutoSize {
 private fun SheetFace(sheet: CountdownSheet, hint: String?) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    // The name block is never cut (answer 107): a long name, the couple's own
-    // included, shrinks to fit its lines ([sheetNameSizeSp]) and past that the
-    // sheet grows. At a large font size it keeps its size and wraps, as before.
+    // The name block is never cut (answer 107): a name shrinks to stay on its own
+    // line, as before names; a long one, the couple's own, to fit its lines
+    // ([sheetNameSizeSp]), never splitting a word, and past that the sheet grows.
+    // At a large font size it keeps its size and wraps, as before.
     val fits = LocalDensity.current.fontScale <= 1.15f
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         if (sheet.number != null) {
