@@ -32,25 +32,27 @@ class MonthRuleTest {
         PlannedCalendar(occasion, LocalDate.of(year, month, day))
 
     @Test
-    fun `the developer, born on 3 November, builds December, February, April and July`() {
+    fun `the developer, born on 3 November, builds December, February, April, July and September`() {
         assertEquals(
             listOf(
                 plan(Occasion.CHRISTMAS, 2026, 12, 24),
                 plan(Occasion.VALENTINES, 2027, 2, 14),
                 plan(Occasion.BIRTHDAY, 2027, 4, 7),
                 plan(Occasion.ANNIVERSARY, 2027, 7, 9),
+                plan(Occasion.FRIENDSHIP, 2027, 9, 18),
             ),
             plannedCalendars(ownBirthday = nov3, partnerBirthday = apr7, anniversaries = anniversaries, today = today),
         )
     }
 
     @Test
-    fun `the partner, born on 7 April, builds December, February, July and November`() {
+    fun `the partner, born on 7 April, builds December, February, July, September and November`() {
         assertEquals(
             listOf(
                 plan(Occasion.CHRISTMAS, 2026, 12, 24),
                 plan(Occasion.VALENTINES, 2027, 2, 14),
                 plan(Occasion.ANNIVERSARY, 2027, 7, 9),
+                plan(Occasion.FRIENDSHIP, 2027, 9, 18),
                 plan(Occasion.BIRTHDAY, 2027, 11, 3),
             ),
             plannedCalendars(ownBirthday = apr7, partnerBirthday = nov3, anniversaries = anniversaries, today = today),
@@ -75,6 +77,7 @@ class MonthRuleTest {
                 plan(Occasion.VALENTINES, 2026, 2, 14),
                 plan(Occasion.BIRTHDAY, 2026, 4, 7),
                 plan(Occasion.ANNIVERSARY, 2026, 7, 9),
+                plan(Occasion.FRIENDSHIP, 2026, 9, 19),
                 plan(Occasion.CHRISTMAS, 2026, 12, 24),
             ),
             plans,
@@ -144,6 +147,7 @@ class MonthRuleTest {
                 plan(Occasion.CHRISTMAS, 2026, 12, 24),
                 plan(Occasion.VALENTINES, 2027, 2, 14),
                 plan(Occasion.BIRTHDAY, 2027, 4, 7),
+                plan(Occasion.FRIENDSHIP, 2027, 9, 18),
             ),
             plannedCalendars(ownBirthday = apr7, partnerBirthday = apr7, anniversaries = emptyList(), today = today),
         )
@@ -158,6 +162,7 @@ class MonthRuleTest {
                 plan(Occasion.CHRISTMAS, 2026, 12, 24),
                 plan(Occasion.VALENTINES, 2027, 2, 14),
                 plan(Occasion.ANNIVERSARY, 2027, 7, 9),
+                plan(Occasion.FRIENDSHIP, 2027, 9, 18),
             ),
             plannedCalendars(ownBirthday = nov3, partnerBirthday = null, anniversaries = anniversaries, today = today),
         )
@@ -170,6 +175,7 @@ class MonthRuleTest {
                 plan(Occasion.CHRISTMAS, 2026, 12, 24),
                 plan(Occasion.VALENTINES, 2027, 2, 14),
                 plan(Occasion.BIRTHDAY, 2027, 4, 7),
+                plan(Occasion.FRIENDSHIP, 2027, 9, 18),
             ),
             plannedCalendars(ownBirthday = null, partnerBirthday = apr7, anniversaries = emptyList(), today = today),
         )
@@ -213,6 +219,17 @@ class MonthRuleTest {
         assertEquals(Occasion.VALENTINES, specialDayOn(LocalDate.of(2027, 2, 14), CoupleDates.NONE)?.occasion)
         assertNull(specialDayOn(LocalDate.of(2026, 11, 3), CoupleDates.NONE))
         assertNull(specialDayOn(LocalDate.of(2026, 12, 4), CoupleDates.NONE))
+    }
+
+    @Test
+    fun `a couple's own date is a special day named as the couple named it`() {
+        val dates = CoupleDates(anniversaries = listOf(jul9, MonthDay.of(12, 4)), anniversaryNames = mapOf(jul9 to "Nos conocimos"))
+        val named = specialDayOn(LocalDate.of(2027, 7, 9), dates)
+        assertEquals(Occasion.ANNIVERSARY, named?.occasion)
+        assertEquals("Nos conocimos", named?.name)
+        assertEquals("Aniversario", specialDayOn(LocalDate.of(2026, 12, 4), dates)?.name)
+        assertEquals("Navidad", specialDayOn(LocalDate.of(2026, 12, 24), dates)?.name)
+        assertEquals("Cumpleaños", specialDayOn(LocalDate.of(2026, 11, 3), CoupleDates(mapOf("a" to nov3)))?.name)
     }
 
     @Test
@@ -268,11 +285,12 @@ class MonthRuleTest {
                 "2027-02-dev" to plan(Occasion.VALENTINES, 2027, 2, 14),
                 "2027-04-dev" to plan(Occasion.BIRTHDAY, 2027, 4, 7),
                 "2027-07-dev" to plan(Occasion.ANNIVERSARY, 2027, 7, 9),
+                "2027-09-dev" to plan(Occasion.FRIENDSHIP, 2027, 9, 18),
             ),
             plansToCreate("dev", couple, building = emptyList(), today = today),
         )
         assertEquals(
-            listOf("2026-12-partner", "2027-02-partner", "2027-07-partner", "2027-11-partner"),
+            listOf("2026-12-partner", "2027-02-partner", "2027-07-partner", "2027-09-partner", "2027-11-partner"),
             plansToCreate("partner", couple, building = emptyList(), today = today).map { it.first },
         )
     }
@@ -283,7 +301,7 @@ class MonthRuleTest {
         val december = built("2026-12-dev", Occasion.CHRISTMAS, LocalDate.of(2026, 12, 24))
         val april = built("2027-04-dev", Occasion.ANNIVERSARY, LocalDate.of(2027, 4, 20))
         assertEquals(
-            listOf("2027-02-dev", "2027-07-dev"),
+            listOf("2027-02-dev", "2027-07-dev", "2027-09-dev"),
             plansToCreate("dev", couple, building = listOf(december, april), today = today).map { it.first },
         )
     }
@@ -294,7 +312,7 @@ class MonthRuleTest {
         // calendar that does not exist yet, so the server's list decides alone.
         val oldScheme = built("christmas-2026-dev", Occasion.CHRISTMAS, LocalDate.of(2026, 12, 24))
         assertEquals(
-            listOf("2027-02-dev", "2027-04-dev", "2027-07-dev"),
+            listOf("2027-02-dev", "2027-04-dev", "2027-07-dev", "2027-09-dev"),
             plansToCreate("dev", couple, listOf(oldScheme), today).map { it.first },
         )
     }

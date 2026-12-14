@@ -65,6 +65,40 @@ class PencilShapeTest {
     }
 
     @Test
+    fun `squaring a mark keeps its axes and its wobble, and pushes its diagonals out`() {
+        val diagonal = Offset(50f + 30f, 50f + 30f)
+        val shape = PencilShape(
+            viewBox = Rect(0f, 0f, 100f, 100f),
+            clip = Rect(0f, 0f, 100f, 100f),
+            coreWidth = 3f,
+            graphiteWidth = 1f,
+            graphiteAlpha = 0.5f,
+            strokes = listOf(
+                PencilStroke(
+                    length = 10f,
+                    main = listOf(Offset(92f, 50f), Offset(50f, 9f), diagonal, Offset(50f, 50f)),
+                    graphite = listOf(listOf(Offset(50f, 91f)), listOf(diagonal)),
+                ),
+            ),
+        )
+        assertEquals(shape, shape.squared(2f))
+        val squared = shape.squared(2.5f)
+        val stroke = squared.strokes.single()
+        // On the axes, and at the centre, nothing moves.
+        assertEquals(Offset(92f, 50f), stroke.main[0])
+        assertEquals(Offset(50f, 9f), stroke.main[1])
+        assertEquals(Offset(50f, 50f), stroke.main[3])
+        assertEquals(Offset(50f, 91f), stroke.graphite[0][0])
+        // On the diagonal a superellipse of 2.5 reaches 2^(1/2 − 1/2.5) as far: about 1.072.
+        val reach = 1.0718f
+        assertEquals(50f + 30f * reach, stroke.main[2].x, 0.01f)
+        assertEquals(50f + 30f * reach, stroke.main[2].y, 0.01f)
+        assertEquals(stroke.main[2], stroke.graphite[1][0])
+        assertEquals(reach, superellipseReach(0.7071068f, 0.7071068f, 2.5f), 0.0001f)
+        assertEquals(1f, superellipseReach(1f, 0f, 2.5f), 0f)
+    }
+
+    @Test
     fun `every bundled mark reads whole, as the kit exported it`() {
         val strokes = mapOf(
             PencilAsset.GRID_X to 2,

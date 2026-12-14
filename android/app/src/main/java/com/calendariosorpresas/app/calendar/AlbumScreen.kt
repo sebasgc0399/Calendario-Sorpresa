@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -60,8 +61,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -485,7 +487,7 @@ private fun AlbumMonth(
         }
 
         openDay?.let { day ->
-            AlbumDayDialog(day = day, special = specialDayOn(day.date, dates)?.occasion?.title, onClose = { openDayId = null }) {
+            AlbumDayDialog(day = day, special = specialDayOn(day.date, dates), onClose = { openDayId = null }) {
                 AlbumDay(calendarId = calendar.id, day = day, isBuilder = isBuilder, owesDebt = owesDebt)
             }
         }
@@ -533,7 +535,7 @@ private fun LoadNotice(onRetry: () -> Unit, modifier: Modifier = Modifier) {
  * first when it opens (no pane title besides).
  */
 @Composable
-private fun AlbumDayDialog(day: CalendarDay, special: String?, onClose: () -> Unit, content: @Composable () -> Unit) {
+private fun AlbumDayDialog(day: CalendarDay, special: SpecialDay?, onClose: () -> Unit, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tones = LocalPalette.current.almanac
     val sheet = RoundedCornerShape(4.dp)
@@ -582,23 +584,43 @@ private fun AlbumDayDialog(day: CalendarDay, special: String?, onClose: () -> Un
 }
 
 /**
- * "Día 7 · Navidad": an empty day's number in the muted tone, crossed with the
- * kit's pencil ✕, whole and still, when the day cost an X; a grace month's
- * empty day is not crossed.
+ * The album's day as its sheet titles it: «Día 7», with the name of the
+ * [special] day it is after a « · » («Día 7 · Navidad»), the couple's name for
+ * one of their own dates (answer 102: «Día 9 · El día que nos conocimos»).
+ * With [breakAfterDot] the name starts its own line: a title that wraps breaks
+ * after «·», never inside the name (UX 1.1.0, item i, as item 13).
+ */
+internal fun albumDayTitle(day: CalendarDay, special: SpecialDay?, breakAfterDot: Boolean = false): String {
+    val head = "Día ${day.number}"
+    val name = special?.name ?: return head
+    return if (breakAfterDot) "$head ·\n$name" else "$head · $name"
+}
+
+/** Whether the album's day title breaks after «·»: it has a name and takes more than one line as [oneLineCount] says. */
+internal fun albumTitleBreaksAfterDot(oneLineCount: Int, hasName: Boolean): Boolean = hasName && oneLineCount > 1
+
+/**
+ * The day's [albumDayTitle], wrapping onto a second line for a long name: an
+ * empty day's number in the muted tone, crossed with the kit's pencil ✕, whole
+ * and still, when the day cost an X; a grace month's empty day is not crossed.
  */
 @Composable
-private fun DayTitle(day: CalendarDay, special: String?) {
+private fun DayTitle(day: CalendarDay, special: SpecialDay?) = BoxWithConstraints {
     val colors = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.headlineSmall
     val prefix = "Día "
     val number = "${day.number}"
+    // Measured on one line first: only a title that wraps puts its name on a line of its own.
+    val measurer = rememberTextMeasurer()
+    val oneLine = albumDayTitle(day, special)
+    val width = constraints.maxWidth
+    val breakAfterDot = remember(oneLine, style, width) {
+        val lines = measurer.measure(oneLine, style, constraints = Constraints(maxWidth = width)).lineCount
+        albumTitleBreaksAfterDot(lines, hasName = special != null)
+    }
     val text = buildAnnotatedString {
-        append(prefix)
-        if (day.leftEmpty) {
-            withStyle(SpanStyle(color = colors.onSurfaceVariant)) { append(number) }
-        } else {
-            append(number)
-        }
-        if (special != null) append(" · $special")
+        append(albumDayTitle(day, special, breakAfterDot))
+        if (day.leftEmpty) addStyle(SpanStyle(color = colors.onSurfaceVariant), prefix.length, prefix.length + number.length)
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val pencil = colors.primary
@@ -606,7 +628,7 @@ private fun DayTitle(day: CalendarDay, special: String?) {
     val pen = remember { PencilPen() }
     Text(
         text = text,
-        style = MaterialTheme.typography.headlineSmall,
+        style = style,
         color = colors.onBackground,
         onTextLayout = { layout = it },
         modifier = Modifier

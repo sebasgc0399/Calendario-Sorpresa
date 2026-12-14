@@ -70,15 +70,21 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import com.calendariosorpresas.app.R
 import com.calendariosorpresas.app.calendar.cellPressEnd
 import com.calendariosorpresas.app.calendar.dayNumberSp
@@ -133,14 +139,21 @@ private const val GRID_LINE_ALPHA = 0.28f
  *
  * [resultLayout] is how the result shows: beside its sheet on P1 and P4
  * ([ResultLayout.INLINE]), or as «Tu cuenta»'s hero page
- * ([ResultLayout.HERO]), whose region keeps one height and ends with the
- * action block, so the screen puts only its bottom margin under it. There a
+ * ([ResultLayout.HERO]), whose region ends with the action block, so the
+ * screen puts only its bottom margin under it. Given the [height] the screen
+ * has for the picker, the hero's region fills it, so the block shows where
+ * the thumb is without a scroll (UX 1.1.0, item a); the grid and the pages
+ * keep their own height when the room is shorter. There a
  * failed save, [actionsStatus], shows directly above the action block (UX
  * batch F5), with it.
  *
  * With [onRemoveAsked], «Quitar» first asks the screen, which shows its
  * question and runs the `remove` it gets once the person confirms
  * ([tapQuitar]); only then is [onRemoved] reported.
+ *
+ * An anniversary's hero adds «Cambiar nombre» between «Quitar» and «Cambiar
+ * fecha» (answer 105): [onRename] is its tap, which the screen answers with
+ * its own name page; the picker stays as it is.
  */
 @Composable
 internal fun MonthDayPicker(
@@ -154,6 +167,8 @@ internal fun MonthDayPicker(
     resultLayout: ResultLayout = ResultLayout.INLINE,
     actionsStatus: String? = null,
     onRemoveAsked: ((remove: () -> Unit) -> Unit)? = null,
+    onRename: () -> Unit = {},
+    height: Dp = Dp.Unspecified,
 ) {
     val date = remember(value) { parsePickerDate(value) }
     val animate = animatorsEnabled()
@@ -192,16 +207,34 @@ internal fun MonthDayPicker(
     }
     BackHandler(enabled = onBack != null && state.rest !is PickerView.Page) { onBack?.invoke() }
     val latestRemoveAsked by rememberUpdatedState(onRemoveAsked)
+    val latestRename by rememberUpdatedState(onRename)
 
     Column(modifier.fillMaxWidth()) {
         StepCaption(state.caption, animate)
         Spacer(Modifier.height(PickerSize.CAPTION_GAP.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val fontScale = LocalDensity.current.fontScale
+            val density = LocalDensity.current
+            val fontScale = density.fontScale
             val width = if (constraints.hasBoundedWidth) maxWidth.value else PickerSize.DESIGN_WIDTH
-            val geometry = remember(width, fontScale, mode, resultLayout) {
+            val measurer = rememberTextMeasurer()
+            val numerals = remember(measurer, density) { numeralEms(measurer, density) }
+            // The hero's room (UX 1.1.0, item a): the screen's height for the picker less the caption's block.
+            val captionLine = with(density) { captionStyle(MaterialTheme.typography).lineHeight.toDp() }
+            val room = if (height.isSpecified && resultLayout == ResultLayout.HERO) {
+                height.value - PickerSize.CAPTION_TOP - captionBoxHeight(captionLine.value) - PickerSize.CAPTION_GAP
+            } else {
+                null
+            }
+            val geometry = remember(width, fontScale, mode, resultLayout, numerals, room) {
                 // A day's number as the grid's cell sizes it, so the flight starts and lands on the same type.
-                PickerGeometry(width, dayNumberSp(PickerGeometry(width).columnWidth, fontScale) * fontScale, mode, resultLayout)
+                PickerGeometry(
+                    width = width,
+                    dayNumber = dayNumberSp(PickerGeometry(width).columnWidth, fontScale) * fontScale,
+                    mode = mode,
+                    layout = resultLayout,
+                    numeralEm = { day -> numerals[day - 1] },
+                    room = room,
+                )
             }
             Region(
                 state = state,
@@ -209,6 +242,7 @@ internal fun MonthDayPicker(
                 g = geometry,
                 status = actionsStatus,
                 onQuitar = { tapQuitar(latestRemoveAsked, state::remove) },
+                onRename = { latestRename() },
             )
         }
     }
@@ -250,10 +284,10 @@ private fun StepCaption(step: String?, animate: Boolean) {
  * The region in [frame]: the grid, the one moving sheet with its page or its
  * result, the result's buttons (beside the inline sheet with its caps, or the
  * hero page's action block, with a failed save's [status] directly above it),
- * the number. [onQuitar] is «Quitar»'s tap.
+ * the number. [onQuitar] is «Quitar»'s tap, [onRename] «Cambiar nombre»'s.
  */
 @Composable
-private fun Region(state: PickerState, frame: PickerFrame, g: PickerGeometry, status: String?, onQuitar: () -> Unit) {
+private fun Region(state: PickerState, frame: PickerFrame, g: PickerGeometry, status: String?, onQuitar: () -> Unit, onRename: () -> Unit) {
     val buttons = when (g.layout) {
         ResultLayout.INLINE -> frame.sheet?.result ?: 0f
         ResultLayout.HERO -> frame.actions
@@ -261,7 +295,7 @@ private fun Region(state: PickerState, frame: PickerFrame, g: PickerGeometry, st
     Box(Modifier.fillMaxWidth().height(frame.regionHeight.dp)) {
         if (frame.grid > 0f) GridSheets(state, frame, g)
         frame.sheet?.let { sheet -> MovingSheetView(state, sheet, flying = frame.number?.date?.dayOfMonth, g) }
-        if (buttons > 0f) ResultButtons(state, buttons, g, onQuitar)
+        if (buttons > 0f) ResultButtons(state, buttons, g, onQuitar, onRename)
         if (g.layout == ResultLayout.HERO && status != null && buttons > 0f) {
             Box(Modifier.placeAbove(bottom = g.actionsTop, width = g.width).graphicsLayer { alpha = buttons }) {
                 EditorStatus(status, failed = true, placement = StatusPlacement.ABOVE_ACTIONS)
@@ -439,17 +473,18 @@ private fun PageContent(state: PickerState, sheet: MovingSheet, flying: Int?, g:
 /**
  * «Cambiar» and an anniversary's «Quitar» at [alpha]: beside the inline
  * result each as wide as its words (A), on the hero page across the region
- * as its action block (B2).
+ * as its action block (B2), where an anniversary also has «Cambiar nombre».
  */
 @Composable
-private fun ResultButtons(state: PickerState, alpha: Float, g: PickerGeometry, onQuitar: () -> Unit) {
-    for (button in resultButtons(g.mode)) {
+private fun ResultButtons(state: PickerState, alpha: Float, g: PickerGeometry, onQuitar: () -> Unit, onRename: () -> Unit) {
+    for (button in resultButtons(g.mode, g.layout)) {
         key(button) {
             ResultButtonView(
                 state = state,
                 button = button,
                 g = g,
                 onQuitar = onQuitar,
+                onRename = onRename,
                 modifier = Modifier
                     .place(g.button(button), wrapWidth = g.layout == ResultLayout.INLINE)
                     .graphicsLayer { this.alpha = alpha },
@@ -463,27 +498,47 @@ private fun ResultButtons(state: PickerState, alpha: Float, g: PickerGeometry, o
  * theme's small shape, [resultButtonLook], [outlinedButtonTextStyle], and
  * [g]'s sizes: beside the inline sheet the compact Secondary, 44 drawn in a
  * 48 touch box with 14 dp to its words; on the hero full width, 52):
- * «Cambiar» a Secondary, its words in ink on the outline, so it doesn't
- * compete with a filled primary button; «Quitar» a Destructive, its line,
- * its 18 dp leading cross and its words in primary, no fill. Pressed, the
- * button's own bounded ripple inside its drawn shape, and `VIRTUAL_KEY` on
- * the touch-down ([Pressable]): a Material button inside a scroll would
- * hold that haptic until the lift, so the picker keeps its own press
- * handling. A button for TalkBack, read by its words. [onQuitar] is
- * «Quitar»'s tap.
+ * «Cambiar» and «Cambiar nombre» Secondaries, their words in ink on the
+ * outline, so they don't compete with a filled primary button; «Quitar» a
+ * Destructive, its line, its 18 dp leading cross and its words in primary,
+ * no fill. Pressed, the button's own bounded ripple inside its drawn shape,
+ * and `VIRTUAL_KEY` on the touch-down ([Pressable]): a Material button
+ * inside a scroll would hold that haptic until the lift, so the picker keeps
+ * its own press handling. A button for TalkBack, read by its words.
+ * [onQuitar] is «Quitar»'s tap, [onRename] «Cambiar nombre»'s.
  */
 @Composable
-private fun ResultButtonView(state: PickerState, button: ResultButton, g: PickerGeometry, onQuitar: () -> Unit, modifier: Modifier) {
-    val cambiar = button == ResultButton.CAMBIAR
+private fun ResultButtonView(
+    state: PickerState,
+    button: ResultButton,
+    g: PickerGeometry,
+    onQuitar: () -> Unit,
+    onRename: () -> Unit,
+    modifier: Modifier,
+) {
     val look = resultButtonLook(MaterialTheme.colorScheme, button)
     val words = look.content
     val shape = MaterialTheme.shapes.small
     val inline = g.layout == ResultLayout.INLINE
     Pressable(
-        target = if (cambiar) PressTarget.CAMBIAR else PressTarget.QUITAR,
-        enabled = state.takes(if (cambiar) PickerPart.CAMBIAR else PickerPart.QUITAR),
+        target = when (button) {
+            ResultButton.CAMBIAR -> PressTarget.CAMBIAR
+            ResultButton.RENAME -> PressTarget.RENAME
+            ResultButton.QUITAR -> PressTarget.QUITAR
+        },
+        enabled = state.takes(
+            when (button) {
+                ResultButton.CAMBIAR -> PickerPart.CAMBIAR
+                ResultButton.RENAME -> PickerPart.RENAME
+                ResultButton.QUITAR -> PickerPart.QUITAR
+            },
+        ),
         veil = ripple(color = words),
-        onClick = if (cambiar) state::change else onQuitar,
+        onClick = when (button) {
+            ResultButton.CAMBIAR -> state::change
+            ResultButton.RENAME -> onRename
+            ResultButton.QUITAR -> onQuitar
+        },
         modifier = modifier,
         // Drawn at the set's size inside the touch box (compact: 44 in 48), the ripple bounded to it.
         face = Modifier
@@ -496,7 +551,7 @@ private fun ResultButtonView(state: PickerState, button: ResultButton, g: Picker
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = g.buttonPadding.dp),
         ) {
-            if (!cambiar) {
+            if (button == ResultButton.QUITAR) {
                 Icon(
                     painter = painterResource(R.drawable.armar_remove),
                     contentDescription = null,
@@ -505,7 +560,7 @@ private fun ResultButtonView(state: PickerState, button: ResultButton, g: Picker
                 )
                 Spacer(Modifier.width(PickerSize.QUITAR_ICON_GAP.dp))
             }
-            Text(text = buttonLabel(button), style = outlinedButtonTextStyle(), color = words, maxLines = 1)
+            Text(text = buttonLabel(button, g.mode), style = outlinedButtonTextStyle(), color = words, maxLines = 1)
         }
     }
 }
@@ -522,6 +577,17 @@ private fun FlyingNumberView(number: FlyingNumber) {
         modifier = Modifier.place(number.ring).clearAndSetSemantics {},
     )
     DayNumber(number.date.dayOfMonth, number.number, drawnSize(number.number.height), lerp(ink, primary, number.primary))
+}
+
+/**
+ * Each day's numeral, 1 to 31, as wide per em as [DayNumber] draws it: what
+ * the result's circle sizes itself from (UX 1.1.0, item d).
+ */
+private fun numeralEms(measurer: TextMeasurer, density: Density): FloatArray {
+    val size = 100.sp
+    val style = AlmanacType.dayNumber.copy(fontSize = size, lineHeight = 1.em)
+    val em = with(density) { size.toPx() }
+    return FloatArray(31) { i -> measurer.measure("${i + 1}", style, softWrap = false, maxLines = 1).size.width / em }
 }
 
 /** [day]'s number in Main's cell type, [size] tall, centred in [box]. */

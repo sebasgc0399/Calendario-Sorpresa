@@ -142,7 +142,7 @@ internal fun AccountRow(
 /**
  * [AccountRow] with a drawn [icon], 24 dp in the given ink; with no
  * [summary] the row shows its title alone (a date row with nothing saved,
- * «Agregar aniversario»).
+ * «Agregar fecha especial»). The title wraps and is never cut (a date's name).
  */
 @Composable
 internal fun AccountRow(

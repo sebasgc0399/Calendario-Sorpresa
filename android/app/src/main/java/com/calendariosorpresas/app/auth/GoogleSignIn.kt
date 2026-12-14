@@ -41,7 +41,8 @@ sealed interface SignInResult {
  */
 suspend fun signInWithGoogle(context: Context): SignInResult {
     val option = GetSignInWithGoogleOption.Builder(
-        serverClientId = context.getString(R.string.default_web_client_id),
+        // default_web_client_id, except in the emulator mode (see strings.xml).
+        serverClientId = context.getString(R.string.google_sign_in_client_id),
     ).build()
     val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
 

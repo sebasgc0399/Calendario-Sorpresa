@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Emulator mode only (-PfirebaseEmulators=true on a debug build, see build.gradle.kts). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The emulators serve plain HTTP: only the host, as the Android emulator sees it, may take it. -->
+    <application android:networkSecurityConfig="@xml/emulators_network_security_config">
+        <!-- Runs before Firebase's own FirebaseInitProvider (initOrder 100), so the
+             default FirebaseApp is the demo project's and never the one in
+             google-services.json. Direct-boot aware like FirebaseInitProvider, so it
+             is never left to run after it. -->
+        <provider
+            android:name="com.calendariosorpresas.app.emulators.FirebaseEmulatorsProvider"
+            android:authorities="${applicationId}.firebaseemulators"
+            android:directBootAware="true"
+            android:exported="false"
+            android:initOrder="200" />
+    </application>
+
+</manifest>

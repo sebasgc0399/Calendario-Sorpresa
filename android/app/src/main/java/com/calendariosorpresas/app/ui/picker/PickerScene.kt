@@ -79,7 +79,7 @@ internal fun restFrame(view: PickerView, geometry: PickerGeometry): PickerFrame 
         regionHeight = geometry.resultHeight,
         grid = 0f,
         sheet = MovingSheet(view.date.monthValue, geometry.result.bounds, geometry.result.band, result = 1f),
-        number = FlyingNumber(view.date, geometry.resultNumber, geometry.resultRing, primary = 1f),
+        number = FlyingNumber(view.date, geometry.resultNumber, geometry.resultRing(view.date.dayOfMonth), primary = 1f),
         actions = 1f,
     )
 }
@@ -159,7 +159,7 @@ private fun choose(date: MonthDay, ms: Float, g: PickerGeometry): PickerFrame {
         number = FlyingNumber(
             date = date,
             number = flightAt(g.dayNumber(day), g.resultNumber, ms),
-            ring = flightAt(g.dayRing(day), g.resultRing, ms),
+            ring = flightAt(g.dayRing(day), g.resultRing(day), ms),
             primary = PickerTiming.sheetToResult.fractionAt(ms),
         ),
         actions = PickerTiming.actionsEnter.fractionAt(ms),
@@ -193,7 +193,7 @@ private fun change(date: MonthDay, ms: Float, g: PickerGeometry): PickerFrame {
         number = FlyingNumber(
             date = date,
             number = flightAt(g.resultNumber, g.dayNumber(day), ms),
-            ring = flightAt(g.resultRing, g.dayRing(day), ms),
+            ring = flightAt(g.resultRing(day), g.dayRing(day), ms),
             primary = 1f - grow,
         ),
         actions = 1f - PickerTiming.actionsLeave.fractionAt(ms),

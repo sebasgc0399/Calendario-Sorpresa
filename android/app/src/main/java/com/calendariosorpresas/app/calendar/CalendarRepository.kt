@@ -284,7 +284,8 @@ suspend fun loadSeenDayIds(calendarId: String): Set<String> =
  * waits for the network; a day the cache lacks shows with its cosmetic opening
  * time. Only with the server's word does it read the days from the server and
  * write the day documents missing from the calendar the user builds (a
- * creation cut short): a write never fails the load, it is logged.
+ * creation cut short): a write never fails the load, it is logged. A calendar
+ * in [unconfirmed] keeps reading the cache (see [readsServerDays]).
  *
  * Throws [com.google.firebase.firestore.FirebaseFirestoreException] when the
  * server's days fail to load.
@@ -293,12 +294,13 @@ suspend fun loadShownCalendars(
     calendars: UserCalendars,
     now: Instant,
     verdict: LoadVerdict,
+    unconfirmed: Set<String> = emptySet(),
 ): Map<Role, LoadedCalendar> = coroutineScope {
     Role.entries
         .mapNotNull { role -> calendars.of(role).currentAt(now)?.let { role to it } }
         .map { (role, calendar) ->
             async {
-                val stored = if (verdict.mayWrite) {
+                val stored = if (readsServerDays(verdict, calendar.id, unconfirmed)) {
                     loadStoredDays(calendar).also { if (role == Role.BUILDER) writeMissingDays(calendar, it) }
                 } else {
                     cachedDays(calendar)

@@ -83,6 +83,41 @@ service cloud.firestore {
           && (a.size() < 2 || (isMonthDay(a[1]) && a[0] < a[1]));
       }
 
+      // anniversaryNames { "--MM-DD": name }: the name the couple gives each of
+      // its own dates, since not every special day is an anniversary. Every key
+      // is one of the anniversaries in the same document, so a date and its name
+      // go together; a date with no entry reads «Aniversario». A name is one
+      // line of 1 to 30 characters (no line break of any kind, Unicode's
+      // included), not only spaces (non-breaking ones included).
+      function isDayName(name) {
+        return name is string
+          && name.matches('[^\\n\\r\\x{000B}\\x{000C}\\x{0085}\\x{2028}\\x{2029}]{1,30}')
+          && !name.matches('[\\s\\p{Z}]*');
+      }
+
+      // personalDays { uid: [id] }: the general days each member celebrates as
+      // their own (Día de la Mujer, del Hombre, del Ingeniero, de la Madre;
+      // Colombia's and Mexico's dates where they differ), marked by themselves:
+      // the app never infers them. Each member writes only their own entry.
+      function setsOwnPersonalDays(before) {
+        let days = request.resource.data.get('personalDays', {});
+        let mine = days is map ? days.get(request.auth.uid, []) : null;
+        return days is map
+          && days.diff(before).affectedKeys().hasOnly([request.auth.uid])
+          && mine is list
+          && mine.hasOnly(['womens-day', 'mens-day-co', 'mens-day-mx', 'engineers-day-co', 'engineers-day-mx', 'mothers-day-co', 'mothers-day-mx'])
+          && mine.toSet().size() == mine.size();
+      }
+
+      function validAnniversaryNames() {
+        let a = request.resource.data.get('anniversaries', []);
+        let names = request.resource.data.get('anniversaryNames', {});
+        return names is map
+          && names.keys().hasOnly(a)
+          && (a.size() < 1 || !(a[0] in names) || isDayName(names[a[0]]))
+          && (a.size() < 2 || !(a[1] in names) || isDayName(names[a[1]]));
+      }
+
       // The couple's pending code names an invite of this couple, made by the
       // creator, written in the same batch.
       function namesOwnInvite(code) {
@@ -171,15 +206,18 @@ service cloud.firestore {
       }
 
       // A member's settings: their own pay account, birthday and email (a couple
-      // stored before memberEmails gets each member's own entry this way), and
-      // the couple's anniversaries, which either member edits (the last write wins).
+      // stored before memberEmails gets each member's own entry this way), their
+      // own personal days, and the couple's anniversaries and their names, which
+      // either member edits (the last write wins).
       function editsSettings() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
-        return changed.hasOnly(['payAccounts', 'birthdays', 'anniversaries', 'memberEmails'])
+        return changed.hasOnly(['payAccounts', 'birthdays', 'personalDays', 'anniversaries', 'anniversaryNames', 'memberEmails'])
           && (!changed.hasAny(['payAccounts']) || setsOwnAccount())
           && (!changed.hasAny(['birthdays']) || setsOwnBirthday(resource.data.get('birthdays', {})))
+          && (!changed.hasAny(['personalDays']) || setsOwnPersonalDays(resource.data.get('personalDays', {})))
           && (!changed.hasAny(['memberEmails']) || setsOwnEmail(resource.data.get('memberEmails', {})))
-          && (!changed.hasAny(['anniversaries']) || validAnniversaries());
+          && (!changed.hasAny(['anniversaries']) || validAnniversaries())
+          && (!changed.hasAny(['anniversaries', 'anniversaryNames']) || validAnniversaryNames());
       }
 
       // "Ya me pagó": the creditor removes their partner's open debt and, in the

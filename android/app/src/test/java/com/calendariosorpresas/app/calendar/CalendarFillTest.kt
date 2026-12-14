@@ -164,20 +164,6 @@ class CalendarFillTest {
     }
 
     @Test
-    fun `the builder's numbers keep their place as the fills come in - the same room under each`() {
-        val read = fills + (dayId(6) to voucherDrawn)
-        val waiting = (1..31).map { look(it, isBuilder = true, fills = null) }
-        val shown = (1..31).map { look(it, isBuilder = true, fills = read) } + look(7, isBuilder = true, emptyAt = emptied)
-        (waiting + shown).forEach { assertEquals("$it", 12f, underNumberDp(it, isBuilder = true), 0f) }
-        // The recipient's grid keeps its rooms: the lock's, the glyph's (shown or loading), or none.
-        assertEquals(9f, underNumberDp(look(20), isBuilder = false), 0f)
-        assertEquals(12f, underNumberDp(look(4), isBuilder = false), 0f)
-        assertEquals(12f, underNumberDp(look(5), isBuilder = false), 0f)
-        assertEquals(0f, underNumberDp(look(7, emptyAt = emptied), isBuilder = false), 0f)
-        assertEquals(0f, underNumberDp(look(9, fills = null), isBuilder = false), 0f)
-    }
-
-    @Test
     fun `an empty day shows no glyph and no fill state, its X only when it cost one`() {
         val crossed = DayLook(DayTone.MUTED, overlay = DayOverlay.X, empty = true)
         assertEquals(crossed, look(4, emptyAt = emptied))
@@ -328,7 +314,10 @@ class CalendarFillTest {
     fun `a day's spoken description keeps its words and adds its type, and the builder's fill state`() {
         assertEquals("Día 4, un mensaje", dayDescription(day(4), null, locked = false, look = look(4)))
         assertEquals("Día 5", dayDescription(day(5), null, locked = false, look = look(5)))
-        assertEquals("Día 24, Navidad, cerrado", dayDescription(day(24), "Navidad", locked = true, look = look(24)))
+        assertEquals(
+            "Día 24, Navidad, cerrado",
+            dayDescription(day(24), SpecialDay(CHRISTMAS_DATE.atYear(2026), Occasion.CHRISTMAS), locked = true, look = look(24)),
+        )
         assertEquals("Día 7, quedó vacío", dayDescription(day(7, emptied), null, false, look(7, emptyAt = emptied)))
         val graceDay = day(7, emptied, grace = true)
         assertEquals("Día 7, quedó vacío", dayDescription(graceDay, null, false, dayLook(graceDay, false, now, today, false)))

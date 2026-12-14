@@ -3,6 +3,9 @@ package com.calendariosorpresas.app.ui.almanac
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.pow
 
 /**
  * A pencil mark baked by Video Studio's kit (`AK.pencil.exportShape`): each
@@ -48,6 +51,36 @@ enum class PencilAsset(val file: String) {
 
     /** The active tab's underline. */
     TAB_UNDERLINE("underline"),
+}
+
+/**
+ * How far a superellipse of exponent [n] reaches toward the direction
+ * ([cos], [sin]), as a share of the circle's reach there: 1 on the axes, and
+ * on the diagonals 2^(1/2 − 1/n), more than 1 once [n] passes 2.
+ */
+fun superellipseReach(cos: Float, sin: Float, n: Float): Float =
+    (abs(cos).pow(n) + abs(sin).pow(n)).pow(-1f / n)
+
+/**
+ * The mark pushed out from its viewBox's centre into a superellipse of
+ * exponent [n] (UX 1.1.0, item g): each point moves along its own direction by
+ * [superellipseReach], so the strokes keep their wobble while the corners
+ * square. At 2 the mark is unchanged.
+ */
+fun PencilShape.squared(n: Float): PencilShape {
+    if (n == 2f) return this
+    val centre = viewBox.center
+    val halfWidth = viewBox.width / 2f
+    val halfHeight = viewBox.height / 2f
+    fun push(point: Offset): Offset {
+        val u = (point.x - centre.x) / halfWidth
+        val v = (point.y - centre.y) / halfHeight
+        val reach = hypot(u, v)
+        if (reach == 0f) return point
+        val k = superellipseReach(u / reach, v / reach, n)
+        return Offset(centre.x + u * k * halfWidth, centre.y + v * k * halfHeight)
+    }
+    return copy(strokes = strokes.map { stroke -> stroke.copy(main = stroke.main.map(::push), graphite = stroke.graphite.map { it.map(::push) }) })
 }
 
 /** Reads [asset] from the app's assets; call it off the main thread or once, and keep the shape. */

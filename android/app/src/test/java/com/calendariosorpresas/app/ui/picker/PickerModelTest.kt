@@ -76,7 +76,7 @@ class PickerModelTest {
             assertEquals(Haptic.PRESS, pickerPressHaptic(target, press))
             assertEquals(Haptic.RELEASE, pickerPressHaptic(target, lift))
         }
-        listOf(PressTarget.CAMBIAR, PressTarget.QUITAR).forEach { target ->
+        listOf(PressTarget.CAMBIAR, PressTarget.RENAME, PressTarget.QUITAR).forEach { target ->
             assertEquals(Haptic.PRESS, pickerPressHaptic(target, press))
             assertNull(pickerPressHaptic(target, lift))
         }
@@ -117,6 +117,9 @@ class PickerModelTest {
         // D3: a tap on «Cambiar» during its fade-in counts; «Quitar» waits for D4.
         assertTrue(takesTouches(PickerPart.CAMBIAR, result, PickerMove.Choose(april7)))
         assertFalse(takesTouches(PickerPart.QUITAR, result, PickerMove.Choose(april7)))
+        // «Cambiar nombre» leaves the picker, as «Quitar» does: it too waits for the result at rest.
+        assertFalse(takesTouches(PickerPart.RENAME, result, PickerMove.Choose(april7)))
+        assertTrue(takesTouches(PickerPart.RENAME, result, move = null))
         assertFalse(takesTouches(PickerPart.PAGE, result, PickerMove.Choose(april7)))
     }
 

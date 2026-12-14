@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FieldValue } from 'firebase-admin/firestore'
-import { DAILY_CAPS, ideaWriter, otherIdeas, prepareIdeas, quickReplies, takeFromCap } from '../ai.js'
+import { DAILY_CAPS, datesOf, ideaWriter, otherIdeas, prepareIdeas, quickReplies, takeFromCap } from '../ai.js'
+import { NO_DATES } from '../aiModel.js'
 
 test('the daily cap grants up to its bound, per point, and starts again the next day', () => {
   const first = takeFromCap(undefined, '2026-12-09', 'prepare', 4)
@@ -62,4 +63,41 @@ test('each AI callable keeps the instance bound of the other functions', () => {
   // index.js sets the bound globally, but its imports, ai.js among them, are
   // evaluated first: the callables carry it themselves.
   for (const callable of [prepareIdeas, otherIdeas, quickReplies]) assert.equal(callable.__endpoint.maxInstances, 5)
+})
+
+/** A stand-in for Firestore that serves [docs] by path and records each read. */
+function fakeDb(docs) {
+  const reads = []
+  return {
+    reads,
+    doc: (path) => ({ get: async () => (reads.push(path), { data: () => docs[path] }) }),
+  }
+}
+
+const calendarOn = (data) => ({ get: (key) => data[key] })
+
+test("the prompts read the dates of the calendar's couple at call time, names included", async () => {
+  const db = fakeDb({
+    'couples/c1': {
+      birthdays: { a: '--05-20' },
+      personalDays: { a: ['womens-day'] },
+      anniversaries: ['--03-15'],
+      anniversaryNames: { '--03-15': 'Nuestra boda' },
+    },
+  })
+  const dates = await datesOf(db, calendarOn({ coupleId: 'c1' }))
+  assert.deepEqual(db.reads, ['couples/c1'])
+  assert.deepEqual(dates, {
+    birthdays: [{ day: '05-20', uid: 'a' }],
+    personalDays: [{ id: 'womens-day', uid: 'a' }],
+    anniversaries: [{ day: '03-15', name: 'Nuestra boda' }],
+  })
+})
+
+test('a calendar with no couple, or whose couple is gone, has only the fixed special days', async () => {
+  const db = fakeDb({})
+  assert.deepEqual(await datesOf(db, calendarOn({})), NO_DATES)
+  assert.deepEqual(await datesOf(db, calendarOn({ coupleId: '../hints/x' })), NO_DATES)
+  assert.deepEqual(db.reads, [])
+  assert.deepEqual(await datesOf(db, calendarOn({ coupleId: 'gone' })), NO_DATES)
 })

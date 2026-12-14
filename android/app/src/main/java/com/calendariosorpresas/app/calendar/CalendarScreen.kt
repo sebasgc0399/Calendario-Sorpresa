@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +84,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -91,14 +93,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -171,16 +177,22 @@ import com.calendariosorpresas.app.ui.almanac.ritualPlan
 import com.calendariosorpresas.app.ui.almanac.ritualRuns
 import com.calendariosorpresas.app.ui.almanac.tearFor
 import com.calendariosorpresas.app.ui.almanac.tearsAtCut
+import com.calendariosorpresas.app.ui.almanac.TodayCircle
+import com.calendariosorpresas.app.ui.almanac.TodayOval
+import com.calendariosorpresas.app.ui.almanac.rememberPencilPaths
+import com.calendariosorpresas.app.ui.almanac.todayOval
 import com.calendariosorpresas.app.ui.almanac.tornCount
 import com.calendariosorpresas.app.ui.almanac.xWaiting
 import com.calendariosorpresas.app.ui.rememberPaletteChoice
 import com.calendariosorpresas.app.ui.theme.AlmanacType
 import com.calendariosorpresas.app.ui.theme.CalendarioTheme
-import com.calendariosorpresas.app.ui.theme.DisplayText
+import com.calendariosorpresas.app.ui.theme.DisplayTitle
 import com.calendariosorpresas.app.ui.theme.LocalPalette
+import com.calendariosorpresas.app.ui.theme.lineInEm
 import com.calendariosorpresas.app.ui.theme.paletteById
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -367,7 +379,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                 }
                 if (verdict == LoadVerdict.KEEP_LOADING) return@collectLatest
                 state = ScreenState.Ready(
-                    shown = loadShownCalendars(update.calendars, now, verdict),
+                    shown = loadShownCalendars(update.calendars, now, verdict, update.unconfirmed),
                     all = update.calendars,
                     provisional = verdict == LoadVerdict.PROVISIONAL,
                 )
@@ -484,6 +496,16 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
     // cost an X up to the debt's opening, which the third X opened; a grace
     // month's empty days cost none ([xDays]).
     val building = onScreen?.all?.building.orEmpty()
+    // A calendar for one of the couple's own dates follows its rename until its month
+    // ends (answer 108): the builder rewrites the titles of their own, decided again on
+    // each load and each change of the names ([calendarRetitles]), only once neither the
+    // calendars nor the names come from the cache, so a stale cache never writes an old
+    // name. Each title goes out once while the page lives ([unsentRetitles]). The
+    // partner's app catches up on its next load.
+    val namesConfirmed = (state as? ScreenState.Ready)?.provisional == false && ledger?.fromCache == false
+    val retitles = if (namesConfirmed) calendarRetitles(user.uid, building, coupleDates, now) else emptyList()
+    val lastSentTitles = remember(user.uid) { mutableMapOf<String, String>() }
+    LaunchedEffect(retitles) { retitleCalendars(unsentRetitles(retitles, lastSentTitles)) }
     val debtKey = ledger?.takeIf { owesDebt }?.let {
         DebtKey(it.debts[user.uid]?.since, debtCardMarks(it.xCount(user.uid)), building.map(Calendar::id))
     }
@@ -575,7 +597,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
         unlockingToday(shownCalendar, isBuilderShown, now) { gridBlocked(owesDebt, seenDayIds, it) }
     }
     val circleMark = unlocking?.let { PendingMark("ritual/${it.date}", it.date, draw = PencilDraw.CIRCLE, stored = false) }
-    val tears = current != null && calendarInfo(countdownSheet(current.calendar, now), isBuilderShown, countdownHidden).sheet != null
+    val tears = current != null && calendarInfo(countdownSheet(current.calendar, now, coupleDates), isBuilderShown, countdownHidden).sheet != null
     val planned = buildList {
         current?.let { shownCalendar -> gridXMarks(shownCalendar).forEach { add(it to marks.ink(it)) } }
         debtSlots?.filterNotNull()?.forEach { add(it to marks.ink(it)) }
@@ -799,7 +821,7 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                 scope = writes,
                             )
                         }
-                        CalendarInfo(current.calendar, isBuilder, countdownHidden, now, ritual, lastCount)
+                        CalendarInfo(current.calendar, coupleDates, isBuilder, countdownHidden, now, ritual, lastCount)
                         MonthLine(calendar = current.calendar)
                         val seen = seenDayIds
                         val blockedByDebt: (CalendarDay) -> Boolean = { day ->
@@ -1573,44 +1595,27 @@ internal fun underNumber(look: DayLook): UnderNumber = when {
     else -> UnderNumber.NONE
 }
 
-/** A surprise type's glyph under a day's number, in dp (boards Main and Cal-Armo). */
+/**
+ * A surprise type's glyph under a day's number, in dp (boards Main and Cal-Armo),
+ * and the room under every day's number on both grids, whatever it shows there:
+ * no number moves when the fills come in (T4b2's verifier, L41), and every
+ * numeral of a row shares one baseline (UX 1.1.0, item g).
+ */
 private const val DAY_GLYPH_DP = 12f
 
-/** The lock under a closed day's number, in dp. */
-private const val DAY_LOCK_DP = 9f
-
-/** «Por llenar»'s dashed line under the number: 2 dp of air over a 1.5 dp line. */
-private const val DAY_DASH_DP = 3.5f
-
 /**
- * The room under a day's number, in dp, for what [underNumber] puts there. On
- * the builder's grid it is always the glyph's, whatever the day's state, so no
- * number moves when the fills come in (T4b2's verifier, L41); the recipient's
- * grid keeps each its own.
+ * What a screen reader hears for a day of the grid: «Día 4», the name of the
+ * [special] day it is (the couple's name for one of their own dates, answer
+ * 102), «cerrado» while [locked], «quedó vacío» once left empty (a grace month's
+ * day too, and on the builder's grid a day whose midnight passed with no
+ * complete surprise), then what its [look] shows: on the builder's grid its fill
+ * state in the legend's words (board Cal-Armo), and the type, as the album
+ * speaks it.
  */
-internal fun underNumberDp(look: DayLook, isBuilder: Boolean): Float =
-    if (isBuilder) {
-        DAY_GLYPH_DP
-    } else {
-        when (underNumber(look)) {
-            UnderNumber.NONE -> 0f
-            UnderNumber.LOCK -> DAY_LOCK_DP
-            UnderNumber.GLYPH, UnderNumber.GLYPH_ROOM -> DAY_GLYPH_DP
-            UnderNumber.DASH -> DAY_DASH_DP
-        }
-    }
-
-/**
- * What a screen reader hears for a day of the grid: «Día 4», its [occasion],
- * «cerrado» while [locked], «quedó vacío» once left empty (a grace month's day
- * too, and on the builder's grid a day whose midnight passed with no complete
- * surprise), then what its [look] shows: on the builder's grid its fill state in
- * the legend's words (board Cal-Armo), and the type, as the album speaks it.
- */
-internal fun dayDescription(day: CalendarDay, occasion: String?, locked: Boolean, look: DayLook): String =
+internal fun dayDescription(day: CalendarDay, special: SpecialDay?, locked: Boolean, look: DayLook): String =
     listOfNotNull(
         "Día ${day.number}",
-        occasion,
+        special?.name,
         if (locked) "cerrado" else null,
         if (day.leftEmpty || look.empty) "quedó vacío" else null,
         when (look.fill) {
@@ -1692,7 +1697,8 @@ internal fun dayNumberSp(cellWidthDp: Float, fontScale: Float): Float =
  * The title, with the [account] button on its row at the right edge, top-aligned (T8, board
  * Cuenta-Hoja: the single entry for the album, the notices, the colors and signing out). The
  * title is S6's display: a long one shrinks to stay on one line, down to 24 sp, and only past that
- * wraps beside the button ([DisplayText]). As board Cal-Armo spaces them under the status bar: the row 8 dp down
+ * wraps beside the button; it is never cut, so a long name keeps its year (UX 1.1.0, item b,
+ * [DisplayTitle]). As board Cal-Armo spaces them under the status bar: the row 8 dp down
  * ([HEADER_TOP]), the title 6 more ([TITLE_TOP]), so the title and the button's 36 dp circle,
  * centered in its 48 dp, both start 14 dp below the bar (L69, FAIL 2).
  */
@@ -1705,10 +1711,9 @@ private fun Header(title: String, account: @Composable () -> Unit) {
             .fillMaxWidth()
             .padding(top = HEADER_TOP),
     ) {
-        DisplayText(
+        DisplayTitle(
             text = title,
             color = MaterialTheme.colorScheme.primary,
-            maxLines = 2,
             modifier = Modifier
                 .weight(1f)
                 .padding(top = TITLE_TOP)
@@ -1952,20 +1957,22 @@ private fun Modifier.tabUnderline(): Modifier = layout { measurable, constraints
  * The countdown on its sheet, with the builder's line on it (board Cal-Armo);
  * no sheet while either member owes ([coupleOwes]). At today's [ritual] the sheet
  * with the [lastCount] the person saw lies on top and tears off (decision 2: one
- * sheet whatever the gap).
+ * sheet whatever the gap). A calendar for one of the couple's own dates counts
+ * down to the name [dates] give it (answer 107).
  */
 @Composable
 private fun CalendarInfo(
     calendar: Calendar,
+    dates: CoupleDates,
     isBuilder: Boolean,
     coupleOwes: Boolean,
     now: Instant,
     ritual: DailyRitual,
     lastCount: Long?,
 ) {
-    val (sheet, hint) = calendarInfo(countdownSheet(calendar, now), isBuilder, coupleOwes)
+    val (sheet, hint) = calendarInfo(countdownSheet(calendar, now, dates), isBuilder, coupleOwes)
     if (sheet != null) {
-        val old = if (ritual.sheetGone) null else countdownSheetAt(calendar, tornCount(lastCount, daysLeft(calendar, now)))
+        val old = if (ritual.sheetGone) null else countdownSheetAt(calendar, tornCount(lastCount, daysLeft(calendar, now)), dates)
         val tear = ritual.tear
         val torn = remember(ritual, old, hint) {
             if (old == null || tear == null) {
@@ -2013,13 +2020,77 @@ private fun CountdownOnSheet(sheet: CountdownSheet, hint: String?, torn: TornShe
     }
 }
 
+/** The smallest the sheet's name block shrinks to, in sp (answer 107's UX spec). */
+internal const val SHEET_NAME_MIN_SP = 18
+
+/** The lines the sheet's name block shrinks to fit, «días para» included. */
+internal const val SHEET_NAME_LINES = 4
+
+/** How the sheet's name block lays out at one size: its [lines], and whether a word is split across two of them ([overflows]). */
+internal data class SheetFit(val lines: Int, val overflows: Boolean)
+
+/**
+ * Whether a line of [text] ends inside a word: the line breaker splits a word
+ * wider than the line between two of its letters, and only adds a line for it
+ * (a soft-wrapped layout never reports a width overflow). [lineEnds] are the
+ * offsets where each line but the last ends; a line that ends at a space, a
+ * hyphen or a hard break splits nothing.
+ */
+internal fun breaksAWord(text: String, lineEnds: List<Int>): Boolean =
+    lineEnds.any { end -> end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit() }
+
+/**
+ * The smallest the sheet's name block goes to keep a word whole, in sp: the
+ * size every name could shrink to before names (a 3-digit count on a 360 dp
+ * phone leaves «aniversario» less than its width at 18).
+ */
+internal const val SHEET_WORD_MIN_SP = 13
+
+/**
+ * The size of the sheet's name block in whole sp, from [maxSp] down to
+ * [SHEET_NAME_MIN_SP], 1 sp a step ([fitAt] lays it out at a size), never
+ * splitting a word: the largest that keeps it on its [unwrappedLines], the
+ * name on its own line as before names (the day's sentence on one); when none
+ * does, the largest that fits it in [SHEET_NAME_LINES] lines; when none does
+ * either, [SHEET_NAME_MIN_SP] if it keeps every word whole there, where it
+ * takes the lines it needs and the sheet grows. When even that splits a word,
+ * the largest size below it, down to [SHEET_WORD_MIN_SP], that keeps them
+ * whole; past that, [SHEET_NAME_MIN_SP]. It is never cut.
+ */
+internal fun sheetNameSizeSp(maxSp: Int, unwrappedLines: Int, fitAt: (Int) -> SheetFit): Int {
+    var withinLines: Int? = null
+    var wholeAtMin = false
+    for (sp in maxSp downTo SHEET_NAME_MIN_SP) {
+        val fit = fitAt(sp)
+        if (fit.overflows) continue
+        if (fit.lines <= unwrappedLines) return sp
+        if (withinLines == null && fit.lines <= SHEET_NAME_LINES) withinLines = sp
+        if (sp == SHEET_NAME_MIN_SP) wholeAtMin = true
+    }
+    if (withinLines != null) return withinLines
+    if (wholeAtMin) return SHEET_NAME_MIN_SP
+    return (SHEET_NAME_MIN_SP - 1 downTo SHEET_WORD_MIN_SP).firstOrNull { !fitAt(it).overflows } ?: SHEET_NAME_MIN_SP
+}
+
+/** [sheetNameSizeSp] as Compose's auto-size, laid out with no line limit. */
+private data class SheetNameAutoSize(val maxSp: Int) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        sheetNameSizeSp(maxSp, unwrappedLines = text.count { it == '\n' } + 1) { sp ->
+            val layout = performLayout(constraints, text, sp.sp)
+            val lineEnds = (0 until layout.lineCount - 1).map { layout.getLineEnd(it) }
+            SheetFit(layout.lineCount, breaksAWord(text.text, lineEnds))
+        }.sp
+}
+
 /** What a countdown sheet reads (see [CountdownOnSheet]). */
 @Composable
 private fun SheetFace(sheet: CountdownSheet, hint: String?) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    // A long name ("el cumpleaños") shrinks to keep its line on a narrow phone;
-    // at a large font size it wraps instead, as it did before.
+    // The name block is never cut (answer 107): a name shrinks to stay on its own
+    // line, as before names; a long one, the couple's own, to fit its lines
+    // ([sheetNameSizeSp]), never splitting a word, and past that the sheet grows.
+    // At a large font size it keeps its size and wraps, as before.
     val fits = LocalDensity.current.fontScale <= 1.15f
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         if (sheet.number != null) {
@@ -2034,14 +2105,9 @@ private fun SheetFace(sheet: CountdownSheet, hint: String?) {
         ) {
             BasicText(
                 text = sheet.rest,
-                style = typography.headlineSmall.copy(color = colors.onSurface),
-                maxLines = if (fits) maxOf(2, sheet.rest.lines().size) else Int.MAX_VALUE,
-                overflow = if (fits) TextOverflow.Ellipsis else TextOverflow.Clip,
-                autoSize = if (fits) {
-                    TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = typography.headlineSmall.fontSize)
-                } else {
-                    null
-                },
+                // The line shrinks with the words, so a smaller size keeps its spacing.
+                style = typography.headlineSmall.lineInEm().copy(color = colors.onSurface),
+                autoSize = if (fits) SheetNameAutoSize(maxSp = typography.headlineSmall.fontSize.value.toInt()) else null,
             )
             Text(text = hint ?: sheet.date, style = typography.bodySmall, color = LocalPalette.current.muted)
         }
@@ -2171,15 +2237,16 @@ private fun CalendarGrid(
     val rule = LocalPalette.current.muted.copy(alpha = 0.28f)
     val weeks = (List<CalendarDay?>(leadingBlanks(calendar.month())) { null } + loaded.days).chunked(7)
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val numberSize = dayNumberSp(maxWidth.value / 7, LocalDensity.current.fontScale)
+        val cellWidth = maxWidth.value / 7
+        val numberSize = dayNumberSp(cellWidth, LocalDensity.current.fontScale)
         Column {
             WeekdayHeader()
             weeks.forEach { week ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
-                        .drawBehind { drawRect(rule, Offset.Zero, Size(size.width, 1.dp.toPx())) },
+                        .height(DAY_ROW_DP.dp)
+                        .drawBehind { drawRect(rule, Offset.Zero, Size(size.width, DAY_RULE_DP.dp.toPx())) },
                 ) {
                     week.forEach { day ->
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -2197,6 +2264,7 @@ private fun CalendarGrid(
                                     special = special,
                                     locked = locked,
                                     numberSize = numberSize,
+                                    cellWidth = cellWidth,
                                     onClick = { onDayClick(day, locked) },
                                     onPressCancel = onDayPressCancel,
                                     onPress = { onDayPress(day) },
@@ -2250,7 +2318,7 @@ private fun WeekdayHeader() {
  * A day of the grid in its [look], its pencil mark drawn on with [ink], and
  * under its number what [underNumber] puts there. While the ritual [unlock]s
  * it, it starts from its look before opening: the lock fades (U1) as the
- * number fills and drops into its place (U2).
+ * number fills in its place (U2).
  *
  * A press (abrir-dia O1-O2) shows the batch's veil and scales the content to
  * 0.95 from the touch-down, held while the finger stays, and cancelled once
@@ -2267,6 +2335,7 @@ private fun DayCell(
     special: SpecialDay?,
     locked: Boolean,
     numberSize: Float,
+    cellWidth: Float,
     onClick: () -> Unit,
     ink: MarkInk?,
     unlock: Pair<DailyRitual, DayLook>?,
@@ -2278,7 +2347,7 @@ private fun DayCell(
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
-    val description = dayDescription(day, special?.occasion?.title, locked, look)
+    val description = dayDescription(day, special, locked, look)
     fun toneOf(tone: DayTone): Color {
         val hue = when (toneHue(tone)) {
             DayTone.INK -> colors.onSurface
@@ -2289,7 +2358,7 @@ private fun DayCell(
         return if (tone.faint) hue.copy(alpha = FAINT_ALPHA) else hue
     }
     val tone = toneOf(look.tone)
-    val outline = with(LocalDensity.current) { Stroke(width = 1.1.dp.toPx()) }
+    val outline = with(LocalDensity.current) { Stroke(width = DAY_OUTLINE_DP.dp.toPx()) }
     fun numberStyle(outlined: Boolean) = AlmanacType.dayNumber.copy(
         fontSize = numberSize.sp,
         lineHeight = 1.em,
@@ -2350,7 +2419,7 @@ private fun DayCell(
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(DAY_UNDER_GAP_DP.dp),
             modifier = pressed.clearAndSetSemantics {},
         ) {
             if (unlock == null && isBuilder) {
@@ -2374,20 +2443,18 @@ private fun DayCell(
                 UnderRoom(
                     look,
                     tone,
-                    isBuilder = true,
                     modifier = Modifier.graphicsLayer { alpha = reveal.value },
                     glyphFlight = glyphFlight,
                 )
             } else if (unlock == null) {
                 Text(text = "${day.number}", style = numberStyle(look.outlined), color = tone, modifier = numberFlight)
-                UnderRoom(look, tone, isBuilder = false, glyphFlight = glyphFlight)
+                UnderRoom(look, tone, glyphFlight = glyphFlight)
             } else {
-                // The look before opening, laid out with its lock: the number sits half the
-                // lock's row higher, and drops into its place as it fills.
+                // The look before opening, its lock in the room every number has under it:
+                // the number fills in its place as the lock fades.
                 val (ritual, before) = unlock
                 val beforeTone = toneOf(before.tone)
-                val rise = if (before.lock) RitualTiming.LOCKED_RISE_DP.dp else 0.dp
-                Box(modifier = numberFlight.graphicsLayer { translationY = rise.toPx() * ritual.solid.value }) {
+                Box(modifier = numberFlight) {
                     Text(
                         text = "${day.number}",
                         style = numberStyle(before.outlined),
@@ -2402,32 +2469,47 @@ private fun DayCell(
                     )
                 }
                 if (before.lock) {
-                    Icon(
-                        imageVector = LockGlyph,
-                        contentDescription = null,
-                        tint = beforeTone,
-                        modifier = Modifier
-                            .size(9.dp)
-                            .graphicsLayer { alpha = ritual.lock.value },
-                    )
+                    UnderRoom(before, beforeTone, modifier = Modifier.graphicsLayer { alpha = ritual.lock.value })
                 } else {
                     // The builder's grid: a day keeps its fill state as it opens.
-                    UnderRoom(look, tone, isBuilder, glyphFlight = glyphFlight)
+                    UnderRoom(look, tone, glyphFlight = glyphFlight)
                 }
             }
         }
         when (look.overlay) {
-            DayOverlay.TODAY_CIRCLE -> PencilMark(
-                asset = PencilAsset.TODAY_CIRCLE,
-                color = colors.primary,
-                alpha = 0.92f,
-                progress = progress,
-                modifier = Modifier
-                    .matchParentSize()
-                    .then(pressed)
-                    .markInView(ink)
-                    .padding(horizontal = 5.dp, vertical = 3.dp),
-            )
+            DayOverlay.TODAY_CIRCLE -> {
+                // The pencil circles the date number, centred on its ink, and leaves what's under it
+                // outside (UX 1.1.0, item g, answer A): around the whole day it cut through «10» and «28».
+                val style = numberStyle(outlined = false)
+                val numeral = rememberNumeralInk("${day.number}", style)
+                val widest = rememberNumeralInk(WIDEST_DAY, style)
+                val circle = rememberTodayCircle()
+                val outlined = look.outlined
+                val oval = remember(numeral, widest, circle, cellWidth, outlined) {
+                    val edge = if (outlined) DAY_OUTLINE_DP / 2f else 0f
+                    todayOval(
+                        cellWidth = cellWidth,
+                        numeral = numeralInCell(cellWidth, numeral.line, numeral.ink).inflate(edge),
+                        // The neighbours' widest numeral, its outline included.
+                        neighbour = widest.ink.width + DAY_OUTLINE_DP,
+                        above = DAY_RULE_DP,
+                        below = underTop(numeral.line),
+                        circle = circle,
+                    )
+                }
+                PencilMark(
+                    asset = PencilAsset.TODAY_CIRCLE,
+                    color = colors.primary,
+                    alpha = 0.92f,
+                    progress = progress,
+                    squareness = oval.squareness,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .then(pressed)
+                        .markInView(ink)
+                        .todayOval(oval, cellWidth),
+                )
+            }
             DayOverlay.X -> PencilMark(
                 asset = PencilAsset.GRID_X,
                 color = colors.primary,
@@ -2441,6 +2523,92 @@ private fun DayCell(
             )
             null -> Unit
         }
+    }
+}
+
+/** A row of the grid, in dp (board Main). */
+internal const val DAY_ROW_DP = 56f
+
+/** The rule across the top of each row, in dp. */
+private const val DAY_RULE_DP = 1f
+
+/** The gap between a day's number and what sits under it, in dp. */
+private const val DAY_UNDER_GAP_DP = 4f
+
+/** An outlined day number's stroke, in dp. */
+private const val DAY_OUTLINE_DP = 1.1f
+
+/** The widest day number in Alfa Slab One ([WIDEST_DAY_EM]): what a neighbour may show beside today. */
+private const val WIDEST_DAY = "20"
+
+/**
+ * Where a day's numeral [ink], in dp from its [line]'s top-left, sits in its
+ * [cellWidth] dp cell: the cell's column, the line over the room under every
+ * number and the gap between them, is centred in the row and across the cell.
+ */
+internal fun numeralInCell(cellWidth: Float, line: Size, ink: Rect): Rect =
+    ink.translate((cellWidth - line.width) / 2f, numberTop(line))
+
+/** The top, in dp down its row, of the room under a day's number. */
+internal fun underTop(line: Size): Float = numberTop(line) + line.height + DAY_UNDER_GAP_DP
+
+/** The top, in dp down its row, of a day's number [line]: its column centred in the row. */
+private fun numberTop(line: Size): Float = (DAY_ROW_DP - (line.height + DAY_UNDER_GAP_DP + DAY_GLYPH_DP)) / 2f
+
+/** A numeral's [line] as Compose lays it out and its glyphs' [ink] in it, both in dp. */
+private class NumeralInk(val line: Size, val ink: Rect)
+
+/**
+ * [text]'s line in [style] and its digits' ink: Compose lays out the line, and
+ * the platform's paint measures the glyphs from the same typeface at the same
+ * size, from the line's baseline.
+ */
+@Composable
+private fun rememberNumeralInk(text: String, style: TextStyle): NumeralInk {
+    val measurer = rememberTextMeasurer()
+    val fonts = LocalFontFamilyResolver.current
+    val density = LocalDensity.current
+    return remember(text, style, measurer, fonts, density) {
+        val layout = measurer.measure(text, style, softWrap = false, maxLines = 1)
+        val typeface = fonts.resolve(style.fontFamily, style.fontWeight ?: FontWeight.Normal, style.fontStyle ?: FontStyle.Normal)
+            .value as? android.graphics.Typeface
+        val glyphs = android.graphics.Rect()
+        android.graphics.Paint().apply {
+            this.typeface = typeface
+            textSize = with(density) { style.fontSize.toPx() }
+        }.getTextBounds(text, 0, text.length, glyphs)
+        with(density) {
+            NumeralInk(
+                line = Size(layout.size.width.toDp().value, layout.size.height.toDp().value),
+                ink = Rect(
+                    glyphs.left.toDp().value,
+                    (layout.firstBaseline + glyphs.top).toDp().value,
+                    glyphs.right.toDp().value,
+                    (layout.firstBaseline + glyphs.bottom).toDp().value,
+                ),
+            )
+        }
+    }
+}
+
+/** Today's circle's ink, read once from its asset. */
+@Composable
+private fun rememberTodayCircle(): TodayCircle {
+    val paths = rememberPencilPaths(PencilAsset.TODAY_CIRCLE)
+    return remember(paths) { TodayCircle(paths.shape) }
+}
+
+/**
+ * Today's [oval], laid out from its cell's top-left and past the cell's edges
+ * where it reaches them. The cell is [cellWidth] dp across; its content may be
+ * wider (the 48 dp touch target), centred on it.
+ */
+private fun Modifier.todayOval(oval: TodayOval, cellWidth: Float): Modifier = layout { measurable, constraints ->
+    val box = oval.box
+    val placeable = measurable.measure(Constraints.fixed(box.width.dp.roundToPx(), box.height.dp.roundToPx()))
+    val offset = (constraints.maxWidth - cellWidth.dp.toPx()) / 2f
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.place((box.left.dp.toPx() + offset).roundToInt(), box.top.dp.toPx().roundToInt())
     }
 }
 
@@ -2475,23 +2643,19 @@ private fun rememberFillReveal(waiting: Boolean): Animatable<Float, AnimationVec
 }
 
 /**
- * The room under a day's number ([underNumberDp]) with what [underNumber] puts
- * there at its top ([UnderMark]); nothing when it has no room. [glyphFlight]
- * goes on the type's glyph.
+ * The room under a day's number ([DAY_GLYPH_DP], the same under every day) with
+ * what [underNumber] puts there at its top ([UnderMark]), or left empty.
+ * [glyphFlight] goes on the type's glyph.
  */
 @Composable
 private fun UnderRoom(
     look: DayLook,
     tone: Color,
-    isBuilder: Boolean,
     modifier: Modifier = Modifier,
     glyphFlight: Modifier = Modifier,
 ) {
-    val room = underNumberDp(look, isBuilder)
-    if (room > 0f) {
-        Box(contentAlignment = Alignment.TopCenter, modifier = modifier.height(room.dp)) {
-            UnderMark(look, tone, glyphFlight)
-        }
+    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.height(DAY_GLYPH_DP.dp)) {
+        UnderMark(look, tone, glyphFlight)
     }
 }
 

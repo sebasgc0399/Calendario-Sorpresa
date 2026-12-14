@@ -25,7 +25,7 @@ object RitualTiming {
     /** U1: today's lock fades. */
     const val LOCK_FADE_MS = 150L
 
-    /** U2: today's number fills and drops into its place. */
+    /** U2: today's number fills in its place. */
     const val FILL_MS = 200L
 
     /** U3: today's circle draws this long after the unlock starts. */
@@ -37,9 +37,6 @@ object RitualTiming {
 
     /** The camera, 3.33 times the sheet's height away. */
     const val CAMERA_DP = 390f
-
-    /** A locked number sits this much higher than today's: half the lock's row. */
-    const val LOCKED_RISE_DP = 6.5f
 
     /** The lift's shadow: the sheet's shape this much lower, in ink at most this strong. */
     const val SHADOW_DP = 3f

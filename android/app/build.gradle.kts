@@ -21,6 +21,19 @@ val releaseSigning: Properties? =
         // A file without storeFile signs nothing, rather than breaking every build.
         ?.takeIf { it.getProperty("storeFile") != null }
 
+// Emulator mode, for screen checks on the Android emulator without the cloud
+// project (it holds the couple's real data): -PfirebaseEmulators=true makes the
+// debug build also compile src/debug/emulators, which starts Firebase with the
+// demo-calendario-sorpresas project and sends Auth, Firestore, Storage and
+// Functions to the Local Emulator Suite on the host (10.0.2.2). Only the debug
+// source set reads it, so no release build can hold it. See the README.
+val firebaseEmulators: Boolean =
+    when (val flag = providers.gradleProperty("firebaseEmulators").orNull) {
+        null, "false" -> false
+        "true" -> true
+        else -> error("firebaseEmulators must be true or false, not \"$flag\"")
+    }
+
 android {
     namespace = "com.calendariosorpresas.app"
     // The current AndroidX and Compose releases require compiling against API 37.1
@@ -42,8 +55,8 @@ android {
         }
         // versionCode is major * 10000 + minor * 100 + patch, so every release
         // installs over the one before it.
-        versionCode = 10001
-        versionName = "1.0.1"
+        versionCode = 10100
+        versionName = "1.1.0"
     }
 
     signingConfigs {
@@ -63,6 +76,20 @@ android {
             // own keep rules and its own phone pass.
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
+        }
+    }
+
+    sourceSets {
+        getByName("debug") {
+            if (firebaseEmulators) {
+                // Built-in Kotlin compiles the kotlin directories: src/<set>/java
+                // is one by default, but a java directory added here is not.
+                kotlin.directories.add("src/debug/emulators/java")
+                res.directories.add("src/debug/emulators/res")
+                // The debug build has no manifest of its own: this one adds the
+                // provider that sets up the emulators and lets 10.0.2.2 take HTTP.
+                manifest.srcFile("src/debug/emulators/AndroidManifest.xml")
+            }
         }
     }
 

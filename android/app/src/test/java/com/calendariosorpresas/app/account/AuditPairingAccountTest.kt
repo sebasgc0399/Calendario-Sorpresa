@@ -1,6 +1,7 @@
 package com.calendariosorpresas.app.account
 
 import com.calendariosorpresas.app.ui.CANCEL_TEXT
+import com.calendariosorpresas.app.ui.picker.PickerMode
 import com.calendariosorpresas.app.ui.picker.ResultButton
 import com.calendariosorpresas.app.ui.picker.buttonLabel
 import org.junit.Assert.assertEquals
@@ -12,16 +13,17 @@ import org.junit.Test
 class AuditPairingAccountTest {
 
     @Test
-    fun `the question before removing an anniversary is text 96, word for word`() {
-        assertEquals("¿Quitar este aniversario?", REMOVE_ANNIVERSARY_TITLE)
-        assertEquals("Tu pareja también deja de verlo.", REMOVE_ANNIVERSARY_TEXT)
+    fun `the question before removing a date is text 106, word for word`() {
+        // Answer 106 replaces 96 («¿Quitar este aniversario?»): not every special date is an anniversary.
+        assertEquals("¿Quitar esta fecha especial?", REMOVE_ANNIVERSARY_TITLE)
+        assertEquals("Tu pareja también deja de verla.", REMOVE_ANNIVERSARY_TEXT)
         assertEquals("Quitar", REMOVE_ANNIVERSARY_CONFIRM)
         assertEquals("Cancelar", CANCEL_TEXT)
     }
 
     @Test
     fun `its confirming button says what the picker's «Quitar» said`() {
-        assertEquals(buttonLabel(ResultButton.QUITAR), REMOVE_ANNIVERSARY_CONFIRM)
+        assertEquals(buttonLabel(ResultButton.QUITAR, PickerMode.ANNIVERSARY), REMOVE_ANNIVERSARY_CONFIRM)
     }
 
     @Test

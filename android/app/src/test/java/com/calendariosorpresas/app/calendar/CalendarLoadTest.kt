@@ -35,4 +35,19 @@ class CalendarLoadTest {
         assertFalse(LoadVerdict.KEEP_LOADING.mayWrite)
         assertTrue(LoadVerdict.COMPLETE.mayWrite)
     }
+
+    @Test
+    fun aCalendarTheServerHasNotConfirmedReadsItsDaysFromTheCache() {
+        // The phone's own creation is still pending: the rules would refuse its days
+        // (they read the calendar on the server), so the first load would fail.
+        assertFalse(readsServerDays(LoadVerdict.COMPLETE, "c-2026-12", unconfirmed = setOf("c-2026-12")))
+    }
+
+    @Test
+    fun aConfirmedCalendarStillReadsItsDaysFromTheServer() {
+        assertTrue(readsServerDays(LoadVerdict.COMPLETE, "c-2026-12", unconfirmed = emptySet()))
+        // Another calendar's pending write does not hold this one back.
+        assertTrue(readsServerDays(LoadVerdict.COMPLETE, "c-2026-12", unconfirmed = setOf("c-2027-01")))
+        assertFalse(readsServerDays(LoadVerdict.PROVISIONAL, "c-2026-12", unconfirmed = emptySet()))
+    }
 }

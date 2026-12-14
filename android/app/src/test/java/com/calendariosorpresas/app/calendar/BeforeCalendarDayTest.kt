@@ -70,7 +70,7 @@ class BeforeCalendarDayTest {
         val empty = DayLook(DayTone.MUTED, overlay = null, empty = true)
         assertEquals(empty, dayLook(day(5), isBuilder = false, now = now, today = today, special = false))
         assertEquals(empty, dayLook(day(5), isBuilder = true, now = now, today = today, special = false))
-        assertEquals("Día 5, quedó vacío", dayDescription(day(5), occasion = null, locked = false, look = empty))
+        assertEquals("Día 5, quedó vacío", dayDescription(day(5), special = null, locked = false, look = empty))
         // The first day after it was made is an opened day as before.
         assertEquals(DayLook(DayTone.INK), dayLook(day(9), isBuilder = false, now = now, today = today, special = false))
     }

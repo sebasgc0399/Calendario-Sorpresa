@@ -88,10 +88,15 @@ private val Return = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
  * settings: the calendar page no longer has its own button.
  *
  * Once paired, the list opens with the dates (U2.5, U2.6, A19): «Tu
- * cumpleaños», each anniversary and «Agregar aniversario», read from the
- * couple that [ledger]'s listener already holds. Each opens its page in place,
- * with the month-day picker; a choice saves at once, and «Quitar» deletes the
- * anniversary and fades back to the list (A17).
+ * cumpleaños», «Días que celebras» (answer 110), each of the couple's dates by
+ * its name and «Agregar fecha especial», read from the couple that [ledger]'s
+ * listener already holds. Each opens its page in place, the dates' with the
+ * month-day picker; a choice saves at once, and «Quitar» deletes the date and
+ * fades back to the list (A17). «Días que celebras» has its switches instead,
+ * each saved at once.
+ * «Agregar fecha especial» asks the date's name first, on its own page over
+ * the sheet (answer 104), and the day after it: the date and its name are
+ * written together once the day is chosen.
  *
  * Its state lives here, as long as the header: a sign-out finishes even if
  * the sheet closes. The colors' choice is the caller's ([colorChoice], from
@@ -151,15 +156,27 @@ fun AccountAction(
             }
         }
     }
+    // The name page (answer 104), over the sheet as the ledger's is, and the name typed while adding a
+    // date: it outlives the page, so a back from the picker finds it again.
+    var namingSaved by rememberSaveable { mutableStateOf<String?>(null) }
+    var addName by rememberSaveable { mutableStateOf("") }
+    val openNaming: (DateNaming?) -> Unit = { namingSaved = it?.let(::namingKey) }
     val openDate: (DateRow) -> Unit = { row ->
         dateSaves.clear()
-        go(pageOf(row))
+        if (row == DateRow.AddAnniversary) {
+            // «Agregar fecha especial» asks the name first, then the day (answer 104).
+            addName = ""
+            openNaming(DateNaming.Add)
+        } else {
+            pageOf(row)?.let(go)
+        }
     }
 
     AccountButton(
         onClick = {
             sound.reload()
             go(AccountPage.Home)
+            openNaming(null)
             actions.launch { pageAlpha.snapTo(1f) }
             open = true
         },
@@ -191,12 +208,14 @@ fun AccountAction(
             BackHandler(enabled = page != AccountPage.Home) { go(AccountPage.Home) }
             PaperTop(height = 14, handle = true)
             // Every page, the list included, fills the sheet, so it opens at one height, expanded,
-            // whatever its content (UX window 2, item 4); a taller page scrolls inside it.
+            // whatever its content (UX window 2, item 4); a taller page scrolls inside it. A date
+            // page scrolls itself under its title, so its action block can end the sheet (item a).
+            val pageScroll = rememberScrollState()
             Column(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .then(if (fillsSheet(page)) Modifier else Modifier.verticalScroll(pageScroll))
                     .graphicsLayer { alpha = pageAlpha.value }
                     .then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier),
             ) {
@@ -232,6 +251,9 @@ fun AccountAction(
                     AccountPage.Birthday -> ledger?.let {
                         BirthdayPage(uid = user.uid, ledger = it, saves = dateSaves, onBack = { go(AccountPage.Home) })
                     }
+                    AccountPage.CelebratedDays -> ledger?.let {
+                        CelebratedDaysPage(uid = user.uid, ledger = it, saves = dateSaves, onBack = { go(AccountPage.Home) })
+                    }
                     is AccountPage.Anniversary -> ledger?.let {
                         // Its own state per anniversary: the picker reads its date once, as it first shows.
                         key(pageSaved) {
@@ -241,6 +263,14 @@ fun AccountAction(
                                 saves = dateSaves,
                                 onRemoved = closeToList,
                                 onBack = { go(AccountPage.Home) },
+                                newName = addName,
+                                // Back from the picker, before a day is chosen: the name page, its name kept.
+                                onBackToName = {
+                                    go(AccountPage.Home)
+                                    openNaming(DateNaming.Add)
+                                },
+                                // «Cambiar nombre»: the name page over the date's page, which a save returns to.
+                                onRename = { date -> openNaming(DateNaming.Rename(date)) },
                             )
                         }
                     }
@@ -259,6 +289,31 @@ fun AccountAction(
     }
     if (ledgerOpen && ledgerLine != null && ledger != null) {
         LedgerPage(uid = user.uid, ledger = ledger, onBack = { ledgerOpen = false })
+    }
+    val naming = namingFromKey(namingSaved)
+    if (open && naming != null && ledger != null) {
+        key(namingSaved) {
+            DateNamePage(
+                naming = naming,
+                initial = when (naming) {
+                    DateNaming.Add -> addName
+                    is DateNaming.Rename -> renameInitial(ledger.dates, naming.date)
+                },
+                ledger = ledger,
+                saves = dateSaves,
+                // The day next, on the picker's month grid; nothing is written until it is chosen.
+                onChooseDay = { typed ->
+                    addName = typed
+                    openNaming(null)
+                    go(AccountPage.Anniversary(null))
+                },
+                onBack = {
+                    // Backing out of the add writes nothing and forgets the name.
+                    if (naming == DateNaming.Add) addName = ""
+                    openNaming(null)
+                },
+            )
+        }
     }
 }
 

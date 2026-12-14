@@ -60,11 +60,12 @@ private val weekdays = listOf(
 /**
  * What a screen reader hears for a day of the album's grid, in the board's
  * words ("1 de diciembre, abierto: un mensaje", "7 de diciembre: quedó vacío"):
- * its date, its occasion ([special]), whether it is still closed ([locked]), and
+ * its date, the name of the [special] day it is (the couple's name for one of
+ * their own dates, answer 102), whether it is still closed ([locked]), and
  * whether it was left empty or, once its [type] is known, what it held.
  */
-internal fun albumDayDescription(day: CalendarDay, special: String?, locked: Boolean, type: SurpriseType? = null): String {
-    val name = listOfNotNull(dayFormat.format(day.date), special, if (locked) "cerrado" else null).joinToString(", ")
+internal fun albumDayDescription(day: CalendarDay, special: SpecialDay?, locked: Boolean, type: SurpriseType? = null): String {
+    val name = listOfNotNull(dayFormat.format(day.date), special?.name, if (locked) "cerrado" else null).joinToString(", ")
     return when {
         day.leftEmpty -> "$name: quedó vacío"
         type != null && !locked -> "$name, abierto: ${spokenType(type)}"
@@ -194,7 +195,7 @@ internal fun AlbumGridSkeleton(spoken: String, modifier: Modifier = Modifier) {
 @Composable
 private fun AlbumDayCell(day: CalendarDay, special: SpecialDay?, type: SurpriseType?, locked: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val description = albumDayDescription(day, special?.occasion?.title, locked, type)
+    val description = albumDayDescription(day, special, locked, type)
     val number = when {
         day.leftEmpty || locked -> colors.onSurfaceVariant
         special != null -> colors.tertiary

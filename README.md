@@ -9,8 +9,9 @@ Firebase as the backend (Auth, Firestore; Storage and Cloud Functions when a
 feature needs them). Node scripts in `scripts/` seed test data and prove the
 lock.
 
-There are no emulators: development, the seed and the lock check all run
-against the cloud project.
+Development, the seed and the lock check run against the cloud project. Since
+release 1.0.0 that project holds the couple's real data, so new rules are
+proved on the local emulators instead (`npm run test:rules`, below).
 
 ## Set up the Firebase project
 
@@ -97,6 +98,41 @@ The SHA-1 and SHA-256 of this key are registered on the Firebase Android app.
 The version is `versionName` in `android/app/build.gradle.kts`. `versionCode`
 is major * 10000 + minor * 100 + patch, so 1.0.0 is 10000.
 
+### Emulator mode
+
+For screen checks on the Android emulator, a debug build can run against the
+local Firebase emulators instead of the cloud project, which holds the couple's
+real data. In this mode the app is the project `demo-calendario-sorpresas`,
+which exists nowhere, and sends Auth, Firestore, Storage and Functions to the
+host computer (`10.0.2.2` from the Android emulator). No Functions emulator
+runs, so the AI ideas fail. FCM fails to register, and Google sign-in fails:
+it asks Google for an OAuth client that does not exist, in place of the cloud
+project's.
+
+```sh
+npm run emulators       # Auth 9099, Firestore 8085, Storage 9199; Java 21+ on the PATH; Ctrl+C stops them
+npm run seed:emulator   # in another terminal, after every start: the emulators keep nothing
+cd android
+./gradlew :app:installDebug -PfirebaseEmulators=true   # with only the Android emulator connected
+```
+
+Sign in with the test account form: `builder@example.com` or
+`recipient@example.com`, password `demo-password`. The seed makes them in the
+emulators only and pairs them in `couples/test-couple` as the app does, with
+the birthdays `--11-03` and `--04-07` and the anniversaries `--07-09` and
+`--12-04`, the second named «Nuestra primera cita». It refuses any project that
+is not a `demo-` one.
+
+`-PfirebaseEmulators=true` adds `android/app/src/debug/emulators` to the debug
+build only: without it, and in every release build, the app is the usual one.
+Build without it before installing on a phone. After the emulators restart,
+clear the app's data: its session and cache belong to the run before.
+
+Flagged builds still carry the cloud project's google-services values; only
+the demo app the switch starts first keeps the app off them. Before adding any
+other Firebase SDK (Crashlytics, Analytics), route it to the emulators or turn
+it off in emulator mode.
+
 ## Seed and lock check
 
 ```sh
@@ -104,7 +140,14 @@ npm install
 npm run seed         # pairs the test accounts; two test Christmas calendars, one per direction
 npm run check:lock   # the date lock (Firestore and Storage), pairing and calendar creation, checked against the cloud
 npm run lint         # lints the scripts
+npm run test:rules   # the couple's named dates, on the local Auth and Firestore emulators
 ```
+
+`npm run test:rules` starts the Auth and Firestore emulators for the project
+`demo-calendario-sorpresas`, which never reaches Firebase, and runs
+`scripts/rules.emulator.test.mjs` against `firestore.rules`; the file refuses
+any project that is not a `demo-` one. The emulators need Java 21 or later on
+the `PATH` (Android Studio's `jbr/bin` works).
 
 `npm run seed` first pairs the two test accounts in `couples/test-couple`, as
 the app does: the test builder makes the couple and an invite code in one batch,
@@ -289,7 +332,7 @@ or stop halfway. Wait and run it again; it overwrites what it wrote.
 
 | Path                               | Fields                                                                                        | Who reads                                 |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `couples/{id}`                     | memberUids, createdBy, createdAt, memberEmails, birthdays, anniversaries, inviteCode; the ledger (below)  | its members                               |
+| `couples/{id}`                     | memberUids, createdBy, createdAt, memberEmails, birthdays, personalDays, anniversaries, anniversaryNames, inviteCode; the ledger (below) | its members |
 | `invites/{code}`                   | coupleId, inviterUid, inviterName, createdAt                                                  | anyone signed in, by its code (no list)   |
 | `calendars/{id}`                   | occasion, title, targetDate, builderUid, recipientUid, memberUids, coupleId; optional timeZone, palette, scratch | both members                        |
 | `calendars/{id}/days/{dayId}`      | number, unlockAt; emptyAt, grace (server only)                                                | both members, always (the grid)           |
@@ -317,8 +360,17 @@ must read every day, while the surprise content stays locked.
   anyone else, so «Tu cuenta» shows «Tu pareja: <email>»: a forwarded link can
   reach the wrong person, and this is how the inviter sees who joined.
   `birthdays` maps each member's uid to their own birthday (`--11-03`,
-  `java.time.MonthDay`), which only they write; `anniversaries` holds 0 to 2
-  of them, distinct and ascending, which either member writes. A couple stored
+  `java.time.MonthDay`), which only they write; `personalDays` maps each
+  member's uid to the general days they celebrate as their own, which only they
+  mark: `womens-day` (8 March), `mens-day-co` (19 March), `mens-day-mx`
+  (19 November), `engineers-day-co` (17 August), `engineers-day-mx` (1 July),
+  `mothers-day-co` (the second Sunday of May) and `mothers-day-mx` (10 May);
+  `anniversaries` holds 0 to 2
+  of them, distinct and ascending, which either member writes, and
+  `anniversaryNames` maps each of those dates to the name the couple gives it
+  (1 to 30 characters, one line; a date with no entry reads «Aniversario»):
+  every key must be one of the anniversaries, so a date and its name are
+  written together. A couple stored
   before keeps `inviterEmail`, `invitedEmail` and `inviterBirthday`; nothing
   reads them.
 - Creating calendars: once paired, each phone creates the calendars its user
@@ -387,7 +439,11 @@ must read every day, while the surprise content stays locked.
   (front B's words for that day) with the X it cost. The rules apply as everywhere: a debtor's days never opened stay
   closed.
 
-- `occasion`: `christmas`, `valentines`, `anniversary` or `birthday`
+- `occasion`: `christmas`, `valentines`, `friendship` (Colombia's Día del Amor y
+  la Amistad, the third Saturday of September), `anniversary`, `birthday`, or
+  the id of the partner's personal day that picked the month (`womens-day`,
+  `mens-day-co`, `mens-day-mx`, `engineers-day-co`, `engineers-day-mx`,
+  `mothers-day-co`, `mothers-day-mx`)
   (`calendar/Occasions.kt`). A calendar covers the whole month of its
   `targetDate`, and the app counts down to that date. Christmas counts down to
   the 24th (`CHRISTMAS_DATE`).

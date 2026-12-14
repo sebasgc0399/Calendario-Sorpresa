@@ -263,7 +263,8 @@ brackets. She can change any of them later.
   invitación» and «Si no se abre, escribe este código en la app.», because the
   page shows exactly when the app did not open.
 - **85** [the row that adds an anniversary in «Tu cuenta»]: A: «Agregar
-  aniversario», like the «Aniversario» label the app already uses.
+  aniversario», like the «Aniversario» label the app already uses. Replaced by
+  103 in 1.1.0.
 - **86** [the button that deletes an anniversary, on the picker's result
   sheet]: A: «Quitar», short, next to «Cambiar».
 - **87** [P2's line when the code no longer works: expired, revoked or used]:
@@ -288,7 +289,7 @@ brackets. She can change any of them later.
   otra» and «Cancelar»; it keeps 87's «sirve».
 - **96** [the question before removing an anniversary]: «¿Quitar este
   aniversario?», «Tu pareja también deja de verlo.» (anniversaries are shared),
-  buttons «Quitar» and «Cancelar».
+  buttons «Quitar» and «Cancelar». Replaced by 106 in 1.1.0.
 - **97** [the question before removing a photo]: «¿Quitar esta foto?», buttons
   «Quitar» and «Cancelar». Its TalkBack label for each ✕, «Quitar la foto 2 de
   3», is unused: the user left TalkBack out on 2026-12-13.
@@ -302,6 +303,57 @@ brackets. She can change any of them later.
   that already holds its surprise]: «Escribe aquí.». The approved «Escribe
   aquí, o toca una idea.» comes back as soon as one idea line shows or starts
   being written, so it doesn't flicker during «Otras ideas».
+- **102** [the couple's own dates have a name, from 1.1.0; decided by Claude
+  under the standing delegation, after the user's «no todos los dias
+  especiales son aniversarios»; `odd/tasks/special-day-names.md`]: each of the
+  two dates of 76 carries a name the couple writes (1 to 30 characters, one
+  line); with none it is «Aniversario». It works as an anniversary did.
+- **103** [the row that adds a date in «Tu cuenta»; replaces 85]: «Agregar
+  fecha especial».
+- **104** [the name page, before the day when adding, and for a rename]: title
+  «Fecha especial», question «¿Cómo se llama esta fecha?», placeholder
+  «Aniversario», helper «Si lo dejas vacío, será «Aniversario».», counter
+  «N/30». Adding: «Elegir el día». Renaming: «Guardar» and «Cancelar».
+- **105** [the date's page]: its title is the name; buttons «Quitar»,
+  «Cambiar nombre» and «Cambiar fecha» (which replaces the bare «Cambiar»).
+- **106** [the question before removing a date; replaces 96]: «¿Quitar esta
+  fecha especial?», «Tu pareja también deja de verla.», buttons «Quitar» and
+  «Cancelar».
+- **107** [the countdown with a name]: the name in running text, with its first
+  word lowercased when it is an article or a possessive (el, la, los, las, lo,
+  un, una, unos, unas, mi, mis, tu, tus, su, sus, nuestro, nuestra, nuestros,
+  nuestras): «Faltan 17 días para el día que nos conocimos», «Falta 1 día para
+  nuestra boda». No name: «el aniversario», as before.
+- **108** [a calendar's title for a named date]: «{name} {year}», as typed
+  («El día que nos conocimos 2027»). It follows a rename until the calendar's
+  month ends; after that it stays, as the album's record.
+- **109** [Amor y Amistad, from 1.1.0; the user: «Si la fecha o fechas que son
+  para colombia y mexico»]: Colombia's Día del Amor y la Amistad, the third
+  Saturday of September, is a fixed special day for every couple, like
+  Christmas and Valentine's Day (Mexico's is 14 February, already San
+  Valentín). Title «Amor y Amistad»; countdown with no article, like
+  «Navidad»: «Faltan 17 días para Amor y Amistad», «¡Hoy es Amor y Amistad!»;
+  calendar title «Amor y Amistad 2027»; the same special mark on the grid.
+- **110** [the personal days, from 1.1.0; the user: «Tambien agrega el dia del
+  hombre y la mujer y dia del ingeniero», «Y tambien el dia de la madre»]: each
+  member marks the days they celebrate; the app never infers them. In «Tu
+  cuenta», the row «Días que celebras» under «Tu cumpleaños», its summary the
+  marked names joined by «, ». Its page: header «Días que celebras», intro
+  «Marca los que celebras. Cada uno será un día especial en el calendario que
+  te arma tu pareja.», question «¿De qué país son tus fechas?» with «Colombia»
+  and «México», then the switches «Día de la Mujer» («8 de marzo»), «Día del
+  Hombre» («19 de marzo» / «19 de noviembre»), «Día de la Madre» («Segundo
+  domingo de mayo» / «10 de mayo») and «Día del Ingeniero» («17 de agosto» /
+  «1 de julio»), each date by the chosen country, and «Listo». The partner's
+  marked days are not listed there: they show where they act.
+- **111** [a personal day's names]: titles «Día de la Mujer», «Día del Hombre»,
+  «Día de la Madre», «Día del Ingeniero»; in the countdown with «el»: «Faltan
+  17 días para el Día de la Madre», «¡Hoy es el Día de la Madre!»; calendar
+  title «Día de la Madre 2027». The album dialog: «Día 10 · Día de la Madre».
+- **112** [the cap on the couple's own dates, from 1.1.0]: still two (S2 of
+  `odd/tasks/special-day-names.md`). Once the couple has two, the row
+  «Agregar fecha especial» gives way to a muted line, not a button: «Pueden
+  tener hasta 2 fechas especiales.» Removing one brings the row back.
 
 ## Stack
 
