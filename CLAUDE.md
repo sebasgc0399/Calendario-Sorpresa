@@ -350,6 +350,10 @@ brackets. She can change any of them later.
   «Día de la Madre», «Día del Ingeniero»; in the countdown with «el»: «Faltan
   17 días para el Día de la Madre», «¡Hoy es el Día de la Madre!»; calendar
   title «Día de la Madre 2027». The album dialog: «Día 10 · Día de la Madre».
+- **112** [the cap on the couple's own dates, from 1.1.0]: still two (S1 of
+  `odd/tasks/special-day-names.md`). Once the couple has two, the row
+  «Agregar fecha especial» gives way to a muted line, not a button: «Pueden
+  tener hasta 2 fechas especiales.» Removing one brings the row back.
 
 ## Stack
 
