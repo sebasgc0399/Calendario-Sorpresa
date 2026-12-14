@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -70,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -78,6 +80,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -92,7 +95,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -879,7 +885,9 @@ fun CalendarScreen(user: FirebaseUser, modifier: Modifier = Modifier) {
                                 credit = false,
                             )
                         }
-                        Spacer(Modifier.height(24.dp))
+                        // The page runs under the navigation bar: its content ends 24 above it (item 12).
+                        Spacer(Modifier.height(Spacing.ActionBlockBottom))
+                        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
                     }
                 }
             }
@@ -2081,18 +2089,29 @@ private fun MonthLine(calendar: Calendar) {
 internal fun noticeBringsIntoView(message: String, brought: String?): Boolean = message != brought
 
 /**
+ * What a notice [width] by [height] asks the page to show: itself and [below]
+ * more under it, so it stops clear of the navigation bar (window 2, item 12).
+ */
+internal fun noticeViewRect(width: Float, height: Float, below: Float): Rect = Rect(0f, 0f, width, height + below)
+
+/**
  * Why a tap did not open the day, under the grid with the board's lock (Cal-Deuda).
  * The page scrolls, so each new message is scrolled into view: the tapped day may
- * sit high on the page, with the notice below the fold.
+ * sit high on the page, with the notice below the fold. It stops at the navigation
+ * bar plus 24, where the action blocks sit ([noticeViewRect]).
  */
 @Composable
 private fun Notice(message: String) {
     val inView = remember { BringIntoViewRequester() }
     var brought by rememberSaveable { mutableStateOf<String?>(null) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val below = WindowInsets.navigationBars.getBottom(density) + with(density) { Spacing.ActionBlockBottom.toPx() }
     LaunchedEffect(message) {
         if (noticeBringsIntoView(message, brought)) {
             brought = message
-            inView.bringIntoView()
+            val laid = snapshotFlow { size }.first { it.height > 0 }
+            inView.bringIntoView(noticeViewRect(laid.width.toFloat(), laid.height.toFloat(), below))
         }
     }
     Row(
@@ -2100,6 +2119,7 @@ private fun Notice(message: String) {
         modifier = Modifier
             .fillMaxWidth()
             .bringIntoViewRequester(inView)
+            .onSizeChanged { size = it }
             .padding(top = 14.dp),
     ) {
         Icon(
@@ -2515,10 +2535,24 @@ private fun UnderMark(look: DayLook, tone: Color, glyphFlight: Modifier = Modifi
 }
 
 /**
+ * The legend's items spread across the row as on board Cal-Armo, but never
+ * closer than 16 dp: a [FlowRow] breaks its lines by its arrangement's
+ * [spacing], so at a large font size the items wrap instead of running together
+ * (window 2, item 11: at 130 % the gaps fell to 5 dp).
+ */
+internal object LegendArrangement : Arrangement.Horizontal {
+    override val spacing: Dp = 16.dp
+
+    override fun Density.arrange(totalSize: Int, sizes: IntArray, layoutDirection: LayoutDirection, outPositions: IntArray) {
+        with(Arrangement.SpaceBetween) { arrange(totalSize, sizes, layoutDirection, outPositions) }
+    }
+}
+
+/**
  * Board Cal-Armo's legend under the builder's grid: a number as it reads
  * «Lleno», «Sorteado», «Por llenar» or «Especial». Drawing only: each day says
  * its own state to a screen reader ([dayDescription]). At a large font size the
- * items wrap.
+ * items wrap ([LegendArrangement]), 6 dp from each sample to its label.
  */
 @Composable
 private fun FillLegend(modifier: Modifier = Modifier) {
@@ -2532,7 +2566,7 @@ private fun FillLegend(modifier: Modifier = Modifier) {
         LegendItem("Especial", colors.tertiary, outlined = false),
     )
     FlowRow(
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = LegendArrangement,
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
         modifier = modifier
