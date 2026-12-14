@@ -1,7 +1,6 @@
 package com.calendariosorpresas.app.account
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -24,21 +22,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.calendariosorpresas.app.R
-import com.calendariosorpresas.app.auth.SignOut
 import com.calendariosorpresas.app.auth.drawn
-import com.calendariosorpresas.app.auth.signOutLabel
 import com.calendariosorpresas.app.surprises.EditorStatus
 import com.calendariosorpresas.app.surprises.StatusPlacement
 import com.calendariosorpresas.app.ui.AppSoundsRow
-import com.calendariosorpresas.app.ui.CANCEL_TEXT
-import com.calendariosorpresas.app.ui.DestructiveButton
 import com.calendariosorpresas.app.ui.PageHeader
 import com.calendariosorpresas.app.ui.PrimaryButton
 import com.calendariosorpresas.app.ui.SecondaryButton
@@ -62,7 +55,8 @@ import java.time.YearMonth
  * when [entries] has the colors, with [colorsProblem] under it when its last
  * save failed after the colors page closed; [ledger] is what the ledger's
  * entry says, when it shows; [onAlbum] is null while no month is kept, and
- * the album's entry then only says which month goes there.
+ * the album's entry then only says which month goes there. [onSignOut] signs
+ * out at once, and the button says «Saliendo…» while [signingOut].
  */
 @Composable
 internal fun AccountHome(
@@ -82,9 +76,9 @@ internal fun AccountHome(
     onColors: () -> Unit,
     onLedger: () -> Unit,
     onAlbum: (() -> Unit)?,
+    signingOut: Boolean,
     onSignOut: () -> Unit,
 ) {
-    val ink = MaterialTheme.colorScheme.primary
     Column(Modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -147,21 +141,18 @@ internal fun AccountHome(
                 }
             }
         }
-        // Signing out sits apart, under the rule; its icon and words in the primary (UX batch S2).
+        // Signing out sits apart, 24 dp under the rule (UX window 2, item 3, over batch S2's row): a
+        // full-width Secondary with the exit icon, not a Destructive, since leaving is reversible.
         DashedRule(Modifier.padding(start = Spacing.Side, top = 8.dp, end = Spacing.Side))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        SecondaryButton(
+            text = signOutEntryLabel(signingOut),
+            onClick = onSignOut,
+            enabled = !signingOut,
+            icon = R.drawable.account_exit,
             modifier = Modifier
-                .padding(top = 8.dp)
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .clickable(role = Role.Button, onClick = onSignOut)
-                .padding(horizontal = Spacing.Side),
-        ) {
-            Icon(painterResource(R.drawable.account_exit), contentDescription = null, tint = ink, modifier = Modifier.size(24.dp))
-            Text(text = SIGN_OUT_ENTRY, style = entryTitleStyle(), color = ink)
-        }
+                .padding(start = Spacing.Side, top = Spacing.Section, end = Spacing.Side)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
         Spacer(Modifier.height(Spacing.Section))
     }
 }
@@ -264,25 +255,5 @@ internal fun NoticesPage(sound: MidnightSound, onBack: () -> Unit) {
         )
         PrimaryButton(text = "Listo", onClick = onBack, modifier = side.padding(top = Spacing.TextToControl))
         Spacer(Modifier.height(Spacing.Section))
-    }
-}
-
-/**
- * Board Cuenta-Salir: asks before signing out. «Salir», the Destructive with
- * the exit icon, starts [signOut], which says «Saliendo…» and takes no second
- * tap; meanwhile the dialog stays, since closing it could not stop the
- * sign-out anyway, and «Cancelar» is off.
- */
-@Composable
-internal fun SignOutDialog(signOut: SignOut, onCancel: () -> Unit) {
-    val busy = signOut.signingOut
-    PaperDialog(title = SIGN_OUT_TITLE, text = SIGN_OUT_TEXT, onDismissRequest = { if (!busy) onCancel() }) {
-        DestructiveButton(
-            text = signOutLabel(busy),
-            onClick = { if (!busy) signOut.start() },
-            icon = R.drawable.account_exit,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        SecondaryButton(text = CANCEL_TEXT, onClick = onCancel, enabled = !busy)
     }
 }
