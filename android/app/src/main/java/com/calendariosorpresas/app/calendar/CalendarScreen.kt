@@ -1604,16 +1604,18 @@ internal fun underNumberDp(look: DayLook, isBuilder: Boolean): Float =
     }
 
 /**
- * What a screen reader hears for a day of the grid: «Día 4», its [occasion],
- * «cerrado» while [locked], «quedó vacío» once left empty (a grace month's day
- * too, and on the builder's grid a day whose midnight passed with no complete
- * surprise), then what its [look] shows: on the builder's grid its fill state in
- * the legend's words (board Cal-Armo), and the type, as the album speaks it.
+ * What a screen reader hears for a day of the grid: «Día 4», the name of the
+ * [special] day it is (the couple's name for one of their own dates, answer
+ * 102), «cerrado» while [locked], «quedó vacío» once left empty (a grace month's
+ * day too, and on the builder's grid a day whose midnight passed with no
+ * complete surprise), then what its [look] shows: on the builder's grid its fill
+ * state in the legend's words (board Cal-Armo), and the type, as the album
+ * speaks it.
  */
-internal fun dayDescription(day: CalendarDay, occasion: String?, locked: Boolean, look: DayLook): String =
+internal fun dayDescription(day: CalendarDay, special: SpecialDay?, locked: Boolean, look: DayLook): String =
     listOfNotNull(
         "Día ${day.number}",
-        occasion,
+        special?.name,
         if (locked) "cerrado" else null,
         if (day.leftEmpty || look.empty) "quedó vacío" else null,
         when (look.fill) {
@@ -2310,7 +2312,7 @@ private fun DayCell(
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = LocalPalette.current
-    val description = dayDescription(day, special?.occasion?.title, locked, look)
+    val description = dayDescription(day, special, locked, look)
     fun toneOf(tone: DayTone): Color {
         val hue = when (toneHue(tone)) {
             DayTone.INK -> colors.onSurface

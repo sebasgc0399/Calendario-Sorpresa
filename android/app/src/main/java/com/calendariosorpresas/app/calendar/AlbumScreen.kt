@@ -60,7 +60,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -485,7 +484,7 @@ private fun AlbumMonth(
         }
 
         openDay?.let { day ->
-            AlbumDayDialog(day = day, special = specialDayOn(day.date, dates)?.occasion?.title, onClose = { openDayId = null }) {
+            AlbumDayDialog(day = day, special = specialDayOn(day.date, dates), onClose = { openDayId = null }) {
                 AlbumDay(calendarId = calendar.id, day = day, isBuilder = isBuilder, owesDebt = owesDebt)
             }
         }
@@ -533,7 +532,7 @@ private fun LoadNotice(onRetry: () -> Unit, modifier: Modifier = Modifier) {
  * first when it opens (no pane title besides).
  */
 @Composable
-private fun AlbumDayDialog(day: CalendarDay, special: String?, onClose: () -> Unit, content: @Composable () -> Unit) {
+private fun AlbumDayDialog(day: CalendarDay, special: SpecialDay?, onClose: () -> Unit, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tones = LocalPalette.current.almanac
     val sheet = RoundedCornerShape(4.dp)
@@ -582,23 +581,26 @@ private fun AlbumDayDialog(day: CalendarDay, special: String?, onClose: () -> Un
 }
 
 /**
- * "Día 7 · Navidad": an empty day's number in the muted tone, crossed with the
- * kit's pencil ✕, whole and still, when the day cost an X; a grace month's
- * empty day is not crossed.
+ * The album's day as its sheet titles it: «Día 7», with the name of the
+ * [special] day it is after a « · » («Día 7 · Navidad»), the couple's name for
+ * one of their own dates (answer 102: «Día 9 · El día que nos conocimos»).
+ */
+internal fun albumDayTitle(day: CalendarDay, special: SpecialDay?): String =
+    listOfNotNull("Día ${day.number}", special?.name).joinToString(" · ")
+
+/**
+ * The day's [albumDayTitle], wrapping onto a second line for a long name: an
+ * empty day's number in the muted tone, crossed with the kit's pencil ✕, whole
+ * and still, when the day cost an X; a grace month's empty day is not crossed.
  */
 @Composable
-private fun DayTitle(day: CalendarDay, special: String?) {
+private fun DayTitle(day: CalendarDay, special: SpecialDay?) {
     val colors = MaterialTheme.colorScheme
     val prefix = "Día "
     val number = "${day.number}"
     val text = buildAnnotatedString {
-        append(prefix)
-        if (day.leftEmpty) {
-            withStyle(SpanStyle(color = colors.onSurfaceVariant)) { append(number) }
-        } else {
-            append(number)
-        }
-        if (special != null) append(" · $special")
+        append(albumDayTitle(day, special))
+        if (day.leftEmpty) addStyle(SpanStyle(color = colors.onSurfaceVariant), prefix.length, prefix.length + number.length)
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val pencil = colors.primary
