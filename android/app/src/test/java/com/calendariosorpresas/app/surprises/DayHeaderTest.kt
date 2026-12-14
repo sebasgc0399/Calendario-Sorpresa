@@ -28,9 +28,11 @@ class DayHeaderTest {
     @Test
     fun theTopBarNamesTheCalendarAndTellsTheBuilderItIsTheirs() {
         assertEquals("Navidad 2026", dayTopBarTitle("Navidad 2026", isBuilder = false))
-        // «Tú lo armas» is glued with no-break spaces (U+00A0), so a wrapped title breaks only after «·» (UX window 2, item 13).
-        val glued = listOf("Tú", "lo", "armas").joinToString(Char(0xA0).toString())
-        assertEquals("Navidad 2026 · $glued", dayTopBarTitle("Navidad 2026", isBuilder = true))
+        // «Tú lo armas» is glued with no-break spaces (U+00A0), and so is the space before «·», so a wrapped title
+        // breaks only after «·» (UX window 2, item 13), as the colors page's context line does.
+        val nbsp = Char(0xA0).toString()
+        val glued = listOf("Tú", "lo", "armas").joinToString(nbsp)
+        assertEquals("Navidad 2026$nbsp· $glued", dayTopBarTitle("Navidad 2026", isBuilder = true))
         // No title known: the builder's words alone, and nothing for the recipient.
         assertEquals(glued, dayTopBarTitle(" ", isBuilder = true))
         assertEquals("", dayTopBarTitle("", isBuilder = false))

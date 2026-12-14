@@ -194,7 +194,8 @@ internal fun dayTopBarTitle(calendarTitle: String, isBuilder: Boolean): String {
     return when {
         !isBuilder -> title
         title.isEmpty() -> BuilderRole
-        else -> "$title · $BuilderRole"
+        // The space before «·» doesn't break either, so the dot never starts a line (as colorsContext).
+        else -> "$title$NoBreakSpace· $BuilderRole"
     }
 }
 
