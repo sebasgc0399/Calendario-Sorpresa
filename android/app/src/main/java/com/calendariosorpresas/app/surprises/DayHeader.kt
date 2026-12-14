@@ -1,6 +1,10 @@
 package com.calendariosorpresas.app.surprises
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -78,7 +82,7 @@ private val monthFormat = DateTimeFormatter.ofPattern("MMMM", spanish)
 /** The header glyph's size (board Abrir-Mensaje): the roulette's winner shrinks to it as it flies in. */
 internal val HeaderGlyphSize = 18.dp
 
-/** Material 3's standard (emphasized) curve: the type line's crossfade. */
+/** Material 3's standard (emphasized) curve: the type line's fades. */
 private val Standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /** What the header's type line shows. */
@@ -402,8 +406,9 @@ internal fun DayHeader(
 /**
  * The type line (boards Abrir-Fotos, Armar-Ruleta, Armar-Visto): the glyph in
  * primary and the type's name in ink, or the dashed box and «Por llenar» in
- * muted. The name crossfades from muted to ink in 150 ms when the builder's
- * saved type arrives; the box is where the roulette's winner lands ([slot]).
+ * muted. When the builder's saved type arrives the old name fades out in
+ * 90 ms, then the new one in over 120 ms, so the two never draw over each
+ * other; the box is where the roulette's winner lands ([slot]).
  */
 @Composable
 private fun TypeLineRow(line: TypeLine, slot: DayHeaderSlot, glyphModifier: Modifier) {
@@ -428,7 +433,15 @@ private fun TypeLineRow(line: TypeLine, slot: DayHeaderSlot, glyphModifier: Modi
                 DashedBox(muted, Modifier.graphicsLayer { alpha = slot.dashedAlpha })
             }
         }
-        Crossfade(targetState = line, animationSpec = tween(150, easing = Standard), label = "dayFill") { shown ->
+        // Out, then in: «Un vale» never draws over «Por llenar» (window 2, nit 15).
+        AnimatedContent(
+            targetState = line,
+            transitionSpec = {
+                fadeIn(tween(120, delayMillis = 90, easing = Standard)) togetherWith
+                    fadeOut(tween(90, easing = Standard)) using SizeTransform(clip = false)
+            },
+            label = "dayFill",
+        ) { shown ->
             SpaceWrappedText(
                 text = if (shown is TypeLine.Known) shown.type.dayName else "Por llenar",
                 style = style,
