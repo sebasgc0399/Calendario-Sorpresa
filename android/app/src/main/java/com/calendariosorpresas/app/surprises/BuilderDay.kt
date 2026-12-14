@@ -226,7 +226,7 @@ internal fun BuilderDay(
                 when {
                     current is BuilderState.Typed -> TypedDay(calendarId, dayId, unlockAt, current) { changed = it }
                     isSpecialDay -> TypePicker(dayNumber, save, onTyped)
-                    else -> Roulette(save, header, onFilled = onFilled, onLanded = onTyped)
+                    else -> Roulette(save, header, onFilled = onFilled, onLanded = onTyped, room = stateHeight)
                 }
             }
         }
